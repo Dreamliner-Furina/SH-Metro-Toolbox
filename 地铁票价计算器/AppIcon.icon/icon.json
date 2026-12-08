@@ -1,0 +1,40 @@
+{
+  "fill": {
+    "solid": "extended-srgb:0.96471,0.97255,0.96863,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "02A01-lineart.png",
+          "name": "02A01 technical linework"
+        }
+      ],
+      "specular": false
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "02A01-livery.png",
+          "name": "02A01 Line 2 livery and details"
+        }
+      ],
+      "specular": false
+    },
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "02A01-body.png",
+          "name": "02A01 white body and rail"
+        }
+      ],
+      "specular": false
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

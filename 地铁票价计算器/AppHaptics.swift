@@ -1,0 +1,57 @@
+import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
+
+@MainActor
+enum AppHaptics {
+    #if canImport(UIKit)
+    private static let selectionGenerator = UISelectionFeedbackGenerator()
+    private static let lightImpact = UIImpactFeedbackGenerator(style: .light)
+    private static let mediumImpact = UIImpactFeedbackGenerator(style: .medium)
+    private static let softImpact = UIImpactFeedbackGenerator(style: .soft)
+    private static let notificationGenerator = UINotificationFeedbackGenerator()
+    #endif
+
+    static func selection() {
+        #if canImport(UIKit)
+        selectionGenerator.prepare()
+        selectionGenerator.selectionChanged()
+        #endif
+    }
+
+    static func lightTap() {
+        #if canImport(UIKit)
+        lightImpact.prepare()
+        lightImpact.impactOccurred(intensity: 0.55)
+        #endif
+    }
+
+    static func softTap() {
+        #if canImport(UIKit)
+        softImpact.prepare()
+        softImpact.impactOccurred(intensity: 0.5)
+        #endif
+    }
+
+    static func primaryAction() {
+        #if canImport(UIKit)
+        mediumImpact.prepare()
+        mediumImpact.impactOccurred(intensity: 0.78)
+        #endif
+    }
+
+    static func success() {
+        #if canImport(UIKit)
+        notificationGenerator.prepare()
+        notificationGenerator.notificationOccurred(.success)
+        #endif
+    }
+
+    static func backupDone() {
+        #if canImport(UIKit)
+        notificationGenerator.prepare()
+        notificationGenerator.notificationOccurred(.success)
+        #endif
+    }
+}
