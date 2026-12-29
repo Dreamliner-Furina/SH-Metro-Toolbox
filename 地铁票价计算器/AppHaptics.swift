@@ -13,10 +13,37 @@ enum AppHaptics {
     private static let notificationGenerator = UINotificationFeedbackGenerator()
     #endif
 
+    private static var lastScrubTickAt: Date = .distantPast
+
+    static var didRecentlyScrub: Bool {
+        Date().timeIntervalSince(lastScrubTickAt) < 0.25
+    }
+
     static func selection() {
         #if canImport(UIKit)
         selectionGenerator.prepare()
         selectionGenerator.selectionChanged()
+        #endif
+    }
+
+    static func tabSwitch() {
+        #if canImport(UIKit)
+        selectionGenerator.prepare()
+        selectionGenerator.selectionChanged()
+        #endif
+    }
+
+    static func prepareScrub() {
+        #if canImport(UIKit)
+        selectionGenerator.prepare()
+        #endif
+    }
+
+    static func scrubTick() {
+        lastScrubTickAt = Date()
+        #if canImport(UIKit)
+        selectionGenerator.selectionChanged()
+        selectionGenerator.prepare()
         #endif
     }
 
@@ -31,6 +58,13 @@ enum AppHaptics {
         #if canImport(UIKit)
         softImpact.prepare()
         softImpact.impactOccurred(intensity: 0.5)
+        #endif
+    }
+
+    static func styleSwitch() {
+        #if canImport(UIKit)
+        mediumImpact.prepare()
+        mediumImpact.impactOccurred(intensity: 0.65)
         #endif
     }
 

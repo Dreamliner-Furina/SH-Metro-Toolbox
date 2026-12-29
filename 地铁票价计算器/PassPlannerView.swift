@@ -3,6 +3,8 @@ import SwiftUI
 
 struct PassPlannerView: View {
     @Environment(CommuteStore.self) private var store
+    @Environment(\.appTheme) private var theme
+    @Environment(\.dismiss) private var dismiss
 
     var initialFocusTier: MetroPassTier? = nil
 
@@ -50,42 +52,69 @@ struct PassPlannerView: View {
         let eval = store.evaluate()
         let hike = store.priceHikeComparison()
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                // 1. Hero Comparison Card: Buy Pass vs No Pass
-                verdictCard(eval: eval, hike: hike)
-
-                // 2. Commute Origin / Destination & Monthly Rides Registration
-                commuteRegistrationCard
-
-                // 3. Bus-Metro Transfer Registration (120-min -1 RMB)
-                busTransferCard(eval: eval)
-
-                // 4. Native Swift Charts Function Comparison (Unit Cost & Total Cost)
-                chartsCard
-
-                // 5. Complete 5-Plan Breakdown List (No Pass vs 4 Pass Tiers)
-                plansBreakdownCard(eval: eval)
-
-                // 6. Local Saved Commute Profiles, Monthly Snapshots & Offline Sync
-                savedRecordsAndSyncCard
+        VStack(spacing: 0) {
+            if theme.isFlatChrome {
+                FlatTopHeaderBar(title: "次卡测算与对比", showBack: true, onBack: { dismiss() }) {
+                    NavigationLink {
+                        BackupSyncView()
+                    } label: {
+                        Image(systemName: "externaldrive")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(width: 36, height: 36)
+                            .background(
+                                theme.card,
+                                in: RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                    .strokeBorder(theme.panelFrame, lineWidth: 1.05)
+                            }
+                    }
+                    .buttonStyle(ThemedPressStyle())
+                }
             }
-            .frame(maxWidth: 680)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 16)
-            .frame(maxWidth: .infinity)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    // 1. Hero Comparison Card: Buy Pass vs No Pass
+                    verdictCard(eval: eval, hike: hike)
+
+                    // 2. Commute Origin / Destination & Monthly Rides Registration
+                    commuteRegistrationCard
+
+                    // 3. Bus-Metro Transfer Registration (120-min -1 RMB)
+                    busTransferCard(eval: eval)
+
+                    // 4. Native Swift Charts Function Comparison (Unit Cost & Total Cost)
+                    chartsCard
+
+                    // 5. Complete 5-Plan Breakdown List (No Pass vs 4 Pass Tiers)
+                    plansBreakdownCard(eval: eval)
+
+                    // 6. Local Saved Commute Profiles, Monthly Snapshots & Offline Sync
+                    savedRecordsAndSyncCard
+                }
+                .frame(maxWidth: 680)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity)
+            }
         }
-        .background(AppSurface.groupedBackground.ignoresSafeArea())
+        .themedPageBackground(theme)
         .navigationTitle("次卡测算与对比")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
+        .toolbar(theme.isFlatChrome ? .hidden : .visible, for: .navigationBar)
         #endif
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                NavigationLink {
-                    BackupSyncView()
-                } label: {
-                    Label("备份与同步", systemImage: "externaldrive")
+            if theme.isApple {
+                ToolbarItem(placement: .primaryAction) {
+                    NavigationLink {
+                        BackupSyncView()
+                    } label: {
+                        Label("备份与同步", systemImage: "externaldrive")
+                    }
                 }
             }
         }
@@ -103,11 +132,8 @@ struct PassPlannerView: View {
         .overlay(alignment: .bottom) {
             if toastAt != nil {
                 Label(toastMessage, systemImage: "checkmark.circle.fill")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .glassEffect(.regular, in: .capsule)
+                    .font(theme.textFont(.footnote, weight: .semibold))
+                    .themedToastBadge(theme)
                     .allowsHitTesting(false)
                     .padding(.bottom, 18)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -122,16 +148,18 @@ struct PassPlannerView: View {
             }
         }
         .sheet(item: $pickerTarget) { target in
-            StationPickerSheet(
-                title: target == .origin ? "选择通勤出发站" : "选择通勤目的站",
-                selectedStationID: target == .origin ? store.passOriginID : store.passDestID
-            ) { selectedID in
-                if target == .origin {
-                    store.passOriginID = selectedID
-                } else {
-                    store.passDestID = selectedID
+            ThemedScopeView { _ in
+                StationPickerSheet(
+                    title: target == .origin ? "选择通勤出发站" : "选择通勤目的站",
+                    selectedStationID: target == .origin ? store.passOriginID : store.passDestID
+                ) { selectedID in
+                    if target == .origin {
+                        store.passOriginID = selectedID
+                    } else {
+                        store.passDestID = selectedID
+                    }
+                    store.passFareOffset = 0
                 }
-                store.passFareOffset = 0
             }
         }
     }
@@ -150,7 +178,7 @@ struct PassPlannerView: View {
                         Image(systemName: isPassWinner ? "ticket.fill" : "creditcard.fill")
                             .font(.caption.weight(.bold))
                         Text(isPassWinner ? "推荐购买次卡" : "建议不买次卡 · 直接刷卡")
-                            .font(.caption.weight(.semibold))
+                            .font(theme.textFont(.caption, weight: .semibold))
                     }
                     .foregroundStyle(best.tintColor)
                     .padding(.horizontal, 10)
@@ -158,11 +186,11 @@ struct PassPlannerView: View {
                     .background(best.tintColor.opacity(0.14), in: Capsule())
 
                     Text(best.title)
-                        .font(.title2.weight(.bold))
+                        .font(theme.textFont(.title2, weight: .bold))
                         .padding(.top, 2)
 
                     Text("\(store.passRouteTitle) · \(store.monthlyRides) 次/30天\(store.isBusActive ? " · 含公交接驳" : "")")
-                        .font(.footnote)
+                        .font(theme.textFont(.footnote))
                         .foregroundStyle(.secondary)
                 }
 
@@ -170,10 +198,10 @@ struct PassPlannerView: View {
 
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("¥\(String(format: "%.1f", best.total))")
-                        .font(.title.weight(.bold).monospacedDigit())
+                        .font(theme.textFont(.title, weight: .bold, monospacedDigits: true))
                         .foregroundStyle(best.tintColor)
                     Text("¥\(String(format: "%.2f", best.unitCost)) / \(eval.busActive ? "趟" : "次")")
-                        .font(.caption.monospacedDigit())
+                        .font(theme.textFont(.caption, monospacedDigits: true))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -223,21 +251,21 @@ struct PassPlannerView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack {
                             Text("2026 调价前后对比")
-                                .font(.caption.weight(.semibold))
+                                .font(theme.textFont(.caption, weight: .semibold))
                             Spacer()
                             Text(hike.hedgedAmount > 0.1 ? "次卡对冲 \(hike.hedgePercent)% 涨幅" : "相比调价前 \(hike.netDelta >= 0 ? "+" : "")¥\(String(format: "%.1f", hike.netDelta))")
-                                .font(.caption2.weight(.semibold).monospacedDigit())
+                                .font(theme.textFont(.caption2, weight: .semibold, monospacedDigits: true))
                                 .foregroundStyle(hike.hedgedAmount > 0.1 ? .green : .secondary)
                         }
                         Text("调价前 ¥\(String(format: "%.1f", hike.oldTotal)) → 新规刷卡 ¥\(String(format: "%.1f", hike.newRegularTotal)) → 最优 ¥\(String(format: "%.1f", hike.newBestTotal))")
-                            .font(.caption.monospacedDigit())
+                            .font(theme.textFont(.caption, monospacedDigits: true))
                             .foregroundStyle(.secondary)
                     }
                 }
             }
         }
         .padding(18)
-        .background(AppSurface.cardBackground, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .themedCard(theme)
         .overlay {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(best.tintColor.opacity(0.22), lineWidth: 1)
@@ -251,16 +279,16 @@ struct PassPlannerView: View {
     private func metricTile(label: String, value: String, sub: String, tint: Color) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label)
-                .font(.caption2)
+                .font(theme.textFont(.caption2))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Text(value)
-                .font(.headline.weight(.bold).monospacedDigit())
+                .font(theme.textFont(.headline, weight: .bold, monospacedDigits: true))
                 .foregroundStyle(tint)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
             Text(sub)
-                .font(.caption2.monospacedDigit())
+                .font(theme.textFont(.caption2, monospacedDigits: true))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.78)
@@ -278,7 +306,7 @@ struct PassPlannerView: View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Label("登记通勤路线与频次", systemImage: "tram.fill")
-                    .font(.headline)
+                    .font(theme.textFont(.headline))
                 Spacer()
                 Picker("输入方式", selection: $store.passInputMode) {
                     ForEach(PassInputMode.allCases) { mode in
@@ -295,32 +323,34 @@ struct PassPlannerView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         Text("平均单程原价")
-                            .font(.subheadline)
+                            .font(theme.textFont(.subheadline))
                             .foregroundStyle(.secondary)
                         Spacer()
                         Text("¥\(CommuteStore.formatYuan(store.manualFare)) / 次")
-                            .font(.title3.weight(.bold).monospacedDigit())
+                            .font(theme.textFont(.title3, weight: .bold, monospacedDigits: true))
                             .foregroundStyle(.tint)
                     }
                     Slider(value: $store.manualFare, in: 3...15, step: 0.5)
                         .onChange(of: store.manualFare) { _, _ in AppHaptics.selection() }
 
                     ScrollView(.horizontal, showsIndicators: false) {
-                        GlassEffectContainer(spacing: 6) {
-                            HStack(spacing: 6) {
-                                ForEach([3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0], id: \.self) { fare in
-                                    let selected = abs(store.manualFare - fare) < 0.01
-                                    Button("\(Int(fare))元") {
-                                        AppHaptics.selection()
-                                        store.manualFare = fare
-                                    }
-                                    .font(.caption.weight(selected ? .bold : .medium))
-                                    .foregroundStyle(selected ? .white : .primary)
-                                    .padding(.horizontal, 11)
-                                    .padding(.vertical, 6)
-                                    .background(selected ? Color.accentColor : Color.clear, in: Capsule())
-                                    .glassEffect(selected ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .capsule)
+                        HStack(spacing: 6) {
+                            ForEach([3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0], id: \.self) { fare in
+                                let selected = abs(store.manualFare - fare) < 0.01
+                                Button("\(Int(fare))元") {
+                                    AppHaptics.selection()
+                                    store.manualFare = fare
                                 }
+                                .font(theme.textFont(.caption, weight: selected ? .bold : .medium))
+                                .foregroundStyle(selected ? theme.onPrimary : .primary)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(selected ? theme.primary : theme.surfaceContainer, in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                        .strokeBorder(selected ? theme.panelFrame : theme.outlineVariant, lineWidth: 0.9)
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -333,11 +363,11 @@ struct PassPlannerView: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("30 天总乘坐次数")
-                        .font(.subheadline.weight(.medium))
+                        .font(theme.textFont(.subheadline, weight: .medium))
                     Spacer()
                     Stepper(value: $store.monthlyRides, in: 1...150) {
                         Text("\(store.monthlyRides) 次")
-                            .font(.headline.weight(.bold).monospacedDigit())
+                            .font(theme.textFont(.headline, weight: .bold, monospacedDigits: true))
                             .foregroundStyle(.tint)
                             .frame(minWidth: 56, alignment: .trailing)
                     }
@@ -354,23 +384,25 @@ struct PassPlannerView: View {
                 )
 
                 ScrollView(.horizontal, showsIndicators: false) {
-                    GlassEffectContainer(spacing: 6) {
-                        HStack(spacing: 6) {
-                            ForEach(ridePresets, id: \.1) { item in
-                                let selected = store.monthlyRides == item.1
-                                Button(item.0) {
-                                    AppHaptics.selection()
-                                    withAnimation(.snappy(duration: 0.22)) {
-                                        store.monthlyRides = item.1
-                                    }
+                    HStack(spacing: 6) {
+                        ForEach(ridePresets, id: \.1) { item in
+                            let selected = store.monthlyRides == item.1
+                            Button(item.0) {
+                                AppHaptics.selection()
+                                withAnimation(.snappy(duration: 0.22)) {
+                                    store.monthlyRides = item.1
                                 }
-                                .font(.caption.weight(selected ? .bold : .medium))
-                                .foregroundStyle(selected ? .white : .primary)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 6)
-                                .background(selected ? Color.accentColor : Color.clear, in: Capsule())
-                                .glassEffect(selected ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .capsule)
                             }
+                            .font(theme.textFont(.caption, weight: selected ? .bold : .medium))
+                            .foregroundStyle(selected ? theme.onPrimary : .primary)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(selected ? theme.primary : theme.surfaceContainer, in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .strokeBorder(selected ? theme.panelFrame : theme.outlineVariant, lineWidth: 0.9)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -378,30 +410,28 @@ struct PassPlannerView: View {
                 DisclosureGroup("按出勤工作日快速换算", isExpanded: $showingWorkdayHelper) {
                     VStack(spacing: 10) {
                         Stepper("出勤工作日：\(workdays) 天（× 2 次）", value: $workdays, in: 0...31)
-                            .font(.subheadline.monospacedDigit())
+                            .font(theme.textFont(.subheadline, monospacedDigits: true))
                         Stepper("周末/额外出行：\(extraRides) 次", value: $extraRides, in: 0...60)
-                            .font(.subheadline.monospacedDigit())
+                            .font(theme.textFont(.subheadline, monospacedDigits: true))
                         HStack {
                             Text("合计 \(max(1, workdays * 2 + extraRides)) 次 / 30 天")
-                                .font(.footnote.monospacedDigit())
+                                .font(theme.textFont(.footnote, monospacedDigits: true))
                                 .foregroundStyle(.secondary)
                             Spacer()
-                            Button("应用次数") {
+                            ThemedSmallPillButton(title: "应用次数") {
                                 AppHaptics.primaryAction()
                                 store.monthlyRides = max(1, workdays * 2 + extraRides)
                             }
-                            .buttonStyle(.glassProminent)
-                            .controlSize(.small)
                         }
                     }
                     .padding(.top, 8)
                 }
-                .font(.footnote.weight(.medium))
+                .font(theme.textFont(.footnote, weight: .medium))
                 .foregroundStyle(.secondary)
             }
         }
         .padding(16)
-        .background(AppSurface.cardBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .themedCard(theme)
     }
 
     private var stationSelectorPair: some View {
@@ -422,61 +452,43 @@ struct PassPlannerView: View {
                     }
                 }
 
-                Button {
+                ThemedCircleIconButton(systemImage: "arrow.up.arrow.down", size: 38) {
                     AppHaptics.selection()
                     withAnimation(.snappy(duration: 0.24)) {
                         store.swapPassStations()
                     }
-                } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(width: 40, height: 40)
                 }
-                .buttonStyle(.glass)
-                .clipShape(Circle())
                 .accessibilityLabel("互换起终点")
             }
 
             if let route {
                 HStack(spacing: 8) {
                     Text("单程 ¥\(Int(store.passEffectiveFare))")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .font(theme.textFont(.subheadline, weight: .bold, monospacedDigits: true))
                         .foregroundStyle(.tint)
                     Text("· 约 \(String(format: "%.1f", route.distanceKm)) km · \(route.stops) 站 · 换乘 \(route.transferCount) 次")
-                        .font(.caption.monospacedDigit())
+                        .font(theme.textFont(.caption, monospacedDigits: true))
                         .foregroundStyle(.secondary)
                     Spacer()
-                    HStack(spacing: 4) {
-                        Button {
+                    HStack(spacing: 5) {
+                        ThemedCircleIconButton(systemImage: "minus", size: 26, disabled: store.passEffectiveFare <= 3) {
                             if store.passEffectiveFare > 3 {
                                 AppHaptics.lightTap()
                                 store.passFareOffset -= 1
                             }
-                        } label: {
-                            Image(systemName: "minus")
-                                .font(.caption2.weight(.bold))
-                                .frame(width: 24, height: 24)
                         }
-                        .buttonStyle(.glass)
-                        .clipShape(Circle())
 
-                        Button {
+                        ThemedCircleIconButton(systemImage: "plus", size: 26, disabled: store.passEffectiveFare >= 20) {
                             if store.passEffectiveFare < 20 {
                                 AppHaptics.lightTap()
                                 store.passFareOffset += 1
                             }
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.caption2.weight(.bold))
-                                .frame(width: 24, height: 24)
                         }
-                        .buttonStyle(.glass)
-                        .clipShape(Circle())
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(AppSurface.tertiaryFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .themedInnerContainer(theme)
             }
         }
     }
@@ -488,11 +500,11 @@ struct PassPlannerView: View {
                     .fill(dotColor)
                     .frame(width: 9, height: 9)
                 Text(label)
-                    .font(.caption)
+                    .font(theme.textFont(.caption))
                     .foregroundStyle(.secondary)
                     .frame(width: 42, alignment: .leading)
                 Text(value)
-                    .font(.body.weight(.semibold))
+                    .font(theme.textFont(.body, weight: .semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer()
@@ -515,18 +527,18 @@ struct PassPlannerView: View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Label("公交换乘信息", systemImage: "bus.fill")
-                    .font(.headline)
+                    .font(theme.textFont(.headline))
                 Spacer()
                 if store.isBusActive {
                     Text("换乘省 ¥\(String(format: "%.1f", eval.regularBreakdown.transferSaved))/月")
-                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .font(theme.textFont(.caption, weight: .semibold, monospacedDigits: true))
                         .foregroundStyle(.blue)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
                         .background(Color.blue.opacity(0.12), in: Capsule())
                 } else {
                     Text("无公交接驳")
-                        .font(.caption)
+                        .font(theme.textFont(.caption))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -549,12 +561,12 @@ struct PassPlannerView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("30 天公交换乘次数")
-                            .font(.subheadline)
+                            .font(theme.textFont(.subheadline))
                             .foregroundStyle(.secondary)
                         Spacer()
                         Stepper(value: $store.busMonthlyCount, in: 0...200) {
                             Text("\(store.busMonthlyCount) 次")
-                                .font(.subheadline.weight(.bold).monospacedDigit())
+                                .font(theme.textFont(.subheadline, weight: .bold, monospacedDigits: true))
                         }
                         .fixedSize()
                     }
@@ -572,7 +584,7 @@ struct PassPlannerView: View {
             if store.busMode != .none {
                 HStack {
                     Text("单次地面公交票价")
-                        .font(.subheadline)
+                        .font(theme.textFont(.subheadline))
                         .foregroundStyle(.secondary)
                     Spacer()
                     Picker("公交票价", selection: $store.busFare) {
@@ -587,13 +599,13 @@ struct PassPlannerView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("120 分钟换乘立减 1 元（公交→地铁→公交可连减 2 次）：")
-                        .font(.caption.weight(.semibold))
+                        .font(theme.textFont(.caption, weight: .semibold))
                         .foregroundStyle(.primary)
                     Text("• 不买次卡（交通卡/随申码）：享公交换乘优惠省 ¥\(String(format: "%.1f", eval.regularBreakdown.transferSaved))/月，并与满 90 元 9 折叠加。")
-                        .font(.caption.monospacedDigit())
+                        .font(theme.textFont(.caption, monospacedDigits: true))
                         .foregroundStyle(.secondary)
                     Text("• 买地铁次卡：不享公交换乘优惠，\(CommuteStore.formatYuan(eval.regularBreakdown.effectiveBusTransfers)) 次接驳公交需按全价 ¥\(String(format: "%.1f", eval.regularBreakdown.busRaw)) 另付。")
-                        .font(.caption.monospacedDigit())
+                        .font(theme.textFont(.caption, monospacedDigits: true))
                         .foregroundStyle(.orange)
                 }
                 .padding(12)
@@ -602,7 +614,7 @@ struct PassPlannerView: View {
             }
         }
         .padding(16)
-        .background(AppSurface.cardBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .themedCard(theme)
     }
 
     private func busScenarioTile(title: String, sub: String, value: Double) -> some View {
@@ -615,9 +627,9 @@ struct PassPlannerView: View {
         } label: {
             VStack(spacing: 3) {
                 Text(title)
-                    .font(.caption.weight(.bold))
+                    .font(theme.textFont(.caption, weight: .bold))
                 Text(sub)
-                    .font(.caption2.monospacedDigit())
+                    .font(theme.textFont(.caption2, monospacedDigits: true))
                     .opacity(0.85)
             }
             .frame(maxWidth: .infinity)
@@ -640,7 +652,7 @@ struct PassPlannerView: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label("函数图像对比", systemImage: "chart.xyaxis.line")
-                    .font(.headline)
+                    .font(theme.textFont(.headline))
                 Spacer()
                 Picker("图表类型", selection: $chartKind) {
                     ForEach(ChartKind.allCases) { kind in
@@ -655,14 +667,14 @@ struct PassPlannerView: View {
             // Live Scrub Readout Strip
             HStack(spacing: 8) {
                 Text("\(focusN) 次/月")
-                    .font(.caption.weight(.bold).monospacedDigit())
+                    .font(theme.textFont(.caption, weight: .bold, monospacedDigits: true))
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
                     .background(Color.accentColor.opacity(0.14), in: Capsule())
                     .foregroundStyle(.tint)
 
                 Text("最优：\(focusEval.bestPlan.shortTitle) ¥\(String(format: "%.1f", focusEval.bestPlan.total))（¥\(String(format: "%.2f", focusEval.bestPlan.unitCost))/次）")
-                    .font(.caption.monospacedDigit())
+                    .font(theme.textFont(.caption, monospacedDigits: true))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -696,11 +708,11 @@ struct PassPlannerView: View {
             .frame(height: 240)
 
             Text("左右拖动图表可实时查看任意乘车次数下「不买次卡」与四档计次票的精确价格。")
-                .font(.caption2)
+                .font(theme.textFont(.caption2))
                 .foregroundStyle(.secondary)
         }
         .padding(16)
-        .background(AppSurface.cardBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .themedCard(theme)
     }
 
     private func buildChartSeries(xMax: Int, fare: Double) -> [ChartDataPoint] {
@@ -765,7 +777,7 @@ struct PassPlannerView: View {
         return VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Label("全方案花费明细", systemImage: "list.bullet.rectangle.portrait")
-                    .font(.headline)
+                    .font(theme.textFont(.headline))
                 Spacer()
                 Picker("超出次卡后", selection: $store.overflowStrategy) {
                     ForEach(OverflowStrategy.allCases) { strat in
@@ -790,10 +802,10 @@ struct PassPlannerView: View {
                                     .fill(plan.tintColor)
                                     .frame(width: 9, height: 9)
                                 Text(plan.title)
-                                    .font(.subheadline.weight(.semibold))
+                                    .font(theme.textFont(.subheadline, weight: .semibold))
                                 if isWinner {
                                     Text("最划算")
-                                        .font(.caption2.weight(.bold))
+                                        .font(theme.textFont(.caption2, weight: .bold))
                                         .foregroundStyle(.white)
                                         .padding(.horizontal, 7)
                                         .padding(.vertical, 2)
@@ -805,10 +817,10 @@ struct PassPlannerView: View {
 
                             VStack(alignment: .trailing, spacing: 1) {
                                 Text("¥\(String(format: "%.1f", plan.total))")
-                                    .font(.headline.weight(.bold).monospacedDigit())
+                                    .font(theme.textFont(.headline, weight: .bold, monospacedDigits: true))
                                     .foregroundStyle(isWinner ? plan.tintColor : .primary)
                                 Text("¥\(String(format: "%.2f", plan.unitCost)) / \(eval.busActive ? "趟" : "次")")
-                                    .font(.caption2.monospacedDigit())
+                                    .font(theme.textFont(.caption2, monospacedDigits: true))
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -827,25 +839,25 @@ struct PassPlannerView: View {
 
                         HStack {
                             Text(plan.detailNote)
-                                .font(.caption.monospacedDigit())
+                                .font(theme.textFont(.caption, monospacedDigits: true))
                                 .foregroundStyle(.secondary)
                             Spacer(minLength: 8)
                             if plan.tier == nil {
                                 Text("不买卡基准")
-                                    .font(.caption2.weight(.medium))
+                                    .font(theme.textFont(.caption2, weight: .medium))
                                     .foregroundStyle(.secondary)
                             } else {
                                 if diff > 0.05 {
                                     Text("比不买卡省 ¥\(String(format: "%.1f", diff))")
-                                        .font(.caption.weight(.semibold).monospacedDigit())
+                                        .font(theme.textFont(.caption, weight: .semibold, monospacedDigits: true))
                                         .foregroundStyle(.green)
                                 } else if diff < -0.05 {
                                     Text("贵 ¥\(String(format: "%.1f", -diff))")
-                                        .font(.caption.weight(.medium).monospacedDigit())
+                                        .font(theme.textFont(.caption, weight: .medium, monospacedDigits: true))
                                         .foregroundStyle(.red)
                                 } else {
                                     Text("持平")
-                                        .font(.caption)
+                                        .font(theme.textFont(.caption))
                                         .foregroundStyle(.secondary)
                                 }
                             }
@@ -853,11 +865,11 @@ struct PassPlannerView: View {
 
                         if let be = plan.breakEvenRides {
                             Text("当前条件下 ≥ \(be) 次起跑赢不买次卡")
-                                .font(.caption2.monospacedDigit())
+                                .font(theme.textFont(.caption2, monospacedDigits: true))
                                 .foregroundStyle(.secondary)
                         } else if plan.tier != nil {
                             Text("当前单价与换乘条件下该卡无法回本")
-                                .font(.caption2)
+                                .font(theme.textFont(.caption2))
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -876,7 +888,7 @@ struct PassPlannerView: View {
             }
         }
         .padding(16)
-        .background(AppSurface.cardBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .themedCard(theme)
     }
 
     // MARK: - 6. Local Saved Profiles, Snapshots & Cross-Device Offline Sync
@@ -885,10 +897,10 @@ struct PassPlannerView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Label("本机存储与收藏方案", systemImage: "bookmark.circle.fill")
-                    .font(.headline)
+                    .font(theme.textFont(.headline))
                 Spacer()
                 Text("完全离线")
-                    .font(.caption2.weight(.semibold))
+                    .font(theme.textFont(.caption2, weight: .semibold))
                     .foregroundStyle(.green)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -896,39 +908,49 @@ struct PassPlannerView: View {
             }
 
             // Quick local save actions
-            GlassEffectContainer(spacing: 10) {
-                HStack(spacing: 10) {
-                    Button {
-                        AppHaptics.lightTap()
-                        newProfileName = store.passRouteTitle
-                        showingSaveProfileAlert = true
-                    } label: {
-                        Label("保存为方案", systemImage: "bookmark.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
-                    }
-                    .buttonStyle(.glass)
-
-                    Button {
-                        store.recordCurrentPassSnapshot()
-                        AppHaptics.success()
-                        showToast("已记入本机测算记录")
-                    } label: {
-                        Label("记入测算记录", systemImage: "tray.and.arrow.down.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
-                    }
-                    .buttonStyle(.glass)
+            HStack(spacing: 10) {
+                Button {
+                    AppHaptics.lightTap()
+                    newProfileName = store.passRouteTitle
+                    showingSaveProfileAlert = true
+                } label: {
+                    Label("保存为方案", systemImage: "bookmark.fill")
+                        .font(theme.textFont(.subheadline, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(theme.card, in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .strokeBorder(theme.panelFrame, lineWidth: 1.1)
+                        }
                 }
+                .buttonStyle(ThemedPressStyle())
+
+                Button {
+                    store.recordCurrentPassSnapshot()
+                    AppHaptics.success()
+                    showToast("已记入本机测算记录")
+                } label: {
+                    Label("记入测算记录", systemImage: "tray.and.arrow.down.fill")
+                        .font(theme.textFont(.subheadline, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(theme.card, in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                .strokeBorder(theme.panelFrame, lineWidth: 1.1)
+                        }
+                }
+                .buttonStyle(ThemedPressStyle())
             }
 
             // Saved Commute Profiles
             if !store.savedProfiles.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("已收藏通勤方案（轻点一键切换）")
-                        .font(.caption.weight(.semibold))
+                        .font(theme.textFont(.caption, weight: .semibold))
                         .foregroundStyle(.secondary)
 
                     ForEach(store.savedProfiles) { profile in
@@ -942,11 +964,11 @@ struct PassPlannerView: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(profile.name)
-                                        .font(.subheadline.weight(.semibold))
+                                        .font(theme.textFont(.subheadline, weight: .semibold))
                                         .foregroundStyle(.primary)
                                         .lineLimit(1)
                                     Text("\(profile.routeLabel) · \(profile.monthlyRides) 次/月 · \(profile.busShortLabel)")
-                                        .font(.caption2)
+                                        .font(theme.textFont(.caption2))
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                 }
@@ -980,7 +1002,7 @@ struct PassPlannerView: View {
             if !store.passSnapshots.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("历史测算快照（最近 \(min(store.passSnapshots.count, 5)) 条）")
-                        .font(.caption.weight(.semibold))
+                        .font(theme.textFont(.caption, weight: .semibold))
                         .foregroundStyle(.secondary)
 
                     ForEach(store.passSnapshots.prefix(5)) { snap in
@@ -988,17 +1010,17 @@ struct PassPlannerView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 6) {
                                     Text(snap.title)
-                                        .font(.caption.weight(.semibold))
+                                        .font(theme.textFont(.caption, weight: .semibold))
                                         .foregroundStyle(.primary)
                                     Text(snap.bestPlanTitle)
-                                        .font(.caption2.weight(.bold))
+                                        .font(theme.textFont(.caption2, weight: .bold))
                                         .foregroundStyle(.tint)
                                         .padding(.horizontal, 6)
                                         .padding(.vertical, 2)
                                         .background(Color.accentColor.opacity(0.12), in: Capsule())
                                 }
                                 Text("\(snap.routeSummary) · \(snap.monthlyRides)次 · 实付 ¥\(String(format: "%.1f", snap.bestCost))（常规 ¥\(String(format: "%.1f", snap.regularCost))）")
-                                    .font(.caption2.monospacedDigit())
+                                    .font(theme.textFont(.caption2, monospacedDigits: true))
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
@@ -1037,10 +1059,10 @@ struct PassPlannerView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("离线备份与跨设备同步")
-                            .font(.subheadline.weight(.semibold))
+                            .font(theme.textFont(.subheadline, weight: .semibold))
                             .foregroundStyle(.primary)
                         Text("导出单文件至「文件」并隔空投送同步到其他设备")
-                            .font(.caption)
+                            .font(theme.textFont(.caption))
                             .foregroundStyle(.secondary)
                     }
 
@@ -1055,7 +1077,7 @@ struct PassPlannerView: View {
             .buttonStyle(.plain)
         }
         .padding(16)
-        .background(AppSurface.cardBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .themedCard(theme)
     }
 
     private func showToast(_ message: String) {

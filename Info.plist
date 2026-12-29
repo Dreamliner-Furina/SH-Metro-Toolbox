@@ -6,5 +6,11 @@
 	<true/>
 	<key>UIFileSharingEnabled</key>
 	<true/>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Panel12RelayIndustrialR8-Regular.ttf</string>
+		<string>D-DIN.ttf</string>
+		<string>D-DIN-Bold.ttf</string>
+	</array>
 </dict>
 </plist>

@@ -152,9 +152,39 @@ struct PurchasedPassUsageSummary: Sendable {
     }
 }
 
+enum MetroFootprintScope: String, CaseIterable, Identifiable {
+    case allTime
+    case currentPass
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .allTime: "累计全网"
+        case .currentPass: "本期次卡"
+        }
+    }
+}
+
+struct MetroFootprintSummary {
+    let checkedSegmentCount: Int
+    let totalSegmentCount: Int
+    let checkedDistanceKm: Double
+    let totalDistanceKm: Double
+    let visitedStationIDs: Set<Int>
+    let riddenLineIDs: Set<Int>
+    let completedLineIDs: Set<Int>
+
+    var segmentProgress: Double {
+        guard totalSegmentCount > 0 else { return 0 }
+        return min(1.0, Double(checkedSegmentCount) / Double(totalSegmentCount))
+    }
+}
+
 @Observable
 final class CommuteStore {
     let network = MetroNetwork.shared
+    let fullMap = MetroFullMapNetwork.shared
 
     // MARK: - Home Quick Fare Calculator State
     var calcOriginID: Int { didSet { save() } }
@@ -179,6 +209,21 @@ final class CommuteStore {
     // MARK: - Purchased Pass & Registered Ride Logs
     var purchasedPass: PurchasedMetroPass = PurchasedMetroPass()
     private(set) var rideLogs: [PassRideRecord] = []
+
+    // MARK: - Manual Metro Line Map Check-Ins, Train Check-Ins & Archived Expired Passes
+    private(set) var checkedInSegments: Set<String> = []
+    private(set) var currentPassCheckedSegments: Set<String> = []
+    private(set) var archivedPasses: [ArchivedMetroPass] = []
+    private(set) var trainCheckIns: [TrainCheckInRecord] = []
+
+    // MARK: - UI Theme, Appearance & Color Preferences
+    var preferences: AppPreferences = AppPreferences() { didSet { save() } }
+
+    func updatePreferences(_ mutate: (inout AppPreferences) -> Void) {
+        var updated = preferences
+        mutate(&updated)
+        preferences = updated
+    }
 
     // MARK: - Local Stored Collections
     private(set) var savedProfiles: [SavedCommuteProfile] = []
@@ -660,8 +705,12 @@ final class CommuteStore {
         price: Double,
         activationDate: Date,
         validDays: Int = 30,
-        resetRideLogs: Bool = false
+        resetRideLogs: Bool = false,
+        archivePreviousFirst: Bool = false
     ) {
+        if archivePreviousFirst, purchasedPass.isRegistered {
+            _ = archiveCurrentPass(resetForNewPass: false)
+        }
         purchasedPass = PurchasedMetroPass(
             isRegistered: true,
             totalRides: max(1, min(300, totalRides)),
@@ -671,6 +720,7 @@ final class CommuteStore {
         )
         if resetRideLogs {
             rideLogs.removeAll()
+            currentPassCheckedSegments.removeAll()
         }
         save()
     }
@@ -678,6 +728,7 @@ final class CommuteStore {
     func resetPurchasedPass() {
         purchasedPass = PurchasedMetroPass()
         rideLogs.removeAll()
+        currentPassCheckedSegments.removeAll()
         save()
     }
 
@@ -689,12 +740,30 @@ final class CommuteStore {
         hasBusAfter: Bool,
         busFare: Double,
         date: Date = .now,
-        roundTrip: Bool = false
+        roundTrip: Bool = false,
+        actualLineNames: [String] = [],
+        viaStationNames: [String] = []
     ) {
         let originName = network.station(for: originID)?.name ?? "出发站"
         let destName = network.station(for: destID)?.name ?? "目的站"
         let cleanFare = max(3, singleFare)
         let cleanBus = max(1.0, min(10.0, busFare))
+
+        // If user did not explicitly specify lines, only prefill when origin & dest share a direct single line
+        var resolvedLines = fullMap.orderLinesForTrip(
+            actualLineNames,
+            originName: originName,
+            destName: destName,
+            viaStationNames: viaStationNames
+        )
+        if resolvedLines.isEmpty,
+           let oSt = network.station(for: originID),
+           let dSt = network.station(for: destID) {
+            let common = Set(oSt.lineIDs).intersection(Set(dSt.lineIDs))
+            if common.count == 1, let lid = common.first, let name = network.line(for: lid)?.name {
+                resolvedLines = [name]
+            }
+        }
 
         if !purchasedPass.isRegistered {
             purchasedPass.isRegistered = true
@@ -707,12 +776,22 @@ final class CommuteStore {
             singleFare: cleanFare,
             hasBusBefore: hasBusBefore,
             hasBusAfter: hasBusAfter,
-            busFare: cleanBus
+            busFare: cleanBus,
+            actualLineNames: resolvedLines,
+            viaStationNames: viaStationNames
         )
         rideLogs.insert(outbound, at: 0)
+        syncRideToFullMap(outbound)
 
         if roundTrip {
             // 返程时，去程的「进站前公交」对应返程的「出站后公交」，反之亦然
+            let reversedVia = Array(viaStationNames.reversed())
+            let inboundLines = fullMap.orderLinesForTrip(
+                Array(resolvedLines.reversed()),
+                originName: destName,
+                destName: originName,
+                viaStationNames: reversedVia
+            )
             let inbound = PassRideRecord(
                 date: date.addingTimeInterval(60),
                 originName: destName,
@@ -720,10 +799,104 @@ final class CommuteStore {
                 singleFare: cleanFare,
                 hasBusBefore: hasBusAfter,
                 hasBusAfter: hasBusBefore,
-                busFare: cleanBus
+                busFare: cleanBus,
+                actualLineNames: inboundLines,
+                viaStationNames: reversedVia
             )
             rideLogs.insert(inbound, at: 0)
+            syncRideToFullMap(inbound)
         }
+
+        rideLogs.sort { $0.date > $1.date }
+        save()
+    }
+
+    /// 首页一键复用最近一笔通勤记录（支持原方向「同路线 +1」或反方向「记返程 +1」）。
+    @discardableResult
+    func quickRepeatRide(_ source: PassRideRecord, reverse: Bool) -> PassRideRecord {
+        if !purchasedPass.isRegistered {
+            purchasedPass.isRegistered = true
+        }
+        let nextOrigin = reverse ? source.destName : source.originName
+        let nextDest = reverse ? source.originName : source.destName
+        let nextVia = reverse ? Array(source.viaStationNames.reversed()) : source.viaStationNames
+        let nextLines = fullMap.orderLinesForTrip(
+            reverse ? Array(source.actualLineNames.reversed()) : source.actualLineNames,
+            originName: nextOrigin,
+            destName: nextDest,
+            viaStationNames: nextVia
+        )
+        let next = PassRideRecord(
+            date: .now,
+            originName: nextOrigin,
+            destName: nextDest,
+            singleFare: max(3, source.singleFare),
+            hasBusBefore: reverse ? source.hasBusAfter : source.hasBusBefore,
+            hasBusAfter: reverse ? source.hasBusBefore : source.hasBusAfter,
+            busFare: max(1.0, min(10.0, source.busFare)),
+            actualLineNames: nextLines,
+            viaStationNames: nextVia
+        )
+        rideLogs.insert(next, at: 0)
+        syncRideToFullMap(next)
+        rideLogs.sort { $0.date > $1.date }
+        save()
+        return next
+    }
+
+    func updateRideRecord(_ updated: PassRideRecord) {
+        guard let idx = rideLogs.firstIndex(where: { $0.id == updated.id }) else { return }
+        let previous = rideLogs[idx]
+        var clean = updated
+        clean.singleFare = max(3, min(30, updated.singleFare))
+        clean.busFare = max(1.0, min(10.0, updated.busFare))
+        clean.actualLineNames = fullMap.orderLinesForTrip(
+            updated.actualLineNames,
+            originName: updated.originName,
+            destName: updated.destName,
+            viaStationNames: updated.viaStationNames
+        )
+        rideLogs[idx] = clean
+
+        let oldKeys = Set(fullMap.segmentsForRide(
+            originName: previous.originName,
+            destName: previous.destName,
+            actualLineNames: previous.actualLineNames,
+            viaStationNames: previous.viaStationNames
+        ).map(\.key))
+        let newKeys = Set(fullMap.segmentsForRide(
+            originName: clean.originName,
+            destName: clean.destName,
+            actualLineNames: clean.actualLineNames,
+            viaStationNames: clean.viaStationNames
+        ).map(\.key))
+
+        let removedCandidates = oldKeys.subtracting(newKeys)
+        if !removedCandidates.isEmpty {
+            var stillCovered: Set<String> = []
+            for other in rideLogs where other.id != clean.id {
+                let keys = fullMap.segmentsForRide(
+                    originName: other.originName,
+                    destName: other.destName,
+                    actualLineNames: other.actualLineNames,
+                    viaStationNames: other.viaStationNames
+                ).map(\.key)
+                stillCovered.formUnion(keys)
+            }
+            for archived in archivedPasses {
+                for other in archived.rideLogs {
+                    let keys = fullMap.segmentsForRide(
+                        originName: other.originName,
+                        destName: other.destName,
+                        actualLineNames: other.actualLineNames,
+                        viaStationNames: other.viaStationNames
+                    ).map(\.key)
+                    stillCovered.formUnion(keys)
+                }
+            }
+            checkedInSegments.subtract(removedCandidates.subtracting(stillCovered))
+        }
+        checkedInSegments.formUnion(newKeys)
 
         rideLogs.sort { $0.date > $1.date }
         save()
@@ -818,6 +991,376 @@ final class CommuteStore {
         )
     }
 
+    // MARK: - Full 24-Line Metro Map Check-Ins (Independent of Pass by Default, Local Only)
+
+    func checkedSegments(for scope: MetroFootprintScope) -> Set<String> {
+        switch scope {
+        case .allTime: checkedInSegments
+        case .currentPass: currentPassCheckedSegments
+        }
+    }
+
+    func toggleSegmentCheckIn(_ key: String, scope: MetroFootprintScope = .allTime, syncWithCurrentPass: Bool = false) {
+        guard fullMap.segmentByKey[key] != nil else { return }
+        switch scope {
+        case .allTime:
+            if checkedInSegments.contains(key) {
+                checkedInSegments.remove(key)
+                if syncWithCurrentPass {
+                    currentPassCheckedSegments.remove(key)
+                }
+            } else {
+                checkedInSegments.insert(key)
+                if syncWithCurrentPass && purchasedPass.isRegistered {
+                    currentPassCheckedSegments.insert(key)
+                }
+            }
+        case .currentPass:
+            if currentPassCheckedSegments.contains(key) {
+                currentPassCheckedSegments.remove(key)
+            } else {
+                currentPassCheckedSegments.insert(key)
+                checkedInSegments.insert(key)
+            }
+        }
+        save()
+    }
+
+    @discardableResult
+    func toggleLineRangeCheckIn(
+        lineID: Int,
+        from startID: Int,
+        to endID: Int,
+        scope: MetroFootprintScope = .allTime,
+        syncWithCurrentPass: Bool = false
+    ) -> (marked: Bool, count: Int) {
+        let segs = fullMap.linePathSegments(lineID: lineID, from: startID, to: endID)
+        guard !segs.isEmpty else { return (false, 0) }
+        let keys = segs.map(\.key)
+        let activeSet = checkedSegments(for: scope)
+        let allChecked = keys.allSatisfy { activeSet.contains($0) }
+        let shouldCheck = !allChecked
+        setSegmentsCheckIn(keys, checked: shouldCheck, scope: scope, syncWithCurrentPass: syncWithCurrentPass)
+        return (shouldCheck, keys.count)
+    }
+
+    func setSegmentsCheckIn(
+        _ keys: [String],
+        checked: Bool,
+        scope: MetroFootprintScope = .allTime,
+        syncWithCurrentPass: Bool = false
+    ) {
+        let validKeys = keys.filter { fullMap.segmentByKey[$0] != nil }
+        guard !validKeys.isEmpty else { return }
+        switch scope {
+        case .allTime:
+            if checked {
+                checkedInSegments.formUnion(validKeys)
+                if syncWithCurrentPass && purchasedPass.isRegistered {
+                    currentPassCheckedSegments.formUnion(validKeys)
+                }
+            } else {
+                checkedInSegments.subtract(validKeys)
+                if syncWithCurrentPass {
+                    currentPassCheckedSegments.subtract(validKeys)
+                }
+            }
+        case .currentPass:
+            if checked {
+                currentPassCheckedSegments.formUnion(validKeys)
+                checkedInSegments.formUnion(validKeys)
+            } else {
+                currentPassCheckedSegments.subtract(validKeys)
+            }
+        }
+        save()
+    }
+
+    func setEntireLineCheckIn(
+        lineID: Int,
+        checked: Bool,
+        scope: MetroFootprintScope = .allTime,
+        syncWithCurrentPass: Bool = false
+    ) {
+        let keys = fullMap.segments(for: lineID).map(\.key)
+        setSegmentsCheckIn(keys, checked: checked, scope: scope, syncWithCurrentPass: syncWithCurrentPass)
+    }
+
+    func clearCheckIns(scope: MetroFootprintScope) {
+        switch scope {
+        case .allTime:
+            checkedInSegments.removeAll()
+        case .currentPass:
+            currentPassCheckedSegments.removeAll()
+        }
+        save()
+    }
+
+    /// 将单条次卡乘车记录自动同步点亮至全路网打卡。
+    @discardableResult
+    private func syncRideToFullMap(_ ride: PassRideRecord) -> Int {
+        let keys = fullMap.segmentsForRide(
+            originName: ride.originName,
+            destName: ride.destName,
+            actualLineNames: ride.actualLineNames,
+            viaStationNames: ride.viaStationNames
+        ).map(\.key)
+        let before = checkedInSegments.count
+        checkedInSegments.formUnion(keys)
+        return checkedInSegments.count - before
+    }
+
+    /// 将当前及历史留存的所有次卡乘车记录批量同步至全路网打卡（返回新点亮的路段数）。
+    @discardableResult
+    func syncAllPassRidesToFullMap() -> Int {
+        let before = checkedInSegments.count
+        for ride in rideLogs {
+            _ = syncRideToFullMap(ride)
+        }
+        for pass in archivedPasses {
+            for ride in pass.rideLogs {
+                _ = syncRideToFullMap(ride)
+            }
+        }
+        let added = checkedInSegments.count - before
+        if added > 0 {
+            save()
+        }
+        return added
+    }
+
+    func footprintSummary(for scope: MetroFootprintScope = .allTime) -> MetroFootprintSummary {
+        let active = checkedSegments(for: scope)
+        var distanceKm = 0.0
+        var stationIDs: Set<Int> = []
+        var lineCounts: [Int: Int] = [:]
+
+        for key in active {
+            guard let seg = fullMap.segmentByKey[key] else { continue }
+            distanceKm += seg.distanceKm
+            stationIDs.insert(seg.fromID)
+            stationIDs.insert(seg.toID)
+            lineCounts[seg.lineID, default: 0] += 1
+        }
+
+        var completedLines: Set<Int> = []
+        for line in fullMap.lines {
+            let total = fullMap.segments(for: line.id).count
+            if total > 0 && lineCounts[line.id, default: 0] >= total {
+                completedLines.insert(line.id)
+            }
+        }
+
+        return MetroFootprintSummary(
+            checkedSegmentCount: active.count,
+            totalSegmentCount: fullMap.allSegments.count,
+            checkedDistanceKm: distanceKm,
+            totalDistanceKm: fullMap.totalNetworkDistanceKm,
+            visitedStationIDs: stationIDs,
+            riddenLineIDs: Set(lineCounts.keys),
+            completedLineIDs: completedLines
+        )
+    }
+
+    // MARK: - Rolling Stock / Train Number Manual Check-Ins (Local Only)
+
+    func trainCheckIn(for trainNumber: String) -> TrainCheckInRecord? {
+        let normalized = trainNumber.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        return trainCheckIns.first { $0.trainNumber.uppercased() == normalized }
+    }
+
+    @discardableResult
+    func checkInTrain(
+        number: String,
+        modelCode: String,
+        lineName: String
+    ) -> TrainCheckInRecord {
+        let cleanNum = number.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        if let existing = trainCheckIns.first(where: { $0.trainNumber.uppercased() == cleanNum }) {
+            return existing
+        }
+        let rec = TrainCheckInRecord(
+            trainNumber: cleanNum,
+            modelCode: modelCode,
+            lineName: lineName,
+            rideCount: 1,
+            firstRiddenAt: .now,
+            lastRiddenAt: .now,
+            note: ""
+        )
+        trainCheckIns.append(rec)
+        sortTrainCheckIns()
+        save()
+        return rec
+    }
+
+    func removeTrainCheckIn(trainNumber: String) {
+        let cleanNum = trainNumber.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        trainCheckIns.removeAll { $0.trainNumber.uppercased() == cleanNum }
+        save()
+    }
+
+    private func sortTrainCheckIns() {
+        let order = MetroFleetDatabase.shared.lineNamesOrdered
+        trainCheckIns.sort { lhs, rhs in
+            let li = order.firstIndex(of: lhs.lineName) ?? 999
+            let ri = order.firstIndex(of: rhs.lineName) ?? 999
+            if li != ri { return li < ri }
+            if lhs.lineName != rhs.lineName { return lhs.lineName < rhs.lineName }
+            return lhs.trainNumber.localizedStandardCompare(rhs.trainNumber) == .orderedAscending
+        }
+    }
+
+    // MARK: - Expired / Completed Pass Keepsake Archival (Derived Strictly From Logged Rides)
+
+    func footprint(from rides: [PassRideRecord]) -> (stationNames: [String], lineNames: [String]) {
+        var stationIDSet: Set<Int> = []
+        var fallbackStationNames: [String] = []
+        var lineIDSet: Set<Int> = []
+        var fallbackLineNames: [String] = []
+
+        func addStationName(_ name: String) {
+            let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty else { return }
+            if let sid = fullMap.stationID(named: clean) {
+                stationIDSet.insert(sid)
+            } else if !fallbackStationNames.contains(clean) {
+                fallbackStationNames.append(clean)
+            }
+        }
+
+        func addLineName(_ name: String) {
+            let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !clean.isEmpty else { return }
+            if let lid = fullMap.lineID(named: clean) {
+                lineIDSet.insert(lid)
+            } else if !fallbackLineNames.contains(clean) {
+                fallbackLineNames.append(clean)
+            }
+        }
+
+        for ride in rides {
+            addStationName(ride.originName)
+            addStationName(ride.destName)
+            for via in ride.viaStationNames {
+                addStationName(via)
+            }
+
+            if !ride.actualLineNames.isEmpty {
+                for lineName in ride.actualLineNames {
+                    addLineName(lineName)
+                }
+            } else if let oID = fullMap.stationID(named: ride.originName),
+                      let dID = fullMap.stationID(named: ride.destName),
+                      let oSt = fullMap.station(for: oID),
+                      let dSt = fullMap.station(for: dID) {
+                // Only infer a line if origin & dest share a single direct line
+                let common = Set(oSt.lineIDs).intersection(Set(dSt.lineIDs))
+                if common.count == 1, let directLine = common.first {
+                    lineIDSet.insert(directLine)
+                }
+            }
+        }
+
+        let orderedLines = fullMap.lines
+            .filter { lineIDSet.contains($0.id) }
+            .map(\.name) + fallbackLineNames
+
+        let orderedStations = stationIDSet
+            .sorted()
+            .compactMap { fullMap.station(for: $0)?.name } + fallbackStationNames
+
+        return (orderedStations, orderedLines)
+    }
+
+    func currentPassFootprint() -> (stationNames: [String], lineNames: [String], segmentKeys: [String], distanceKm: Double) {
+        let derived = footprint(from: rideLogs)
+        return (derived.stationNames, derived.lineNames, [], 0)
+    }
+
+    @discardableResult
+    func archiveCurrentPass(
+        customTitle: String? = nil,
+        note: String = "",
+        resetForNewPass: Bool = true
+    ) -> ArchivedMetroPass? {
+        guard purchasedPass.isRegistered || !rideLogs.isEmpty else {
+            return nil
+        }
+
+        let summary = purchasedPassSummary()
+        let derived = footprint(from: rideLogs)
+        let monthLabel = purchasedPass.activationDate.formatted(
+            .dateTime.year().month().locale(Locale(identifier: "zh_CN"))
+        )
+        let trimmedTitle = customTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolvedTitle = trimmedTitle.isEmpty
+            ? "\(monthLabel) · \(purchasedPass.totalRides)次卡"
+            : trimmedTitle
+
+        let archived = ArchivedMetroPass(
+            title: resolvedTitle,
+            note: note.trimmingCharacters(in: .whitespacesAndNewlines),
+            totalRides: purchasedPass.totalRides,
+            usedRides: summary.usedRides,
+            price: purchasedPass.price,
+            activationDate: purchasedPass.activationDate,
+            expirationDate: purchasedPass.expirationDate,
+            validDays: purchasedPass.validDays,
+            archivedAt: .now,
+            passBusCashCost: summary.passBusCashCost,
+            normalMetroTotal: summary.normalMetroTotal,
+            normalTotalWithBus: summary.normalTotalWithBus,
+            netSavingsVsPass: summary.netSavingsVsPass,
+            isBrokenEven: summary.isBrokenEven,
+            visitedStationNames: derived.stationNames,
+            riddenLineNames: derived.lineNames,
+            checkedSegmentKeys: [],
+            rideLogs: rideLogs
+        )
+
+        archivedPasses.insert(archived, at: 0)
+        if resetForNewPass {
+            purchasedPass = PurchasedMetroPass()
+            rideLogs.removeAll()
+        }
+        save()
+        return archived
+    }
+
+    func updateArchivedPass(id: ArchivedMetroPass.ID, title: String, note: String) {
+        guard let idx = archivedPasses.firstIndex(where: { $0.id == id }) else { return }
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTitle.isEmpty {
+            archivedPasses[idx].title = trimmedTitle
+        }
+        archivedPasses[idx].note = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        save()
+    }
+
+    func updateArchivedPassRide(passID: ArchivedMetroPass.ID, updatedRide: PassRideRecord) {
+        guard let pIdx = archivedPasses.firstIndex(where: { $0.id == passID }),
+              let rIdx = archivedPasses[pIdx].rideLogs.firstIndex(where: { $0.id == updatedRide.id }) else { return }
+        var clean = updatedRide
+        clean.actualLineNames = fullMap.orderLinesForTrip(
+            updatedRide.actualLineNames,
+            originName: updatedRide.originName,
+            destName: updatedRide.destName,
+            viaStationNames: updatedRide.viaStationNames
+        )
+        archivedPasses[pIdx].rideLogs[rIdx] = clean
+        let derived = footprint(from: archivedPasses[pIdx].rideLogs)
+        archivedPasses[pIdx].visitedStationNames = derived.stationNames
+        archivedPasses[pIdx].riddenLineNames = derived.lineNames
+        _ = syncRideToFullMap(clean)
+        save()
+    }
+
+    func deleteArchivedPass(id: ArchivedMetroPass.ID) {
+        archivedPasses.removeAll { $0.id == id }
+        save()
+    }
+
     // MARK: - Single-File Offline Backup & Cross-Device Restore
 
     func makePersistedData(timestamp: Date? = .now) -> MetroPersistedData {
@@ -841,6 +1384,11 @@ final class CommuteStore {
             passSnapshots: passSnapshots,
             purchasedPass: purchasedPass,
             rideLogs: rideLogs,
+            checkedInSegments: checkedInSegments.sorted(),
+            currentPassCheckedSegments: currentPassCheckedSegments.sorted(),
+            archivedPasses: archivedPasses,
+            trainCheckIns: trainCheckIns,
+            preferences: preferences,
             lastSavedAt: timestamp ?? lastSavedAt
         )
     }
@@ -940,7 +1488,33 @@ final class CommuteStore {
         recentQueries = snap.recentQueries
         passSnapshots = snap.passSnapshots
         purchasedPass = snap.purchasedPass
-        rideLogs = snap.rideLogs
+        rideLogs = snap.rideLogs.map { ride in
+            guard ride.actualLineNames.count > 1 else { return ride }
+            var fixed = ride
+            fixed.actualLineNames = fullMap.orderLinesForTrip(
+                ride.actualLineNames,
+                originName: ride.originName,
+                destName: ride.destName,
+                viaStationNames: ride.viaStationNames
+            )
+            return fixed
+        }
+        checkedInSegments = Set(snap.checkedInSegments.filter { fullMap.segmentByKey[$0] != nil })
+        currentPassCheckedSegments = Set(snap.currentPassCheckedSegments.filter { fullMap.segmentByKey[$0] != nil })
+        archivedPasses = snap.archivedPasses
+        trainCheckIns = snap.trainCheckIns
+        sortTrainCheckIns()
+        if checkedInSegments.isEmpty && (!rideLogs.isEmpty || !archivedPasses.isEmpty) {
+            for ride in rideLogs {
+                _ = syncRideToFullMap(ride)
+            }
+            for pass in archivedPasses {
+                for ride in pass.rideLogs {
+                    _ = syncRideToFullMap(ride)
+                }
+            }
+        }
+        preferences = snap.preferences
         lastSavedAt = snap.lastSavedAt
     }
 

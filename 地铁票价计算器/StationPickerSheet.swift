@@ -2,6 +2,7 @@ import SwiftUI
 
 struct StationPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
 
     let title: String
     let selectedStationID: Int
@@ -21,7 +22,7 @@ struct StationPickerSheet: View {
             VStack(spacing: 0) {
                 lineFilterBar
                     .padding(.vertical, 10)
-                    .background(AppSurface.groupedBackground)
+                    .background(RelayMosaicBackground(theme: theme))
 
                 List {
                     Section {
@@ -38,7 +39,7 @@ struct StationPickerSheet: View {
                                         VStack(alignment: .leading, spacing: 2) {
                                             HStack(spacing: 6) {
                                                 Text(station.name)
-                                                    .font(.body.weight(station.id == selectedStationID ? .semibold : .regular))
+                                                    .font(theme.textFont(.body, weight: station.id == selectedStationID ? .semibold : .regular))
                                                     .foregroundStyle(.primary)
                                                 if station.id == selectedStationID {
                                                     Image(systemName: "checkmark.circle.fill")
@@ -47,7 +48,7 @@ struct StationPickerSheet: View {
                                                 }
                                             }
                                             Text("\(station.initials.uppercased()) · \(station.fullPinyin)")
-                                                .font(.caption)
+                                                .font(theme.textFont(.caption))
                                                 .foregroundStyle(.secondary)
                                         }
 
@@ -79,6 +80,8 @@ struct StationPickerSheet: View {
                 #if os(iOS)
                 .listStyle(.insetGrouped)
                 #endif
+                .scrollContentBackground(theme.isFlatChrome ? .hidden : .automatic)
+                .themedPageBackground(theme)
             }
             .navigationTitle(title)
             #if os(iOS)
@@ -98,31 +101,29 @@ struct StationPickerSheet: View {
 
     private var lineFilterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            GlassEffectContainer(spacing: 8) {
-                HStack(spacing: 8) {
-                    lineChip(title: "全部", isSelected: selectedLineID == nil, color: .accentColor, darkText: false) {
+            HStack(spacing: 6) {
+                lineChip(title: "全部", isSelected: selectedLineID == nil, color: theme.primary, darkText: false) {
+                    AppHaptics.selection()
+                    withAnimation(.snappy(duration: 0.22)) {
+                        selectedLineID = nil
+                    }
+                }
+
+                ForEach(network.lines) { line in
+                    lineChip(
+                        title: line.shortName,
+                        isSelected: selectedLineID == line.id,
+                        color: line.color,
+                        darkText: line.usesDarkForeground
+                    ) {
                         AppHaptics.selection()
                         withAnimation(.snappy(duration: 0.22)) {
-                            selectedLineID = nil
-                        }
-                    }
-
-                    ForEach(network.lines) { line in
-                        lineChip(
-                            title: line.shortName,
-                            isSelected: selectedLineID == line.id,
-                            color: line.color,
-                            darkText: line.usesDarkForeground
-                        ) {
-                            AppHaptics.selection()
-                            withAnimation(.snappy(duration: 0.22)) {
-                                selectedLineID = (selectedLineID == line.id) ? nil : line.id
-                            }
+                            selectedLineID = (selectedLineID == line.id) ? nil : line.id
                         }
                     }
                 }
-                .padding(.horizontal, 16)
             }
+            .padding(.horizontal, 16)
         }
     }
 
@@ -136,27 +137,35 @@ struct StationPickerSheet: View {
     ) -> some View {
         Button(action: action) {
             Text(title)
-                .font(.caption.weight(isSelected ? .bold : .semibold))
+                .font(theme.textFont(.caption, weight: isSelected ? .bold : .semibold))
                 .foregroundStyle(isSelected ? (darkText ? Color.black : Color.white) : .primary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(isSelected ? color : Color.clear, in: Capsule())
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(
+                    isSelected ? color : theme.card,
+                    in: RoundedRectangle(cornerRadius: 3, style: .continuous)
+                )
+                .overlay {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .strokeBorder(isSelected ? theme.panelFrame : theme.outlineVariant, lineWidth: isSelected ? 1.2 : 0.9)
+                }
         }
         .buttonStyle(.plain)
-        .glassEffect(isSelected ? .regular.tint(color).interactive() : .regular.interactive(), in: .capsule)
     }
 }
 
 struct LineBadgePill: View {
+    @Environment(\.appTheme) private var theme
+
     let line: MetroLineInfo
     var compact: Bool = false
 
     var body: some View {
         Text(compact ? line.shortName : line.name)
-            .font(.caption2.weight(.bold))
+            .font(theme.textFont(.caption2, weight: .bold))
             .foregroundStyle(line.usesDarkForeground ? Color.black : Color.white)
             .padding(.horizontal, compact ? 6 : 8)
             .padding(.vertical, 2.5)
-            .background(line.color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .background(line.color, in: RoundedRectangle(cornerRadius: 2.5, style: .continuous))
     }
 }

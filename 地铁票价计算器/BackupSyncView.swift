@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 
 struct BackupSyncView: View {
     @Environment(CommuteStore.self) private var store
+    @Environment(\.appTheme) private var theme
+    @Environment(\.dismiss) private var dismiss
 
     @State private var localBackup: LoadedBackup?
     @State private var choosingFile = false
@@ -28,7 +30,14 @@ struct BackupSyncView: View {
     }
 
     var body: some View {
-        List {
+        VStack(spacing: 0) {
+            if theme.isFlatChrome {
+                FlatTopHeaderBar(title: "备份与跨设备同步", showBack: true, onBack: { dismiss() }) {
+                    EmptyView()
+                }
+            }
+
+            List {
             // Section 1: Offline & Local Storage Status
             Section {
                 HStack(spacing: 10) {
@@ -36,7 +45,7 @@ struct BackupSyncView: View {
                         .foregroundStyle(.primary)
                     Spacer()
                     Text("完全离线 · 零网络请求")
-                        .font(.caption.weight(.semibold))
+                        .font(theme.textFont(.caption, weight: .semibold))
                         .foregroundStyle(.green)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
@@ -70,6 +79,9 @@ struct BackupSyncView: View {
                         : "未登记"
                 )
                 LabeledContent("已登记乘车记录", value: "\(store.rideLogs.count) 次")
+                LabeledContent("线路图打卡路段", value: "\(store.checkedInSegments.count) 段")
+                LabeledContent("车辆打卡记录", value: "\(store.trainCheckIns.count) 列")
+                LabeledContent("历史次卡留存卡", value: "\(store.archivedPasses.count) 张")
                 LabeledContent("测算通勤区间", value: store.passRouteTitle)
                 LabeledContent("收藏通勤方案", value: "\(store.savedProfiles.count) 套")
                 LabeledContent("近期查票记录", value: "\(store.recentQueries.count) 条")
@@ -82,12 +94,12 @@ struct BackupSyncView: View {
                         localBackup == nil ? "导出备份到「文件」" : "更新本地备份（自动覆盖旧备份）",
                         systemImage: "square.and.arrow.up"
                     )
-                    .fontWeight(.medium)
+                    .font(theme.textFont(.body, weight: .medium))
                 }
             } header: {
                 Text("当前本机记录")
             } footer: {
-                Text("固定保存至「文件 → 我的 iPhone → 上海地铁票价 → \(MetroBackup.fileName)」。只保留一份最新备份，重新导出会自动覆盖旧文件。")
+                Text("固定保存至「文件 → 我的 iPhone → 申通工具箱 → \(MetroBackup.fileName)」。只保留一份最新备份，重新导出会自动覆盖旧文件。")
             }
 
             // Section 3: Exported Local Backup (Share / AirDrop / Restore)
@@ -103,7 +115,7 @@ struct BackupSyncView: View {
                     }
 
                     Text(localBackup.summary.overviewText)
-                        .font(.footnote)
+                        .font(theme.textFont(.footnote))
                         .foregroundStyle(.secondary)
 
                     ShareLink(item: localBackup.url) {
@@ -169,9 +181,13 @@ struct BackupSyncView: View {
         #if os(iOS)
         .listStyle(.insetGrouped)
         #endif
+        .scrollContentBackground(theme.isFlatChrome ? .hidden : .automatic)
+        }
+        .themedPageBackground(theme)
         .navigationTitle("备份与跨设备同步")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar(theme.isFlatChrome ? .hidden : .visible, for: .navigationBar)
         #endif
         .task {
             await refreshLocalBackup()
@@ -190,13 +206,15 @@ struct BackupSyncView: View {
             await loadExternalBackup(from: url)
         }
         .sheet(item: $pendingRestore) { restore in
-            MetroBackupRestorePreviewSheet(
-                summary: restore.summary,
-                sourceLabel: restore.sourceLabel
-            ) {
-                try store.restoreBackup(restore.backup)
-                AppHaptics.backupDone()
-                showToast("已恢复全部本机记录")
+            ThemedScopeView { _ in
+                MetroBackupRestorePreviewSheet(
+                    summary: restore.summary,
+                    sourceLabel: restore.sourceLabel
+                ) {
+                    try store.restoreBackup(restore.backup)
+                    AppHaptics.backupDone()
+                    showToast("已恢复全部本机记录")
+                }
             }
         }
         .confirmationDialog(
@@ -234,11 +252,8 @@ struct BackupSyncView: View {
         .overlay(alignment: .bottom) {
             if toastAt != nil {
                 Label(toastMessage, systemImage: "checkmark.circle.fill")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .glassEffect(.regular, in: .capsule)
+                    .font(theme.textFont(.footnote, weight: .semibold))
+                    .themedToastBadge(theme)
                     .allowsHitTesting(false)
                     .padding(.bottom, 18)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -328,6 +343,7 @@ struct BackupSyncView: View {
 
 private struct MetroBackupRestorePreviewSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
     @State private var errorMessage: String?
 
     let summary: MetroBackupSummary
@@ -356,6 +372,9 @@ private struct MetroBackupRestorePreviewSheet: View {
                 Section {
                     LabeledContent("已购次卡信息", value: summary.purchasedPassText)
                     LabeledContent("已登记乘车记录", value: "\(summary.rideLogCount) 次")
+                    LabeledContent("线路图打卡路段", value: "\(summary.checkedSegmentCount) 段")
+                    LabeledContent("车辆打卡记录", value: "\(summary.trainCheckInCount) 列")
+                    LabeledContent("历史次卡留存卡", value: "\(summary.archivedPassCount) 张")
                     LabeledContent("测算通勤区间", value: summary.commuteRouteText)
                     LabeledContent("收藏通勤方案", value: "\(summary.savedProfileCount) 套")
                     LabeledContent("近期查票记录", value: "\(summary.recentQueryCount) 条")
@@ -377,13 +396,15 @@ private struct MetroBackupRestorePreviewSheet: View {
                     } label: {
                         Text("确认覆盖并恢复")
                             .frame(maxWidth: .infinity)
-                            .fontWeight(.semibold)
+                            .font(theme.textFont(.body, weight: .semibold))
                     }
                 }
             }
             #if os(iOS)
             .listStyle(.insetGrouped)
             #endif
+            .scrollContentBackground(theme.isFlatChrome ? .hidden : .automatic)
+            .themedPageBackground(theme)
             .navigationTitle("恢复预览")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

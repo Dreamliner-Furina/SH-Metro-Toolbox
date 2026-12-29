@@ -28,6 +28,7 @@ enum AppSurface {
 
 struct PolicySheetView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
 
     private let fareTiers: [(String, String)] = [
         ("0–4 km", "3 元"),
@@ -49,21 +50,21 @@ struct PolicySheetView: View {
                         ForEach(fareTiers, id: \.0) { tier in
                             VStack(spacing: 3) {
                                 Text(tier.0)
-                                    .font(.caption2)
+                                    .font(theme.textFont(.caption2))
                                     .foregroundStyle(.secondary)
                                 Text(tier.1)
-                                    .font(.subheadline.weight(.bold).monospacedDigit())
+                                    .font(theme.textFont(.subheadline, weight: .bold, monospacedDigits: true))
                                     .foregroundStyle(.primary)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
-                            .background(AppSurface.tertiaryFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .themedInnerContainer(theme, cornerRadius: 3)
                         }
                     }
                     .padding(.vertical, 4)
 
                     Text("适用于全市常规轨道交通（1–18 号线及浦江线）；不含磁浮线、金山铁路、市域机场线及后续开通市域线。调价前旧规为 0–6 km 3 元、超 6 km 每 10 km 加 1 元。")
-                        .font(.footnote)
+                        .font(theme.textFont(.footnote))
                         .foregroundStyle(.secondary)
                 }
 
@@ -72,13 +73,13 @@ struct PolicySheetView: View {
                         HStack {
                             Label(tier.name, systemImage: "ticket.fill")
                                 .foregroundStyle(tier.tintColor)
-                                .fontWeight(.semibold)
+                                .font(theme.textFont(.body, weight: .semibold))
                             Spacer()
                             VStack(alignment: .trailing, spacing: 2) {
                                 Text("¥\(Int(tier.price))")
-                                    .font(.headline.monospacedDigit())
+                                    .font(theme.textFont(.headline, monospacedDigits: true))
                                 Text("满用 ¥\(String(format: "%.2f", tier.fullUnitPrice)) / 次")
-                                    .font(.caption.monospacedDigit())
+                                    .font(theme.textFont(.caption, monospacedDigits: true))
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -99,12 +100,14 @@ struct PolicySheetView: View {
                 Section("完全离线与本机数据存储") {
                     policyRow(icon: "checkmark.shield.fill", title: "100% 离线运行 · 零网络请求", detail: "全网 19 条线路 415 座车站路网与 2026 票价/次卡算法均内置于应用本地，无网络环境或地铁隧道内均可秒开计算。")
                     policyRow(icon: "lock.doc.fill", title: "受保护的本机存储", detail: "通勤登记、公交换乘设定、收藏方案、近期查票与测算快照均以原子写入保存于本机沙盒，受系统数据保护。")
-                    policyRow(icon: "externaldrive.fill", title: "单文件离线跨设备同步", detail: "支持一键覆盖导出 JSON 备份至「文件 → 我的 iPhone → 上海地铁票价」，通过隔空投送（AirDrop）或「文件」App 导入即可在多台设备间完整同步。")
+                    policyRow(icon: "externaldrive.fill", title: "单文件离线跨设备同步", detail: "支持一键覆盖导出 JSON 备份至「文件 → 我的 iPhone → 申通工具箱」，通过隔空投送（AirDrop）或「文件」App 导入即可在多台设备间完整同步。")
                 }
             }
             #if os(iOS)
             .listStyle(.insetGrouped)
             #endif
+            .scrollContentBackground(theme.isFlatChrome ? .hidden : .automatic)
+            .themedPageBackground(theme)
             .navigationTitle("2026 官方票价与规则")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -129,9 +132,9 @@ struct PolicySheetView: View {
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(theme.textFont(.subheadline, weight: .semibold))
                 Text(detail)
-                    .font(.footnote)
+                    .font(theme.textFont(.footnote))
                     .foregroundStyle(.secondary)
             }
         }

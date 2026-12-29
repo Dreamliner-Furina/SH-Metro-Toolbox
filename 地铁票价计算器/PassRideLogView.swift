@@ -5,6 +5,7 @@ import SwiftUI
 struct PurchasedPassSetupSheet: View {
     @Environment(CommuteStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
 
     @State private var totalRides: Int = 45
     @State private var ridesText: String = "45"
@@ -12,6 +13,7 @@ struct PurchasedPassSetupSheet: View {
     @State private var activationDate: Date = .now
     @State private var validDays: Int = 30
     @State private var resetLogsOnSave: Bool = false
+    @State private var archivePreviousOnReset: Bool = true
     @State private var confirmingClearPass: Bool = false
 
     private var parsedPrice: Double {
@@ -34,38 +36,8 @@ struct PurchasedPassSetupSheet: View {
             Form {
                 // Quick-fill official 2026 tiers
                 Section {
-                    GlassEffectContainer(spacing: 8) {
-                        HStack(spacing: 8) {
-                            ForEach(MetroPassTier.allCases) { tier in
-                                let selected = totalRides == tier.rides && abs(parsedPrice - tier.price) < 0.01
-                                Button {
-                                    AppHaptics.selection()
-                                    totalRides = tier.rides
-                                    ridesText = "\(tier.rides)"
-                                    priceText = String(format: "%.0f", tier.price)
-                                    validDays = 30
-                                } label: {
-                                    VStack(spacing: 2) {
-                                        Text("\(tier.rides)次")
-                                            .font(.caption.weight(.bold))
-                                        Text("¥\(Int(tier.price))")
-                                            .font(.caption2.monospacedDigit())
-                                            .foregroundStyle(selected ? .white.opacity(0.92) : .secondary)
-                                    }
-                                    .foregroundStyle(selected ? .white : .primary)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 8)
-                                    .background(selected ? Color.accentColor : Color.clear, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                    .glassEffect(
-                                        selected ? .regular.tint(.accentColor).interactive() : .regular.interactive(),
-                                        in: .rect(cornerRadius: 12)
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+                    tierQuickButtons
+                        .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
                 } header: {
                     Text("2026 官方档位快捷填入")
                 } footer: {
@@ -82,7 +54,7 @@ struct PurchasedPassSetupSheet: View {
                             .keyboardType(.numberPad)
                             #endif
                             .multilineTextAlignment(.trailing)
-                            .font(.body.weight(.semibold).monospacedDigit())
+                            .font(theme.textFont(.body, weight: .semibold, monospacedDigits: true))
                             .frame(width: 64)
                             .onChange(of: ridesText) { _, newValue in
                                 if let val = Int(newValue.filter(\.isNumber)), val >= 1, val <= 300 {
@@ -110,7 +82,7 @@ struct PurchasedPassSetupSheet: View {
                             .keyboardType(.decimalPad)
                             #endif
                             .multilineTextAlignment(.trailing)
-                            .font(.body.weight(.semibold).monospacedDigit())
+                            .font(theme.textFont(.body, weight: .semibold, monospacedDigits: true))
                             .frame(width: 84)
                         Text("元")
                             .foregroundStyle(.secondary)
@@ -119,7 +91,7 @@ struct PurchasedPassSetupSheet: View {
                     let unitPrice = totalRides > 0 ? parsedPrice / Double(totalRides) : 0
                     LabeledContent("满用单次折合价") {
                         Text("¥\(String(format: "%.2f", unitPrice)) / 次")
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .font(theme.textFont(.subheadline, weight: .semibold, monospacedDigits: true))
                             .foregroundStyle(.tint)
                     }
                 }
@@ -135,7 +107,7 @@ struct PurchasedPassSetupSheet: View {
 
                     HStack(spacing: 8) {
                         Text("快捷日期")
-                            .font(.caption)
+                            .font(theme.textFont(.caption))
                             .foregroundStyle(.secondary)
                         Spacer()
                         quickDateButton("今天") { activationDate = .now }
@@ -154,21 +126,21 @@ struct PurchasedPassSetupSheet: View {
                             Text("有效天数")
                             Spacer()
                             Text("\(validDays) 个自然日")
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .font(theme.textFont(.subheadline, weight: .semibold, monospacedDigits: true))
                                 .foregroundStyle(.secondary)
                         }
                     }
 
                     LabeledContent("有效期至") {
                         Text(formatDate(previewPass.expirationDate))
-                            .font(.subheadline.monospacedDigit())
+                            .font(theme.textFont(.subheadline, monospacedDigits: true))
                     }
 
                     LabeledContent("预计剩余可用天数") {
                         let rem = previewPass.remainingDays()
                         let until = previewPass.daysUntilActivation()
                         Text(until > 0 ? "\(until) 天后生效（共 \(rem) 天）" : "剩余 \(rem) 天")
-                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .font(theme.textFont(.subheadline, weight: .semibold, monospacedDigits: true))
                             .foregroundStyle(rem > 0 ? .green : .red)
                     }
                 } header: {
@@ -177,14 +149,25 @@ struct PurchasedPassSetupSheet: View {
                     Text("上海地铁电子计次票自激活当日及之后 30 个自然日内有效。")
                 }
 
-                if !store.rideLogs.isEmpty {
+                if !store.rideLogs.isEmpty || !store.currentPassCheckedSegments.isEmpty {
                     Section {
                         Toggle(isOn: $resetLogsOnSave) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("按新一张次卡重新计次")
-                                Text("开启后保存将清空当前已登记的 \(store.rideLogs.count) 条乘车记录")
-                                    .font(.caption)
+                                Text("开启后保存将开启新一期计数（当前已登记 \(store.rideLogs.count) 次）")
+                                    .font(theme.textFont(.caption))
                                     .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        if resetLogsOnSave && store.purchasedPass.isRegistered {
+                            Toggle(isOn: $archivePreviousOnReset) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("先归档留存上一期次卡卡片")
+                                    Text("保留上一期的到达站点、乘坐线路与账单卡片")
+                                        .font(theme.textFont(.caption))
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
@@ -200,6 +183,8 @@ struct PurchasedPassSetupSheet: View {
                     }
                 }
             }
+            .scrollContentBackground(theme.isFlatChrome ? .hidden : .automatic)
+            .themedPageBackground(theme)
             .navigationTitle(store.purchasedPass.isRegistered ? "编辑已购次卡" : "登记已购次卡")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -216,12 +201,13 @@ struct PurchasedPassSetupSheet: View {
                             price: parsedPrice,
                             activationDate: activationDate,
                             validDays: validDays,
-                            resetRideLogs: resetLogsOnSave
+                            resetRideLogs: resetLogsOnSave,
+                            archivePreviousFirst: resetLogsOnSave && archivePreviousOnReset
                         )
                         AppHaptics.success()
                         dismiss()
                     }
-                    .fontWeight(.semibold)
+                    .font(theme.textFont(.body, weight: .semibold))
                 }
             }
             .onAppear {
@@ -247,15 +233,50 @@ struct PurchasedPassSetupSheet: View {
         }
     }
 
+    private var tierQuickButtons: some View {
+        HStack(spacing: 8) {
+            ForEach(MetroPassTier.allCases) { tier in
+                let selected = totalRides == tier.rides && abs(parsedPrice - tier.price) < 0.01
+                Button {
+                    AppHaptics.selection()
+                    totalRides = tier.rides
+                    ridesText = "\(tier.rides)"
+                    priceText = String(format: "%.0f", tier.price)
+                    validDays = 30
+                } label: {
+                    VStack(spacing: 2) {
+                        Text("\(tier.rides)次")
+                            .font(theme.textFont(.caption, weight: .bold))
+                        Text("¥\(Int(tier.price))")
+                            .font(theme.textFont(.caption2, monospacedDigits: true))
+                            .foregroundStyle(selected ? theme.onPrimary.opacity(0.92) : theme.supportingText)
+                    }
+                    .foregroundStyle(selected ? theme.onPrimary : .primary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(
+                        selected ? theme.primary : theme.surfaceContainer,
+                        in: RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .strokeBorder(selected ? theme.panelFrame : theme.outlineVariant, lineWidth: selected ? 1.2 : 0.9)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
     private func quickDateButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title) {
             AppHaptics.selection()
             action()
         }
-        .font(.caption.weight(.medium))
+        .font(theme.textFont(.caption, weight: .medium))
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background(AppSurface.tertiaryFill, in: Capsule())
+        .themedInnerContainer(theme, cornerRadius: 3)
         .buttonStyle(.plain)
     }
 
@@ -268,6 +289,8 @@ struct PurchasedPassSetupSheet: View {
 
 struct PassRideLogView: View {
     @Environment(CommuteStore.self) private var store
+    @Environment(\.appTheme) private var theme
+    @Environment(\.dismiss) private var dismiss
 
     @State private var originID: Int = 0
     @State private var destID: Int = 1
@@ -279,8 +302,12 @@ struct PassRideLogView: View {
     @State private var rideBusFare: Double = 2.0
     @State private var rideDate: Date = .now
     @State private var isRoundTrip: Bool = false
+    @State private var selectedLineNames: [String] = []
+    @State private var viaStationNames: [String] = []
+    @State private var hasCustomizedLines: Bool = false
 
     @State private var pickerTarget: PickerTarget?
+    @State private var editingRide: PassRideRecord?
     @State private var showingPassSetup = false
     @State private var confirmingClearLogs = false
     @State private var toastAt: Date?
@@ -290,6 +317,7 @@ struct PassRideLogView: View {
     private enum PickerTarget: Identifiable {
         case origin
         case destination
+        case viaStation
         var id: Self { self }
     }
 
@@ -325,65 +353,115 @@ struct PassRideLogView: View {
     var body: some View {
         let summary = store.purchasedPassSummary()
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                // 1. Live Purchased Pass Summary & Break-even Comparison
-                passStatusSummaryCard(summary: summary)
-
-                // 2. Ride Registration Form (Origin/Dest + Before/After Bus Transfers)
-                rideRegistrationCard(summary: summary)
-
-                // 3. Registered Ride History
-                rideHistoryCard(summary: summary)
-
-                // 4. Secondary Tools Entry (购前四档对比 & 离线备份同步)
-                toolsShortcutCard
+        VStack(spacing: 0) {
+            if theme.isFlatChrome {
+                FlatTopHeaderBar(title: "乘车信息登记", showBack: true, onBack: { dismiss() }) {
+                    FlatTopIconButton(icon: "slider.horizontal.3", label: "编辑次卡") {
+                        showingPassSetup = true
+                    }
+                    NavigationLink {
+                        PassPlannerView()
+                    } label: {
+                        Image(systemName: "chart.xyaxis.line")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(.primary)
+                            .frame(width: 36, height: 36)
+                            .background(
+                                theme.card,
+                                in: RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                    .strokeBorder(theme.panelFrame, lineWidth: 1.05)
+                            }
+                    }
+                    .buttonStyle(ThemedPressStyle())
+                }
             }
-            .frame(maxWidth: 680)
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
-            .padding(.bottom, 32)
-            .frame(maxWidth: .infinity)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    // 1. Live Purchased Pass Summary & Break-even Comparison
+                    passStatusSummaryCard(summary: summary)
+
+                    // 2. Ride Registration Form (Origin/Dest + Before/After Bus Transfers)
+                    rideRegistrationCard(summary: summary)
+
+                    // 3. Registered Ride History
+                    rideHistoryCard(summary: summary)
+
+                    // 4. Secondary Tools Entry (购前四档对比 & 离线备份同步)
+                    toolsShortcutCard
+                }
+                .frame(maxWidth: 680)
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 32)
+                .frame(maxWidth: .infinity)
+            }
         }
-        .background(AppSurface.groupedBackground.ignoresSafeArea())
+        .themedPageBackground(theme)
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("乘车信息登记")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.large)
+        .toolbar(theme.isFlatChrome ? .hidden : .visible, for: .navigationBar)
         #endif
         .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    AppHaptics.lightTap()
-                    showingPassSetup = true
-                } label: {
-                    Label("编辑次卡", systemImage: "slider.horizontal.3")
-                }
+            if theme.isApple {
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button {
+                        AppHaptics.lightTap()
+                        showingPassSetup = true
+                    } label: {
+                        Label("编辑次卡", systemImage: "slider.horizontal.3")
+                    }
 
-                NavigationLink {
-                    PassPlannerView()
-                } label: {
-                    Label("购前测算", systemImage: "chart.xyaxis.line")
+                    NavigationLink {
+                        PassPlannerView()
+                    } label: {
+                        Label("购前测算", systemImage: "chart.xyaxis.line")
+                    }
                 }
             }
         }
         .sheet(isPresented: $showingPassSetup) {
-            PurchasedPassSetupSheet()
+            ThemedScopeView { _ in
+                PurchasedPassSetupSheet()
+            }
+        }
+        .sheet(item: $editingRide) { ride in
+            ThemedScopeView { _ in
+                EditRideRecordSheet(record: ride) {
+                    showToast("已更新该条乘车记录")
+                } onDelete: {
+                    showToast("已删除该条乘车记录")
+                }
+            }
         }
         .sheet(item: $pickerTarget) { target in
-            StationPickerSheet(
-                title: target == .origin ? "选择乘车出发站" : "选择乘车目的站",
-                selectedStationID: target == .origin ? originID : destID
-            ) { selectedID in
-                if target == .origin {
-                    originID = selectedID
-                    originText = store.network.station(for: selectedID)?.name ?? ""
-                } else {
-                    destID = selectedID
-                    destText = store.network.station(for: selectedID)?.name ?? ""
+            ThemedScopeView { _ in
+                StationPickerSheet(
+                    title: target == .origin ? "选择乘车出发站" : (target == .destination ? "选择乘车目的站" : "添加换乘/经停站"),
+                    selectedStationID: target == .origin ? originID : destID
+                ) { selectedID in
+                    switch target {
+                    case .origin:
+                        originID = selectedID
+                        originText = store.network.station(for: selectedID)?.name ?? ""
+                        fareOffset = 0
+                    case .destination:
+                        destID = selectedID
+                        destText = store.network.station(for: selectedID)?.name ?? ""
+                        fareOffset = 0
+                    case .viaStation:
+                        if let name = store.network.station(for: selectedID)?.name,
+                           !viaStationNames.contains(name) {
+                            viaStationNames.append(name)
+                        }
+                    }
+                    focusedField = nil
                 }
-                fareOffset = 0
-                focusedField = nil
             }
         }
         .confirmationDialog(
@@ -401,6 +479,17 @@ struct PassRideLogView: View {
         .onAppear {
             initializeRouteDefaults()
         }
+        .onChange(of: originID) { _, _ in
+            syncDirectLinePrefillIfNeeded()
+            reorderSelectedLinesForCurrentTrip()
+        }
+        .onChange(of: destID) { _, _ in
+            syncDirectLinePrefillIfNeeded()
+            reorderSelectedLinesForCurrentTrip()
+        }
+        .onChange(of: viaStationNames) { _, _ in
+            reorderSelectedLinesForCurrentTrip()
+        }
         .onChange(of: focusedField) { oldValue, newValue in
             if oldValue == .origin && newValue != .origin {
                 commitTypedStation(isOrigin: true)
@@ -412,11 +501,8 @@ struct PassRideLogView: View {
         .overlay(alignment: .bottom) {
             if toastAt != nil {
                 Label(toastMessage, systemImage: "checkmark.circle.fill")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .glassEffect(.regular, in: .capsule)
+                    .font(theme.textFont(.footnote, weight: .semibold))
+                    .themedToastBadge(theme)
                     .allowsHitTesting(false)
                     .padding(.bottom, 18)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -444,9 +530,9 @@ struct PassRideLogView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(pass.isRegistered ? "\(pass.totalRides)次卡" : "未登记次卡")
-                            .font(.headline)
+                            .font(theme.textFont(.headline))
                         Text(statusText)
-                            .font(.caption2.weight(.bold))
+                            .font(theme.textFont(.caption2, weight: .bold))
                             .foregroundStyle(statusColor)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
@@ -455,25 +541,24 @@ struct PassRideLogView: View {
 
                     if pass.isRegistered {
                         Text("激活日 \(shortDate(pass.activationDate)) · 有效期至 \(shortDate(pass.expirationDate))")
-                            .font(.caption.monospacedDigit())
+                            .font(theme.textFont(.caption, monospacedDigits: true))
                             .foregroundStyle(.secondary)
                     } else {
                         Text("点击右侧「编辑次卡」录入次卡次数、花费与激活日期")
-                            .font(.caption)
+                            .font(theme.textFont(.caption))
                             .foregroundStyle(.secondary)
                     }
                 }
 
                 Spacer(minLength: 8)
 
-                Button {
+                ThemedSmallPillButton(
+                    title: pass.isRegistered ? "编辑次卡" : "登记次卡",
+                    icon: "pencil"
+                ) {
                     AppHaptics.lightTap()
                     showingPassSetup = true
-                } label: {
-                    Label(pass.isRegistered ? "编辑次卡" : "登记次卡", systemImage: "pencil")
-                        .font(.caption.weight(.semibold))
                 }
-                .buttonStyle(.glass)
             }
 
             // 4 Core Metrics Grid
@@ -493,11 +578,11 @@ struct PassRideLogView: View {
                 )
 
                 metricBox(
-                    title: "次卡花费价格",
-                    value: "¥\(CommuteStore.formatYuan(summary.passPrice))",
+                    title: "次卡乘车花费",
+                    value: "¥\(CommuteStore.formatYuan(summary.passTotalWithBus))",
                     subtitle: summary.hasBusTransfers
-                        ? "另付公交原价 ¥\(CommuteStore.formatYuan(summary.passBusCashCost))"
-                        : "折合 ¥\(String(format: "%.2f", summary.passPrice / Double(max(1, summary.totalRides))))/次",
+                        ? "次卡 ¥\(CommuteStore.formatYuan(summary.passPrice)) + 公交 ¥\(CommuteStore.formatYuan(summary.passBusCashCost))"
+                        : "次卡 ¥\(CommuteStore.formatYuan(summary.passPrice)) · 公交 ¥0",
                     tint: .purple
                 )
 
@@ -513,48 +598,43 @@ struct PassRideLogView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Text(summary.isBrokenEven ? "次卡已回本" : "回本进度")
-                        .font(.caption.weight(.semibold))
+                        .font(theme.textFont(.caption, weight: .semibold))
                         .foregroundStyle(summary.isBrokenEven ? .green : .secondary)
                     Spacer()
                     if summary.isBrokenEven {
                         Text("已净省 ¥\(String(format: "%.1f", summary.netSavingsVsPass))")
-                            .font(.caption.weight(.bold).monospacedDigit())
+                            .font(theme.textFont(.caption, weight: .bold, monospacedDigits: true))
                             .foregroundStyle(.green)
                     } else {
                         Text("已抵回 ¥\(String(format: "%.1f", summary.effectivePassRecovered)) · 还差 ¥\(String(format: "%.1f", max(0, -summary.netSavingsVsPass))) 回本")
-                            .font(.caption.weight(.medium).monospacedDigit())
+                            .font(theme.textFont(.caption, weight: .medium, monospacedDigits: true))
                             .foregroundStyle(.primary)
                     }
                 }
 
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(AppSurface.tertiaryFill)
-                        Capsule()
-                            .fill(summary.isBrokenEven ? Color.green : Color.accentColor)
-                            .frame(width: max(8, proxy.size.width * summary.breakEvenProgress))
-                    }
-                }
-                .frame(height: 8)
+                RelayTrackProgressBar(
+                    progress: summary.breakEvenProgress,
+                    fillColor: summary.isBrokenEven ? Color(hex: 0x229954) : theme.lampColor,
+                    slots: 8
+                )
                 .animation(.snappy(duration: 0.3), value: summary.breakEvenProgress)
 
                 if summary.hasBusTransfers {
                     Text("核算口径：已乘正常刷卡含前段公交→地铁 -¥\(CommuteStore.formatYuan(summary.beforeTransferSaved))、后段地铁→公交 -¥\(CommuteStore.formatYuan(summary.afterTransferSaved)) 及满 90 元 9 折 -¥\(String(format: "%.1f", summary.monthDiscountSaved))；因次卡不享公交换乘减免，次卡实际已抵回价值 = 正常刷卡总价 − 用次卡公交现金支出。")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(theme.textFont(.caption2))
+                        .foregroundStyle(theme.supportingText)
                         .fixedSize(horizontal: false, vertical: true)
                 } else if summary.monthDiscountSaved > 0.01 {
                     Text("已自动按自然月累计满 90 元 9 折核算正常刷卡价（9 折累计已省 ¥\(String(format: "%.1f", summary.monthDiscountSaved))）。")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(theme.textFont(.caption2))
+                        .foregroundStyle(theme.supportingText)
                 }
             }
-            .padding(12)
-            .background(AppSurface.tertiaryFill.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(11)
+            .themedInnerContainer(theme)
         }
         .padding(16)
-        .background(AppSurface.cardBackground, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .themedCard(theme)
     }
 
     private func normalPriceFootnote(summary: PurchasedPassUsageSummary) -> String {
@@ -571,23 +651,7 @@ struct PassRideLogView: View {
     }
 
     private func metricBox(title: String, value: String, subtitle: String, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
-            Text(value)
-                .font(.title3.weight(.bold).monospacedDigit())
-                .foregroundStyle(tint)
-                .minimumScaleFactor(0.8)
-                .lineLimit(1)
-            Text(subtitle)
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(11)
-        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        ThemedMetricTile(title: title, value: value, subtitle: subtitle, tint: tint)
     }
 
     // MARK: - 2. Ride Registration Card
@@ -596,10 +660,10 @@ struct PassRideLogView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Label("新增乘车行程", systemImage: "plus.circle.fill")
-                    .font(.headline)
+                    .font(theme.textFont(.headline))
                 Spacer()
                 Text("单程 ¥\(effectiveSingleFare)")
-                    .font(.caption.weight(.bold).monospacedDigit())
+                    .font(theme.textFont(.caption, weight: .bold, monospacedDigits: true))
                     .foregroundStyle(.tint)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 4)
@@ -650,20 +714,14 @@ struct PassRideLogView: View {
                     )
                 }
 
-                Button {
+                ThemedCircleIconButton(systemImage: "arrow.up.arrow.down", size: 38) {
                     AppHaptics.selection()
                     focusedField = nil
                     withAnimation(.snappy(duration: 0.22)) {
                         swap(&originID, &destID)
                         swap(&originText, &destText)
                     }
-                } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(width: 42, height: 42)
                 }
-                .buttonStyle(.glass)
-                .clipShape(Circle())
                 .accessibilityLabel("互换起止站")
             }
 
@@ -672,63 +730,49 @@ struct PassRideLogView: View {
                 HStack(spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("2026 票价 ¥\(effectiveSingleFare)（旧票价 ¥\(route.fareOld)）")
-                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .font(theme.textFont(.caption, weight: .semibold, monospacedDigits: true))
                         Text("\(String(format: "%.1f", route.distanceKm)) km · 共 \(route.stops) 站 · 换乘 \(route.transferCount) 次")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .font(theme.textFont(.caption2, monospacedDigits: true))
+                            .foregroundStyle(theme.supportingText)
                     }
                     Spacer()
-                    GlassEffectContainer(spacing: 6) {
-                        HStack(spacing: 6) {
-                            Button {
-                                if effectiveSingleFare > 3 {
-                                    AppHaptics.lightTap()
-                                    fareOffset -= 1
-                                }
-                            } label: {
-                                Image(systemName: "minus")
-                                    .font(.caption2.weight(.bold))
-                                    .frame(width: 26, height: 26)
+                    HStack(spacing: 6) {
+                        ThemedCircleIconButton(systemImage: "minus", size: 30, disabled: effectiveSingleFare <= 3) {
+                            if effectiveSingleFare > 3 {
+                                AppHaptics.lightTap()
+                                fareOffset -= 1
                             }
-                            .buttonStyle(.glass)
-                            .clipShape(Circle())
+                        }
 
-                            if fareOffset != 0 {
-                                Button("重置") {
-                                    AppHaptics.lightTap()
-                                    fareOffset = 0
-                                }
-                                .font(.caption2.weight(.semibold))
-                                .buttonStyle(.glass)
+                        if fareOffset != 0 {
+                            ThemedSmallPillButton(title: "重置") {
+                                AppHaptics.lightTap()
+                                fareOffset = 0
                             }
+                        }
 
-                            Button {
+                        ThemedCircleIconButton(systemImage: "plus", size: 30, disabled: effectiveSingleFare >= 20) {
+                            if effectiveSingleFare < 20 {
                                 AppHaptics.lightTap()
                                 fareOffset += 1
-                            } label: {
-                                Image(systemName: "plus")
-                                    .font(.caption2.weight(.bold))
-                                    .frame(width: 26, height: 26)
                             }
-                            .buttonStyle(.glass)
-                            .clipShape(Circle())
                         }
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
-                .background(AppSurface.tertiaryFill.opacity(0.6), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .themedInnerContainer(theme)
             }
 
             // Before & After Bus Transfer Toggles
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Label("前后公交换乘（120 分钟 -¥1）", systemImage: "bus.fill")
-                        .font(.subheadline.weight(.semibold))
+                        .font(theme.textFont(.subheadline, weight: .semibold))
                     Spacer()
                     if hasBusBefore || hasBusAfter {
                         Text("正常刷卡省 ¥\((hasBusBefore ? 1 : 0) + (hasBusAfter ? 1 : 0))")
-                            .font(.caption2.weight(.bold).monospacedDigit())
+                            .font(theme.textFont(.caption2, weight: .bold, monospacedDigits: true))
                             .foregroundStyle(.orange)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
@@ -739,9 +783,9 @@ struct PassRideLogView: View {
                 Toggle(isOn: $hasBusBefore.animation(.snappy)) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("进站前换乘：公交 → 地铁")
-                            .font(.subheadline.weight(.medium))
+                            .font(theme.textFont(.subheadline, weight: .medium))
                         Text("正常刷卡时地铁票先立减 ¥1 再计入满 90 元 9 折")
-                            .font(.caption2)
+                            .font(theme.textFont(.caption2))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -752,9 +796,9 @@ struct PassRideLogView: View {
                 Toggle(isOn: $hasBusAfter.animation(.snappy)) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("出站后换乘：地铁 → 公交")
-                            .font(.subheadline.weight(.medium))
+                            .font(theme.textFont(.subheadline, weight: .medium))
                         Text("正常刷卡时后段公交立减 ¥1（次卡不享该优惠）")
-                            .font(.caption2)
+                            .font(theme.textFont(.caption2))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -763,7 +807,7 @@ struct PassRideLogView: View {
                 if hasBusBefore || hasBusAfter {
                     HStack {
                         Text("公交单程票价")
-                            .font(.caption.weight(.medium))
+                            .font(theme.textFont(.caption, weight: .medium))
                             .foregroundStyle(.secondary)
                         Spacer()
                         Picker("公交票价", selection: $rideBusFare) {
@@ -779,13 +823,12 @@ struct PassRideLogView: View {
                 }
             }
             .padding(12)
-            .background(AppSurface.tertiaryFill.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
+            .themedInnerContainer(theme)
             // Ride Date & One-way / Round-trip Selector
             VStack(spacing: 10) {
                 HStack {
                     Label("乘车日期", systemImage: "calendar")
-                        .font(.subheadline.weight(.medium))
+                        .font(theme.textFont(.subheadline, weight: .medium))
                     Spacer()
                     DatePicker("", selection: $rideDate, displayedComponents: .date)
                         .labelsHidden()
@@ -799,8 +842,78 @@ struct PassRideLogView: View {
                 .pickerStyle(.segmented)
             }
 
+            // Optional Actual Ridden Lines & Transfer Stations (Aligned with Full-Map Check-In Style + Auto-Ordering)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("实际乘坐线路与经停站（自动排序并同步全路网）", systemImage: "tram.fill")
+                        .font(theme.textFont(.caption, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    if !selectedLineNames.isEmpty || !viaStationNames.isEmpty {
+                        Button("清空") {
+                            hasCustomizedLines = true
+                            selectedLineNames.removeAll()
+                            viaStationNames.removeAll()
+                        }
+                        .font(theme.textFont(.caption2, weight: .medium))
+                        .foregroundStyle(theme.supportingText)
+                    }
+                }
+
+                RideLinePickerStrip(
+                    selectedLineNames: $selectedLineNames,
+                    originName: store.network.station(for: originID)?.name ?? originText,
+                    destName: store.network.station(for: destID)?.name ?? destText,
+                    viaStationNames: viaStationNames,
+                    onManualChange: { hasCustomizedLines = true }
+                )
+
+                HStack(spacing: 6) {
+                    Button {
+                        AppHaptics.lightTap()
+                        pickerTarget = .viaStation
+                    } label: {
+                        Label("添加换乘/经停站", systemImage: "plus.circle")
+                            .font(theme.textFont(.caption2, weight: .semibold))
+                            .foregroundStyle(theme.primary)
+                    }
+                    .buttonStyle(.plain)
+
+                    if !viaStationNames.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 4) {
+                                ForEach(viaStationNames, id: \.self) { via in
+                                    Button {
+                                        viaStationNames.removeAll { $0 == via }
+                                    } label: {
+                                        HStack(spacing: 3) {
+                                            Text(via)
+                                            Image(systemName: "xmark")
+                                                .font(.system(size: 8, weight: .bold))
+                                        }
+                                        .font(theme.textFont(.caption2, weight: .medium))
+                                        .foregroundStyle(.primary)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background(theme.card, in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(12)
+            .themedInnerContainer(theme)
+
             // Primary Submit CTA
-            Button {
+            ThemedPrimaryButton(
+                title: isRoundTrip ? "登记往返行程（扣 2 次）" : "登记本次乘车（扣 1 次）",
+                icon: isRoundTrip ? "arrow.left.arrow.right.circle.fill" : "checkmark.circle.fill",
+                height: 36,
+                disabled: originID == destID
+            ) {
                 focusedField = nil
                 commitTypedStation(isOrigin: true)
                 commitTypedStation(isOrigin: false)
@@ -812,32 +925,24 @@ struct PassRideLogView: View {
                     hasBusAfter: hasBusAfter,
                     busFare: rideBusFare,
                     date: rideDate,
-                    roundTrip: isRoundTrip
+                    roundTrip: isRoundTrip,
+                    actualLineNames: selectedLineNames,
+                    viaStationNames: viaStationNames
                 )
                 AppHaptics.success()
                 let originName = store.network.station(for: originID)?.name ?? ""
                 let destName = store.network.station(for: destID)?.name ?? ""
-                showToast(isRoundTrip ? "已登记往返：\(originName) ↔ \(destName)" : "已登记：\(originName) → \(destName)")
-            } label: {
-                HStack {
-                    Image(systemName: isRoundTrip ? "arrow.left.arrow.right.circle.fill" : "checkmark.circle.fill")
-                    Text(isRoundTrip ? "登记往返行程（扣 2 次）" : "登记本次乘车（扣 1 次）")
-                        .fontWeight(.semibold)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+                showToast(isRoundTrip ? "已登记往返：\(originName) ↔ \(destName)（已同步全路网）" : "已登记：\(originName) → \(destName)（已同步全路网）")
             }
-            .buttonStyle(.glassProminent)
-            .disabled(originID == destID)
 
             if summary.remainingRides == 0 && store.purchasedPass.isRegistered {
                 Label("当前已购次卡次数已全部用完，继续登记将按超次记录。", systemImage: "info.circle")
-                    .font(.caption2)
+                    .font(theme.textFont(.caption2))
                     .foregroundStyle(.orange)
             }
         }
         .padding(16)
-        .background(AppSurface.cardBackground, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .themedCard(theme)
     }
 
     // MARK: - 3. Registered Ride History Card
@@ -846,13 +951,13 @@ struct PassRideLogView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Label("已登记乘车记录（\(store.rideLogs.count) 次）", systemImage: "list.bullet.rectangle.portrait.fill")
-                    .font(.headline)
+                    .font(theme.textFont(.headline))
                 Spacer()
                 if !store.rideLogs.isEmpty {
                     Button("清空", role: .destructive) {
                         confirmingClearLogs = true
                     }
-                    .font(.caption.weight(.semibold))
+                    .font(theme.textFont(.caption, weight: .semibold))
                 }
             }
 
@@ -862,9 +967,9 @@ struct PassRideLogView: View {
                         .font(.title2)
                         .foregroundStyle(.secondary)
                     Text("还没有登记乘车行程")
-                        .font(.subheadline.weight(.medium))
+                        .font(theme.textFont(.subheadline, weight: .medium))
                     Text("在上方选择起止站与前后公交换乘信息后，点击「登记本次乘车」即可自动累计正常刷卡价并计算回本进度。")
-                        .font(.caption)
+                        .font(theme.textFont(.caption))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
@@ -874,88 +979,167 @@ struct PassRideLogView: View {
                 VStack(spacing: 8) {
                     ForEach(store.rideLogs) { ride in
                         let normalMetro = summary.perRideNormalMetro[ride.id] ?? Double(ride.singleFare)
-                        HStack(alignment: .center, spacing: 10) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 6) {
-                                    Text("\(ride.originName) → \(ride.destName)")
-                                        .font(.subheadline.weight(.semibold))
-                                        .lineLimit(1)
-                                    if let badge = ride.busTransferBadge {
-                                        Text(badge)
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(.orange)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color.orange.opacity(0.14), in: Capsule())
+                        HStack(alignment: .center, spacing: 8) {
+                            Button {
+                                AppHaptics.lightTap()
+                                editingRide = ride
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 6) {
+                                        Text("\(ride.originName) → \(ride.destName)")
+                                            .font(theme.textFont(.subheadline, weight: .semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        if let badge = ride.busTransferBadge {
+                                            Text(badge)
+                                                .font(theme.textFont(.caption2, weight: .semibold))
+                                                .foregroundStyle(.orange)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(Color.orange.opacity(0.14), in: Capsule())
+                                        }
+                                    }
+
+                                    HStack(spacing: 8) {
+                                        Text(shortDate(ride.date))
+                                            .font(theme.textFont(.caption2, monospacedDigits: true))
+                                            .foregroundStyle(.secondary)
+                                        Text("原价 ¥\(ride.singleFare)")
+                                            .font(theme.textFont(.caption2, monospacedDigits: true))
+                                            .foregroundStyle(.secondary)
+                                        Text("正常刷卡 ¥\(String(format: "%.1f", normalMetro))")
+                                            .font(theme.textFont(.caption2, weight: .semibold, monospacedDigits: true))
+                                            .foregroundStyle(.tint)
+                                    }
+
+                                    if !ride.actualLineNames.isEmpty || !ride.viaStationNames.isEmpty {
+                                        HStack(spacing: 4) {
+                                            ForEach(Array(ride.actualLineNames.enumerated()), id: \.offset) { idx, lName in
+                                                if idx > 0 {
+                                                    Image(systemName: "arrow.right")
+                                                        .font(.system(size: 8, weight: .bold))
+                                                        .foregroundStyle(theme.supportingText.opacity(0.75))
+                                                }
+                                                if let lid = store.network.lineID(named: lName),
+                                                   let line = store.network.line(for: lid) {
+                                                    LineBadgePill(line: line, compact: true)
+                                                }
+                                            }
+                                            if !ride.viaStationNames.isEmpty {
+                                                Text("经 \(ride.viaStationNames.joined(separator: "·"))")
+                                                    .font(theme.textFont(size: 10, weight: .regular))
+                                                    .foregroundStyle(theme.supportingText)
+                                                    .lineLimit(1)
+                                            }
+                                        }
                                     }
                                 }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
 
-                                HStack(spacing: 8) {
-                                    Text(shortDate(ride.date))
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                    Text("原价 ¥\(ride.singleFare)")
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                    Text("正常刷卡地铁 ¥\(String(format: "%.1f", normalMetro))")
-                                        .font(.caption2.weight(.semibold).monospacedDigit())
+                            HStack(spacing: 6) {
+                                Button {
+                                    AppHaptics.lightTap()
+                                    editingRide = ride
+                                } label: {
+                                    Image(systemName: "pencil")
+                                        .font(.caption.weight(.semibold))
                                         .foregroundStyle(.tint)
+                                        .frame(width: 28, height: 28)
+                                        .background(Color.accentColor.opacity(0.12), in: Circle())
                                 }
-                            }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("编辑行程")
 
-                            Spacer(minLength: 6)
-
-                            Button {
-                                AppHaptics.selection()
-                                if let a = store.network.stationID(named: ride.originName),
-                                   let b = store.network.stationID(named: ride.destName) {
-                                    originID = a
-                                    destID = b
-                                    originText = ride.originName
-                                    destText = ride.destName
-                                    hasBusBefore = ride.hasBusBefore
-                                    hasBusAfter = ride.hasBusAfter
-                                    rideBusFare = ride.busFare
-                                    fareOffset = 0
-                                    showToast("已填入该行程，点上方按钮可再记一趟")
+                                Button {
+                                    AppHaptics.selection()
+                                    if let a = store.network.stationID(named: ride.originName),
+                                       let b = store.network.stationID(named: ride.destName) {
+                                        originID = a
+                                        destID = b
+                                        originText = ride.originName
+                                        destText = ride.destName
+                                        hasBusBefore = ride.hasBusBefore
+                                        hasBusAfter = ride.hasBusAfter
+                                        rideBusFare = ride.busFare
+                                        selectedLineNames = ride.actualLineNames
+                                        viaStationNames = ride.viaStationNames
+                                        hasCustomizedLines = !ride.actualLineNames.isEmpty
+                                        fareOffset = 0
+                                        showToast("已填入该行程，点上方按钮可再记一趟")
+                                    }
+                                } label: {
+                                    Image(systemName: "arrow.uturn.up")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 28, height: 28)
+                                        .background(AppSurface.cardBackground, in: Circle())
                                 }
-                            } label: {
-                                Image(systemName: "arrow.uturn.up.circle")
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("复用此行程")
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("复用此行程")
 
-                            Button(role: .destructive) {
-                                AppHaptics.lightTap()
-                                withAnimation(.snappy) {
-                                    store.deleteRideRecord(id: ride.id)
+                                Button(role: .destructive) {
+                                    AppHaptics.lightTap()
+                                    withAnimation(.snappy) {
+                                        store.deleteRideRecord(id: ride.id)
+                                    }
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.red.opacity(0.85))
+                                        .frame(width: 28, height: 28)
+                                        .background(Color.red.opacity(0.1), in: Circle())
                                 }
-                            } label: {
-                                Image(systemName: "trash")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .padding(4)
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("删除行程")
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("删除行程")
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
-                        .background(AppSurface.tertiaryFill.opacity(0.6), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .themedInnerContainer(theme)
                     }
                 }
             }
         }
         .padding(16)
-        .background(AppSurface.cardBackground, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .themedCard(theme)
     }
 
     // MARK: - 4. Secondary Tools Card
 
     private var toolsShortcutCard: some View {
         VStack(spacing: 0) {
+            NavigationLink {
+                MetroMapCheckInView(isEmbeddedInTab: false)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "map.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.orange)
+                        .frame(width: 28, height: 28)
+                        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("全路网线路打卡（补登与探索度）")
+                            .font(theme.textFont(.subheadline, weight: .semibold))
+                            .foregroundStyle(.primary)
+                        Text("次卡乘车记录自动同步，亦可手动补登（已点亮 \(store.checkedInSegments.count) 段）")
+                            .font(theme.textFont(.caption))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Divider().padding(.leading, 52)
+
             NavigationLink {
                 PassPlannerView()
             } label: {
@@ -967,10 +1151,10 @@ struct PassRideLogView: View {
                         .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("2026 四档次卡购前对比")
-                            .font(.subheadline.weight(.semibold))
+                            .font(theme.textFont(.subheadline, weight: .semibold))
                             .foregroundStyle(.primary)
                         Text("按月通勤次数与曲线图测算哪一档最划算")
-                            .font(.caption)
+                            .font(theme.textFont(.caption))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -996,10 +1180,10 @@ struct PassRideLogView: View {
                         .background(Color.green.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
                         Text("本机存储与离线跨设备同步")
-                            .font(.subheadline.weight(.semibold))
+                            .font(theme.textFont(.subheadline, weight: .semibold))
                             .foregroundStyle(.primary)
                         Text("次卡信息与乘车记录已自动本地保存，支持单文件备份同步")
-                            .font(.caption)
+                            .font(theme.textFont(.caption))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -1012,7 +1196,7 @@ struct PassRideLogView: View {
             }
             .buttonStyle(.plain)
         }
-        .background(AppSurface.cardBackground, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .themedCard(theme, cornerRadius: theme.isEditorial ? 14 : 20)
     }
 
     // MARK: - Inline Station Field
@@ -1033,12 +1217,12 @@ struct PassRideLogView: View {
                     .frame(width: 9, height: 9)
 
                 Text(label)
-                    .font(.caption.weight(.medium))
+                    .font(theme.textFont(.caption, weight: .medium))
                     .foregroundStyle(.secondary)
                     .frame(width: 40, alignment: .leading)
 
                 TextField("输入站名/拼音", text: text)
-                    .font(.body.weight(.medium))
+                    .font(theme.textFont(.body, weight: .medium))
                     .focused($focusedField, equals: field)
                     .submitLabel(.done)
                     .onSubmit {
@@ -1046,17 +1230,15 @@ struct PassRideLogView: View {
                         focusedField = nil
                     }
 
-                Button(action: onPickSheet) {
-                    Label("选站", systemImage: "line.3.horizontal.decrease.circle")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 5)
-                }
-                .buttonStyle(.glass)
+                ThemedSmallPillButton(
+                    title: "选站",
+                    icon: "line.3.horizontal.decrease.circle",
+                    action: onPickSheet
+                )
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(AppSurface.tertiaryFill.opacity(0.75), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .themedInnerContainer(theme)
 
             if !suggestions.isEmpty {
                 VStack(spacing: 0) {
@@ -1066,7 +1248,7 @@ struct PassRideLogView: View {
                         } label: {
                             HStack(spacing: 8) {
                                 Text(st.name)
-                                    .font(.subheadline.weight(.medium))
+                                    .font(theme.textFont(.subheadline, weight: .medium))
                                     .foregroundStyle(.primary)
                                 Spacer()
                                 HStack(spacing: 4) {
@@ -1110,11 +1292,45 @@ struct PassRideLogView: View {
             hasBusBefore = last.hasBusBefore
             hasBusAfter = last.hasBusAfter
             rideBusFare = last.busFare
+            selectedLineNames = last.actualLineNames
+            viaStationNames = last.viaStationNames
+            hasCustomizedLines = !last.actualLineNames.isEmpty
         } else {
             originID = store.calcOriginID
             destID = store.calcDestID
             originText = store.network.station(for: originID)?.name ?? "人民广场"
             destText = store.network.station(for: destID)?.name ?? "张江高科"
+            hasCustomizedLines = false
+        }
+        syncDirectLinePrefillIfNeeded()
+        reorderSelectedLinesForCurrentTrip()
+    }
+
+    private func syncDirectLinePrefillIfNeeded() {
+        guard !hasCustomizedLines, originID != destID else { return }
+        if let oSt = store.network.station(for: originID),
+           let dSt = store.network.station(for: destID) {
+            let common = Set(oSt.lineIDs).intersection(Set(dSt.lineIDs))
+            if common.count == 1, let lid = common.first, let name = store.network.line(for: lid)?.name {
+                selectedLineNames = [name]
+            } else {
+                selectedLineNames = []
+            }
+        }
+    }
+
+    private func reorderSelectedLinesForCurrentTrip() {
+        guard selectedLineNames.count > 1 else { return }
+        let oName = store.network.station(for: originID)?.name ?? originText
+        let dName = store.network.station(for: destID)?.name ?? destText
+        let ordered = store.fullMap.orderLinesForTrip(
+            selectedLineNames,
+            originName: oName,
+            destName: dName,
+            viaStationNames: viaStationNames
+        )
+        if ordered != selectedLineNames {
+            selectedLineNames = ordered
         }
     }
 
@@ -1147,5 +1363,421 @@ struct PassRideLogView: View {
     private func showToast(_ message: String) {
         toastMessage = message
         toastAt = .now
+    }
+}
+
+// MARK: - Edit Registered Ride Record Sheet
+
+struct EditRideRecordSheet: View {
+    @Environment(CommuteStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
+
+    let record: PassRideRecord
+    var allowDelete: Bool = true
+    var onSaveCustom: ((PassRideRecord) -> Void)? = nil
+    let onSaved: () -> Void
+    let onDelete: () -> Void
+
+    @State private var originID: Int = 0
+    @State private var destID: Int = 1
+    @State private var singleFare: Int = 6
+    @State private var hasBusBefore: Bool = false
+    @State private var hasBusAfter: Bool = false
+    @State private var busFare: Double = 2.0
+    @State private var date: Date = .now
+    @State private var actualLineNames: [String] = []
+    @State private var viaStationNames: [String] = []
+    @State private var pickerTarget: StationTarget?
+    @State private var confirmingDelete = false
+
+    private enum StationTarget: Identifiable {
+        case origin
+        case destination
+        case viaStation
+        var id: Self { self }
+    }
+
+    private var originName: String {
+        store.network.station(for: originID)?.name ?? record.originName
+    }
+
+    private var destName: String {
+        store.network.station(for: destID)?.name ?? record.destName
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("乘车起止站与单程票价") {
+                    Button {
+                        AppHaptics.lightTap()
+                        pickerTarget = .origin
+                    } label: {
+                        HStack {
+                            Label("出发站", systemImage: "circle.fill")
+                                .foregroundStyle(.green, .primary)
+                            Spacer()
+                            Text(originName)
+                                .foregroundStyle(.primary)
+                                .fontWeight(.medium)
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        AppHaptics.lightTap()
+                        pickerTarget = .destination
+                    } label: {
+                        HStack {
+                            Label("目的站", systemImage: "circle.fill")
+                                .foregroundStyle(.red, .primary)
+                            Spacer()
+                            Text(destName)
+                                .foregroundStyle(.primary)
+                                .fontWeight(.medium)
+                            Image(systemName: "chevron.right")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        AppHaptics.selection()
+                        swap(&originID, &destID)
+                        reorderActualLines()
+                    } label: {
+                        Label("互换出发站与目的站", systemImage: "arrow.up.arrow.down")
+                            .font(theme.textFont(.subheadline))
+                    }
+
+                    Stepper(value: $singleFare, in: 3...25) {
+                        HStack {
+                            Text("2026 单程地铁票价")
+                            Spacer()
+                            Text("¥\(singleFare)")
+                                .font(theme.textFont(.subheadline, weight: .bold, monospacedDigits: true))
+                                .foregroundStyle(.tint)
+                        }
+                    }
+                }
+
+                Section {
+                    Toggle(isOn: $hasBusBefore.animation(.snappy)) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("进站前换乘：公交 → 地铁")
+                            Text("正常刷卡时地铁票先立减 ¥1")
+                                .font(theme.textFont(.caption2))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(.orange)
+
+                    Toggle(isOn: $hasBusAfter.animation(.snappy)) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("出站后换乘：地铁 → 公交")
+                            Text("正常刷卡时后段公交立减 ¥1")
+                                .font(theme.textFont(.caption2))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .tint(.orange)
+
+                    if hasBusBefore || hasBusAfter {
+                        HStack {
+                            Text("公交单程票价")
+                            Spacer()
+                            Picker("公交单程票价", selection: $busFare) {
+                                Text("¥1").tag(1.0)
+                                Text("¥2").tag(2.0)
+                                Text("¥3").tag(3.0)
+                                Text("¥4").tag(4.0)
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(maxWidth: 190)
+                        }
+                    }
+                } header: {
+                    Text("前后公交换乘（120 分钟 -¥1）")
+                } footer: {
+                    Text("修改公交换乘或单程票价后，系统会自动重算「次卡乘车花费」与「已乘正常刷卡价」。")
+                }
+
+                Section("乘车日期") {
+                    DatePicker("日期", selection: $date, displayedComponents: .date)
+                        .environment(\.locale, Locale(identifier: "zh_CN"))
+                }
+
+                Section {
+                    RideLinePickerStrip(
+                        selectedLineNames: $actualLineNames,
+                        originName: originName,
+                        destName: destName,
+                        viaStationNames: viaStationNames
+                    )
+                    .padding(.vertical, 4)
+
+                    if !viaStationNames.isEmpty {
+                        MetroTagFlowLayout(horizontalSpacing: 6, verticalSpacing: 6) {
+                            ForEach(viaStationNames, id: \.self) { via in
+                                Button {
+                                    viaStationNames.removeAll { $0 == via }
+                                    reorderActualLines()
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text(via)
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.caption2)
+                                    }
+                                    .font(theme.textFont(.caption, weight: .medium))
+                                    .foregroundStyle(.primary)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(AppSurface.tertiaryFill, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+
+                    Button {
+                        AppHaptics.lightTap()
+                        pickerTarget = .viaStation
+                    } label: {
+                        Label("添加经停 / 换乘站点", systemImage: "plus.circle")
+                            .font(theme.textFont(.subheadline))
+                    }
+                } header: {
+                    Text("实际乘坐线路与经停站（自动排序）")
+                } footer: {
+                    Text("选择线路后将按起止站换乘顺序自动排列；保存后会同步更新次卡留念与全路网打卡。")
+                }
+
+                if allowDelete {
+                    Section {
+                        Button(role: .destructive) {
+                            confirmingDelete = true
+                        } label: {
+                            Label("删除这条乘车记录", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+            .scrollContentBackground(theme.isFlatChrome ? .hidden : .automatic)
+            .themedPageBackground(theme)
+            .navigationTitle("编辑乘车记录")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        var updated = record
+                        updated.originName = originName
+                        updated.destName = destName
+                        updated.singleFare = singleFare
+                        updated.hasBusBefore = hasBusBefore
+                        updated.hasBusAfter = hasBusAfter
+                        updated.busFare = busFare
+                        updated.date = date
+                        updated.actualLineNames = actualLineNames
+                        updated.viaStationNames = viaStationNames
+                        if let onSaveCustom {
+                            onSaveCustom(updated)
+                        } else {
+                            store.updateRideRecord(updated)
+                        }
+                        AppHaptics.success()
+                        onSaved()
+                        dismiss()
+                    }
+                    .font(theme.textFont(.body, weight: .semibold))
+                    .disabled(originID == destID)
+                }
+            }
+            .sheet(item: $pickerTarget) { target in
+                ThemedScopeView { _ in
+                    StationPickerSheet(
+                        title: target == .origin ? "修改出发站" : (target == .destination ? "修改目的站" : "添加经停/换乘站"),
+                        selectedStationID: target == .origin ? originID : destID
+                    ) { selectedID in
+                        switch target {
+                        case .origin:
+                            originID = selectedID
+                            if let route = store.network.shortestRoute(from: originID, to: destID) {
+                                singleFare = route.fare2026
+                            }
+                            reorderActualLines()
+                        case .destination:
+                            destID = selectedID
+                            if let route = store.network.shortestRoute(from: originID, to: destID) {
+                                singleFare = route.fare2026
+                            }
+                            reorderActualLines()
+                        case .viaStation:
+                            if let name = store.network.station(for: selectedID)?.name,
+                               !viaStationNames.contains(name) {
+                                viaStationNames.append(name)
+                                reorderActualLines()
+                            }
+                        }
+                    }
+                }
+            }
+            .confirmationDialog(
+                "确认删除这条乘车记录？",
+                isPresented: $confirmingDelete,
+                titleVisibility: .visible
+            ) {
+                Button("确认删除", role: .destructive) {
+                    store.deleteRideRecord(id: record.id)
+                    AppHaptics.lightTap()
+                    onDelete()
+                    dismiss()
+                }
+                Button("取消", role: .cancel) {}
+            }
+            .onAppear {
+                originID = store.network.stationID(named: record.originName) ?? store.calcOriginID
+                destID = store.network.stationID(named: record.destName) ?? store.calcDestID
+                singleFare = record.singleFare
+                hasBusBefore = record.hasBusBefore
+                hasBusAfter = record.hasBusAfter
+                busFare = record.busFare
+                date = record.date
+                actualLineNames = store.fullMap.orderLinesForTrip(
+                    record.actualLineNames,
+                    originName: record.originName,
+                    destName: record.destName,
+                    viaStationNames: record.viaStationNames
+                )
+                viaStationNames = record.viaStationNames
+            }
+        }
+    }
+
+    private func reorderActualLines() {
+        guard actualLineNames.count > 1 else { return }
+        actualLineNames = store.fullMap.orderLinesForTrip(
+            actualLineNames,
+            originName: originName,
+            destName: destName,
+            viaStationNames: viaStationNames
+        )
+    }
+}
+
+// MARK: - Shared Line Picker Matching Full-Network Check-In Strip Style + Auto-Ordering
+
+struct RideLinePickerStrip: View {
+    @Environment(CommuteStore.self) private var store
+    @Environment(\.appTheme) private var theme
+
+    @Binding var selectedLineNames: [String]
+    let originName: String
+    let destName: String
+    var viaStationNames: [String] = []
+    var onManualChange: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !selectedLineNames.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 5) {
+                        Text("乘坐顺序")
+                            .font(theme.textFont(.caption2, weight: .medium))
+                            .foregroundStyle(theme.supportingText)
+
+                        ForEach(Array(selectedLineNames.enumerated()), id: \.offset) { idx, lName in
+                            if idx > 0 {
+                                Image(systemName: "arrow.right")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(theme.supportingText)
+                            }
+                            if let lid = store.network.lineID(named: lName),
+                               let line = store.network.line(for: lid) {
+                                Text(line.shortName)
+                                    .font(theme.textFont(.caption2, weight: .bold))
+                                    .foregroundStyle(line.usesDarkForeground ? Color.black : Color.white)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2.5)
+                                    .background(line.color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            } else {
+                                Text(lName)
+                                    .font(theme.textFont(.caption2, weight: .semibold))
+                                    .foregroundStyle(.primary)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 1)
+                }
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(store.network.lines) { line in
+                        let orderIdx = selectedLineNames.firstIndex(of: line.name)
+                        let isSelected = orderIdx != nil
+
+                        Button {
+                            AppHaptics.selection()
+                            onManualChange?()
+                            withAnimation(.snappy(duration: 0.22)) {
+                                var next = selectedLineNames
+                                if isSelected {
+                                    next.removeAll { $0 == line.name }
+                                } else {
+                                    next.append(line.name)
+                                }
+                                selectedLineNames = store.fullMap.orderLinesForTrip(
+                                    next,
+                                    originName: originName,
+                                    destName: destName,
+                                    viaStationNames: viaStationNames
+                                )
+                            }
+                        } label: {
+                            HStack(spacing: 6) {
+                                Text(line.shortName)
+                                    .font(theme.textFont(.caption, weight: .bold))
+                                    .foregroundStyle(line.usesDarkForeground ? Color.black : Color.white)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2.5)
+                                    .background(line.color, in: RoundedRectangle(cornerRadius: 2.5, style: .continuous))
+
+                                if let idx = orderIdx {
+                                    Text("\(idx + 1)")
+                                        .font(theme.textFont(.caption2, weight: .bold, monospacedDigits: true))
+                                        .foregroundStyle(line.color)
+                                }
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 7)
+                            .background(
+                                isSelected ? theme.card : theme.surfaceContainer,
+                                in: RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            )
+                            .overlay {
+                                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                                    .strokeBorder(
+                                        isSelected ? line.color : theme.panelFrame.opacity(0.6),
+                                        lineWidth: isSelected ? 1.8 : 0.9
+                                    )
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
     }
 }

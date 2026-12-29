@@ -1,5 +1,119 @@
 import Foundation
 
+// MARK: - Relay Dispatch Console Appearance Preferences
+
+enum AppDesignStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    case dispatchPanel = "dispatchPanel"
+
+    var id: Self { self }
+
+    var title: String { "继电调度台" }
+
+    var tagline: String { "浅米色马赛克拼块底板、蚀刻线框与控制盘体工业字形" }
+
+    init(from decoder: Decoder) throws {
+        // Safely migrate any legacy saved style ("apple" / "google" / "guYuhe") to dispatchPanel
+        self = .dispatchPanel
+    }
+}
+
+enum AppColorSchemeMode: String, Codable, CaseIterable, Identifiable, Sendable {
+    case light = "light"
+    case dark = "dark"
+    case system = "system"
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .light: "浅米色日间"
+        case .dark: "夜间值班"
+        case .system: "跟随系统"
+        }
+    }
+}
+
+enum RelayAccentPalette: String, Codable, CaseIterable, Identifiable, Sendable {
+    case relayBlack = "relayBlack"
+    case signalRed = "signalRed"
+    case signalGreen = "signalGreen"
+    case signalAmber = "signalAmber"
+    case signalBlue = "signalBlue"
+    case maglevTeal = "maglevTeal"
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .relayBlack: "继电炭黑"
+        case .signalRed: "1号线红"
+        case .signalGreen: "开通绿灯"
+        case .signalAmber: "限速琥珀"
+        case .signalBlue: "调度蓝墨"
+        case .maglevTeal: "磁浮信号青"
+        }
+    }
+
+    var codeLabel: String {
+        switch self {
+        case .relayBlack: "REL-00"
+        case .signalRed: "SIG-01"
+        case .signalGreen: "SIG-02"
+        case .signalAmber: "LIM-11"
+        case .signalBlue: "CTL-08"
+        case .maglevTeal: "MAG-01"
+        }
+    }
+}
+
+enum RelayGridStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    case standard = "standard"
+    case subtle = "subtle"
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .standard: "标准马赛克"
+        case .subtle: "柔和方格"
+        }
+    }
+}
+
+struct AppPreferences: Codable, Equatable, Sendable {
+    var designStyle: AppDesignStyle = .dispatchPanel
+    var colorScheme: AppColorSchemeMode = .light
+    var relayPalette: RelayAccentPalette = .relayBlack
+    var gridStyle: RelayGridStyle = .standard
+
+    init(
+        designStyle: AppDesignStyle = .dispatchPanel,
+        colorScheme: AppColorSchemeMode = .light,
+        relayPalette: RelayAccentPalette = .relayBlack,
+        gridStyle: RelayGridStyle = .standard
+    ) {
+        self.designStyle = designStyle
+        self.colorScheme = colorScheme
+        self.relayPalette = relayPalette
+        self.gridStyle = gridStyle
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        designStyle = (try? c.decodeIfPresent(AppDesignStyle.self, forKey: .designStyle)) ?? .dispatchPanel
+        let decodedPalette = try? c.decodeIfPresent(RelayAccentPalette.self, forKey: .relayPalette)
+        if let decodedPalette {
+            relayPalette = decodedPalette
+            colorScheme = (try? c.decodeIfPresent(AppColorSchemeMode.self, forKey: .colorScheme)) ?? .light
+        } else {
+            // Migrating from pre-dispatch-console preferences: land directly on iconic light-beige console
+            relayPalette = .relayBlack
+            colorScheme = .light
+        }
+        gridStyle = (try? c.decodeIfPresent(RelayGridStyle.self, forKey: .gridStyle)) ?? .standard
+    }
+}
+
 // MARK: - Purchased Pass & Logged Rides
 
 struct PurchasedMetroPass: Codable, Equatable, Sendable {
@@ -67,6 +181,48 @@ struct PassRideRecord: Identifiable, Codable, Equatable, Sendable {
     var hasBusBefore: Bool = false
     var hasBusAfter: Bool = false
     var busFare: Double = 2.0
+    /// Actual lines ridden on this trip (editable by user for pass keepsake cards).
+    var actualLineNames: [String] = []
+    /// Optional transfer or intermediate stations passed through (editable by user).
+    var viaStationNames: [String] = []
+
+    init(
+        id: UUID = UUID(),
+        date: Date = .now,
+        originName: String,
+        destName: String,
+        singleFare: Int,
+        hasBusBefore: Bool = false,
+        hasBusAfter: Bool = false,
+        busFare: Double = 2.0,
+        actualLineNames: [String] = [],
+        viaStationNames: [String] = []
+    ) {
+        self.id = id
+        self.date = date
+        self.originName = originName
+        self.destName = destName
+        self.singleFare = singleFare
+        self.hasBusBefore = hasBusBefore
+        self.hasBusAfter = hasBusAfter
+        self.busFare = busFare
+        self.actualLineNames = actualLineNames
+        self.viaStationNames = viaStationNames
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        date = try c.decodeIfPresent(Date.self, forKey: .date) ?? .now
+        originName = try c.decode(String.self, forKey: .originName)
+        destName = try c.decode(String.self, forKey: .destName)
+        singleFare = try c.decode(Int.self, forKey: .singleFare)
+        hasBusBefore = try c.decodeIfPresent(Bool.self, forKey: .hasBusBefore) ?? false
+        hasBusAfter = try c.decodeIfPresent(Bool.self, forKey: .hasBusAfter) ?? false
+        busFare = try c.decodeIfPresent(Double.self, forKey: .busFare) ?? 2.0
+        actualLineNames = try c.decodeIfPresent([String].self, forKey: .actualLineNames) ?? []
+        viaStationNames = try c.decodeIfPresent([String].self, forKey: .viaStationNames) ?? []
+    }
 
     var busSegmentCount: Int {
         (hasBusBefore ? 1 : 0) + (hasBusAfter ? 1 : 0)
@@ -82,6 +238,71 @@ struct PassRideRecord: Identifiable, Codable, Equatable, Sendable {
             return "后段公交 -¥1"
         case (false, false):
             return nil
+        }
+    }
+}
+
+// MARK: - Rolling Stock / Train Number Check-In Record
+
+struct TrainCheckInRecord: Identifiable, Codable, Equatable, Sendable {
+    var trainNumber: String
+    var modelCode: String
+    var lineName: String
+    var rideCount: Int = 1
+    var firstRiddenAt: Date = .now
+    var lastRiddenAt: Date = .now
+    var note: String = ""
+
+    var id: String { trainNumber }
+}
+
+// MARK: - Archived (Expired / Completed) Pass Keepsake Card
+
+struct ArchivedMetroPass: Identifiable, Codable, Equatable, Sendable {
+    var id: UUID = UUID()
+    var title: String
+    var note: String = ""
+    var totalRides: Int
+    var usedRides: Int
+    var price: Double
+    var activationDate: Date
+    var expirationDate: Date
+    var validDays: Int
+    var archivedAt: Date = .now
+
+    var passBusCashCost: Double
+    var normalMetroTotal: Double
+    var normalTotalWithBus: Double
+    var netSavingsVsPass: Double
+    var isBrokenEven: Bool
+
+    /// Stations visited during this pass (manual map check-ins ∪ logged ride origin/dest stations).
+    var visitedStationNames: [String]
+    /// Metro lines ridden during this pass (manual map check-ins + direct same-line logged rides).
+    var riddenLineNames: [String]
+    /// Exact canonical segment keys checked in during this pass.
+    var checkedSegmentKeys: [String]
+    /// Logged rides preserved with this archived pass.
+    var rideLogs: [PassRideRecord]
+
+    var passTotalWithBus: Double { price + passBusCashCost }
+
+    var periodText: String {
+        let cal = Calendar.current
+        let s = cal.dateComponents([.year, .month, .day], from: activationDate)
+        let e = cal.dateComponents([.year, .month, .day], from: expirationDate)
+        let sStr = String(format: "%04d.%02d.%02d", s.year ?? 2026, s.month ?? 1, s.day ?? 1)
+        if s.year == e.year {
+            let eStr = String(format: "%02d.%02d", e.month ?? 1, e.day ?? 1)
+            return "\(sStr) – \(eStr)"
+        }
+        let eStr = String(format: "%04d.%02d.%02d", e.year ?? 2026, e.month ?? 1, e.day ?? 1)
+        return "\(sStr) – \(eStr)"
+    }
+
+    func checkedDistanceKm(in network: MetroNetwork) -> Double {
+        checkedSegmentKeys.reduce(0.0) { sum, key in
+            sum + (network.segmentByKey[key]?.distanceKm ?? 0)
         }
     }
 }
@@ -174,6 +395,11 @@ struct MetroPersistedData: Codable, Equatable, Sendable {
     var passSnapshots: [MonthlyPassSnapshot] = []
     var purchasedPass: PurchasedMetroPass = PurchasedMetroPass()
     var rideLogs: [PassRideRecord] = []
+    var checkedInSegments: [String] = []
+    var currentPassCheckedSegments: [String] = []
+    var archivedPasses: [ArchivedMetroPass] = []
+    var trainCheckIns: [TrainCheckInRecord] = []
+    var preferences: AppPreferences = AppPreferences()
     var lastSavedAt: Date? = nil
 
     init(
@@ -196,6 +422,11 @@ struct MetroPersistedData: Codable, Equatable, Sendable {
         passSnapshots: [MonthlyPassSnapshot] = [],
         purchasedPass: PurchasedMetroPass = PurchasedMetroPass(),
         rideLogs: [PassRideRecord] = [],
+        checkedInSegments: [String] = [],
+        currentPassCheckedSegments: [String] = [],
+        archivedPasses: [ArchivedMetroPass] = [],
+        trainCheckIns: [TrainCheckInRecord] = [],
+        preferences: AppPreferences = AppPreferences(),
         lastSavedAt: Date? = nil
     ) {
         self.calcOriginName = calcOriginName
@@ -217,6 +448,11 @@ struct MetroPersistedData: Codable, Equatable, Sendable {
         self.passSnapshots = passSnapshots
         self.purchasedPass = purchasedPass
         self.rideLogs = rideLogs
+        self.checkedInSegments = checkedInSegments
+        self.currentPassCheckedSegments = currentPassCheckedSegments
+        self.archivedPasses = archivedPasses
+        self.trainCheckIns = trainCheckIns
+        self.preferences = preferences
         self.lastSavedAt = lastSavedAt
     }
 
@@ -241,6 +477,11 @@ struct MetroPersistedData: Codable, Equatable, Sendable {
         passSnapshots = try c.decodeIfPresent([MonthlyPassSnapshot].self, forKey: .passSnapshots) ?? []
         purchasedPass = try c.decodeIfPresent(PurchasedMetroPass.self, forKey: .purchasedPass) ?? PurchasedMetroPass()
         rideLogs = try c.decodeIfPresent([PassRideRecord].self, forKey: .rideLogs) ?? []
+        checkedInSegments = try c.decodeIfPresent([String].self, forKey: .checkedInSegments) ?? []
+        currentPassCheckedSegments = try c.decodeIfPresent([String].self, forKey: .currentPassCheckedSegments) ?? []
+        archivedPasses = try c.decodeIfPresent([ArchivedMetroPass].self, forKey: .archivedPasses) ?? []
+        trainCheckIns = try c.decodeIfPresent([TrainCheckInRecord].self, forKey: .trainCheckIns) ?? []
+        preferences = try c.decodeIfPresent(AppPreferences.self, forKey: .preferences) ?? AppPreferences()
         lastSavedAt = try c.decodeIfPresent(Date.self, forKey: .lastSavedAt)
     }
 }
@@ -249,7 +490,7 @@ struct MetroPersistedData: Codable, Equatable, Sendable {
 
 struct MetroBackup: Codable, Equatable, Sendable {
     nonisolated static let currentFormatVersion = 1
-    nonisolated static let fileName = "上海地铁票价备份.json"
+    nonisolated static let fileName = "申通工具箱备份.json"
     private nonisolated static let maximumBytes = 10_000_000
 
     let formatVersion: Int
@@ -349,6 +590,9 @@ struct MetroBackupSummary: Equatable, Sendable {
     let savedProfileCount: Int
     let recentQueryCount: Int
     let passSnapshotCount: Int
+    let checkedSegmentCount: Int
+    let archivedPassCount: Int
+    let trainCheckInCount: Int
     let fileSizeBytes: Int?
 
     nonisolated init(backup: MetroBackup, fileSizeBytes: Int? = nil) {
@@ -384,11 +628,14 @@ struct MetroBackupSummary: Equatable, Sendable {
         savedProfileCount = d.savedProfiles.count
         recentQueryCount = d.recentQueries.count
         passSnapshotCount = d.passSnapshots.count
+        checkedSegmentCount = d.checkedInSegments.count
+        archivedPassCount = d.archivedPasses.count
+        trainCheckInCount = d.trainCheckIns.count
         self.fileSizeBytes = fileSizeBytes
     }
 
     var overviewText: String {
-        "已购次卡 \(purchasedPassText) · 乘车登记 \(rideLogCount) 次 · 收藏方案 \(savedProfileCount) 套 · 查票记录 \(recentQueryCount) 条"
+        "乘车 \(rideLogCount) 次 · 线路打卡 \(checkedSegmentCount) 段 · 车辆打卡 \(trainCheckInCount) 列 · 留存卡 \(archivedPassCount) 张"
     }
 }
 
@@ -406,7 +653,7 @@ nonisolated enum MetroBackupError: LocalizedError {
         case .tooLarge:
             "备份文件超过 10 MB，无法导入。"
         case .invalidFormat:
-            "这不是有效的上海地铁票价备份文件。"
+            "这不是有效的申通工具箱备份文件。"
         case .unsupportedVersion:
             "这份备份由更新版本的 App 导出，请先更新应用后再恢复。"
         case .localDataCorrupted:
