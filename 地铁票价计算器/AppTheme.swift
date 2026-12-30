@@ -529,6 +529,7 @@ struct RelayMosaicBackground: View {
                 : Color(hex: 0x332E26).opacity(subtle ? 0.09 : 0.16)
             context.stroke(seamPath, with: .color(seamColor), lineWidth: 0.85)
         }
+        .drawingGroup(opaque: true)
         .ignoresSafeArea()
     }
 }
@@ -536,6 +537,7 @@ struct RelayMosaicBackground: View {
 // MARK: - Flat Relay Panel Indicator & Hatched Single-Line Progress Bar
 
 /// Flat square colored indicator block matching 「剩余可用次数」 (solid ■ when lit, hollow □ when unlit).
+/// Optional `pulse` isolates a gentle live-console breathe strictly inside this leaf view.
 struct RelayIndicatorLamp: View {
     @Environment(\.appTheme) private var theme
 
@@ -543,6 +545,9 @@ struct RelayIndicatorLamp: View {
     var color: Color = .green
     var size: CGFloat = 7
     var onDarkSurface: Bool = false
+    var pulse: Bool = false
+
+    @State private var pulseHigh = true
 
     var body: some View {
         let resolvedSize = max(5, min(size, 9))
@@ -552,6 +557,7 @@ struct RelayIndicatorLamp: View {
 
         Rectangle()
             .fill(isLit ? color : Color.clear)
+            .opacity(isLit && pulse ? (pulseHigh ? 1.0 : 0.58) : 1.0)
             .frame(width: resolvedSize, height: resolvedSize)
             .overlay {
                 if !isLit {
@@ -559,16 +565,39 @@ struct RelayIndicatorLamp: View {
                         .strokeBorder(unlitStroke, lineWidth: 1.0)
                 }
             }
+            .onAppear {
+                if pulse && isLit {
+                    withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
+                        pulseHigh = false
+                    }
+                }
+            }
+            .onChange(of: isLit) { _, lit in
+                if pulse && lit {
+                    pulseHigh = true
+                    withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: true)) {
+                        pulseHigh = false
+                    }
+                } else {
+                    pulseHigh = true
+                }
+            }
     }
 }
 
 /// Flat single-line architectural progress bar with 45° diagonal hatching for the filled/used region.
-struct RelayTrackProgressBar: View {
+/// Animates fill width smoothly via `Animatable` spring interpolation (zero layout jitter).
+struct RelayTrackProgressBar: View, Animatable {
     @Environment(\.appTheme) private var theme
 
-    let progress: Double
+    var progress: Double
     var fillColor: Color? = nil
     var slots: Int = 8
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
 
     var body: some View {
         let clamped = min(max(progress, 0), 1)
@@ -799,6 +828,8 @@ struct ThemedMetricTile: View {
                 .foregroundStyle(theme.relayPalette == .relayBlack ? .primary : theme.primary)
                 .minimumScaleFactor(0.78)
                 .lineLimit(1)
+                .contentTransition(.numericText())
+                .animation(.spring(response: 0.34, dampingFraction: 0.84), value: value)
             Text(subtitle)
                 .font(theme.textFont(.caption2))
                 .foregroundStyle(theme.supportingText)
@@ -853,7 +884,7 @@ struct FlatTopHeaderBar<Trailing: View>: View {
                     .buttonStyle(ThemedPressStyle())
                     .accessibilityLabel("返回")
                 } else {
-                    RelayIndicatorLamp(isLit: true, color: theme.lampColor, size: 8)
+                    RelayIndicatorLamp(isLit: true, color: theme.lampColor, size: 8, pulse: true)
                 }
 
                 Text(title)
@@ -914,7 +945,8 @@ struct FlatTopIconButton: View {
 struct ThemedPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(configuration.isPressed ? 0.72 : 1)
-            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed ? 0.968 : 1.0)
+            .opacity(configuration.isPressed ? 0.84 : 1.0)
+            .animation(.spring(response: 0.22, dampingFraction: 0.72), value: configuration.isPressed)
     }
 }

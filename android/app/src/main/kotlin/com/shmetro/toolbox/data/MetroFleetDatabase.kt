@@ -587,6 +587,7 @@ object MetroFleetDatabase {
     fun trainHeadAssetName(seriesId: String?, modelCode: String?, trainNumber: String?): String? {
         val cleanNum = trainNumber?.trim()?.uppercase(Locale.US).orEmpty()
         if (cleanNum == "0952") return "0952"
+        if (cleanNum == "SMTC") return "SMTC"
 
         val candidates = listOfNotNull(seriesId, modelCode)
             .map { it.trim().uppercase(Locale.US) }

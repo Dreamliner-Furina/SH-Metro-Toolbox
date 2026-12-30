@@ -727,6 +727,9 @@ final class MetroFleetDatabase: Sendable {
         if cleanNum == "0952" {
             return "0952"
         }
+        if cleanNum == "SMTC" {
+            return "SMTC"
+        }
 
         let candidates = [seriesID, modelCode]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }

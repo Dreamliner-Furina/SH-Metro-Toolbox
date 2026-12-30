@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -104,6 +105,7 @@ fun PassRideLogScreen(
 
     var pickingTarget by remember { mutableStateOf<String?>(null) } // "origin" | "dest" | "via"
     var editingRide by remember { mutableStateOf<PassRideRecord?>(null) }
+    var swapSpinDegrees by remember { mutableFloatStateOf(0f) }
 
     val routeResult = remember(originName, destName) {
         val oId = viewModel.network.stationID(originName)
@@ -152,7 +154,9 @@ fun PassRideLogScreen(
                         icon = Icons.Filled.SwapHoriz,
                         contentDescription = "交换起止站",
                         size = 38.dp,
+                        iconRotationDegrees = swapSpinDegrees,
                         onClick = {
+                            swapSpinDegrees += 180f
                             val tmp = originName
                             originName = destName
                             destName = tmp

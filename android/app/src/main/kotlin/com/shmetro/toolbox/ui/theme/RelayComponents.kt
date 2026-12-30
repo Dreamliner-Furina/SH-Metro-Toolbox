@@ -1,13 +1,27 @@
 package com.shmetro.toolbox.ui.theme
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -19,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -38,14 +53,18 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +74,41 @@ import androidx.compose.ui.unit.sp
 import com.shmetro.toolbox.data.RelayGridStyle
 import kotlin.math.ceil
 import kotlin.math.max
+
+/**
+ * Tactile mechanical keycap press detent (Cult UI / Motion Primitives inspired).
+ * Executes purely on the GPU via `graphicsLayer` with interruptible spring rebound.
+ */
+fun Modifier.relayClickable(
+    enabled: Boolean = true,
+    pressedScale: Float = 0.968f,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) pressedScale else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 700f),
+        label = "relayPressScale"
+    )
+    val alpha by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.85f else 1f,
+        animationSpec = tween(durationMillis = 80),
+        label = "relayPressAlpha"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+            this.alpha = alpha
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick
+        )
+}
 
 /**
  * Flat 2D light-beige (or night-shift charcoal) square-grid mosaic dispatch desk background.
@@ -93,20 +147,40 @@ fun RelayMosaicBackground(
 
 /**
  * Flat square colored indicator block (solid ■ when lit, hollow □ when unlit).
+ * Optional `pulse` isolates a gentle live-console breathe strictly on GPU `graphicsLayer`.
  */
 @Composable
 fun RelayIndicatorSquare(
     isLit: Boolean,
     color: Color,
     size: Dp = 7.dp,
-    onDarkSurface: Boolean = false
+    onDarkSurface: Boolean = false,
+    pulse: Boolean = false
 ) {
     val colors = LocalRelayColors.current
     val clamped = size.coerceIn(5.dp, 9.dp)
     val unlitStroke = if (onDarkSurface) Color.White.copy(alpha = 0.5f) else colors.panelFrame.copy(alpha = 0.5f)
+
+    val pulseAlpha = if (pulse && isLit) {
+        val inf = rememberInfiniteTransition(label = "relayLampPulse")
+        val anim by inf.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.55f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "relayLampAlpha"
+        )
+        anim
+    } else {
+        1f
+    }
+
     Box(
         modifier = Modifier
             .size(clamped)
+            .graphicsLayer { alpha = pulseAlpha }
             .then(
                 if (isLit) Modifier.background(color)
                 else Modifier.border(1.dp, unlitStroke)
@@ -115,7 +189,8 @@ fun RelayIndicatorSquare(
 }
 
 /**
- * Flat single-line progress bar with 45° diagonal hatching for the filled/used region.
+ * Flat single-line architectural progress bar with 45° diagonal hatching and smooth spring
+ * interpolation when progress or status tint updates.
  */
 @Composable
 fun RelayHatchedProgressBar(
@@ -124,8 +199,17 @@ fun RelayHatchedProgressBar(
     fillColor: Color? = null
 ) {
     val colors = LocalRelayColors.current
-    val clamped = progress.coerceIn(0.0, 1.0).toFloat()
-    val resolvedFill = fillColor ?: colors.lampColor
+    val targetProgress = progress.coerceIn(0.0, 1.0).toFloat()
+    val animatedProgress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = spring(dampingRatio = 0.84f, stiffness = 260f),
+        label = "hatchedProgress"
+    )
+    val resolvedFill by animateColorAsState(
+        targetValue = fillColor ?: colors.lampColor,
+        animationSpec = tween(durationMillis = 220),
+        label = "hatchedFillColor"
+    )
 
     Canvas(
         modifier = modifier
@@ -138,20 +222,22 @@ fun RelayHatchedProgressBar(
 
         drawRect(color = colors.card, topLeft = rectTopLeft, size = rectSize)
 
-        if (clamped > 0.0001f) {
-            val rawW = rectSize.width * clamped
+        if (animatedProgress > 0.0001f) {
+            val rawW = rectSize.width * animatedProgress
             val minW = 10.dp.toPx()
-            val fillW = if (clamped >= 0.999f) rectSize.width else rawW.coerceAtLeast(minW).coerceAtMost(rectSize.width)
+            val fillW = if (animatedProgress >= 0.999f) {
+                rectSize.width
+            } else {
+                rawW.coerceAtLeast(minW).coerceAtMost(rectSize.width)
+            }
             val fillRight = rectTopLeft.x + fillW
 
-            // Soft flat under-tint
             drawRect(
                 color = resolvedFill.copy(alpha = 0.15f),
                 topLeft = rectTopLeft,
                 size = Size(fillW, rectSize.height)
             )
 
-            // Crisp 45° diagonal hatch lines
             clipRect(
                 left = rectTopLeft.x,
                 top = rectTopLeft.y,
@@ -173,7 +259,7 @@ fun RelayHatchedProgressBar(
                 }
             }
 
-            if (clamped < 0.999f) {
+            if (animatedProgress < 0.999f) {
                 drawLine(
                     color = resolvedFill,
                     start = Offset(fillRight, rectTopLeft.y),
@@ -192,9 +278,6 @@ fun RelayHatchedProgressBar(
     }
 }
 
-/**
- * Flat mounted beige relay module plate with crisp dark border and zero drop shadow.
- */
 @Composable
 fun RelayCard(
     modifier: Modifier = Modifier,
@@ -247,10 +330,10 @@ fun RelayPrimaryButton(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
+            .relayClickable(enabled = enabled, pressedScale = 0.975f, onClick = onClick)
             .clip(shape)
             .background(colors.primary.copy(alpha = if (enabled) 1f else 0.45f))
-            .border(1.2.dp, colors.panelFrame, shape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .border(1.2.dp, colors.panelFrame, shape),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -290,10 +373,10 @@ fun RelayKeycapButton(
     Row(
         modifier = modifier
             .height(30.dp)
+            .relayClickable(pressedScale = 0.96f, onClick = onClick)
             .clip(shape)
             .background(colors.card)
             .border(1.05.dp, colors.panelFrame.copy(alpha = 0.85f), shape)
-            .clickable(onClick = onClick)
             .padding(horizontal = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -318,24 +401,32 @@ fun RelaySquareIconButton(
     modifier: Modifier = Modifier,
     size: Dp = 35.dp,
     enabled: Boolean = true,
+    iconRotationDegrees: Float = 0f,
     onClick: () -> Unit
 ) {
     val colors = LocalRelayColors.current
     val shape = RoundedCornerShape(2.5.dp)
+    val animatedRot by animateFloatAsState(
+        targetValue = iconRotationDegrees,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "squareBtnRot"
+    )
     Box(
         modifier = modifier
             .size(size)
+            .relayClickable(enabled = enabled, pressedScale = 0.94f, onClick = onClick)
             .clip(shape)
             .background(colors.card)
-            .border(1.05.dp, colors.panelFrame.copy(alpha = if (enabled) 1f else 0.35f), shape)
-            .clickable(enabled = enabled, onClick = onClick),
+            .border(1.05.dp, colors.panelFrame.copy(alpha = if (enabled) 1f else 0.35f), shape),
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = if (enabled) colors.onSurface else colors.supportingText.copy(alpha = 0.45f),
-            modifier = Modifier.size(if (size >= 34.dp) 17.dp else 14.dp)
+            modifier = Modifier
+                .size(if (size >= 34.dp) 17.dp else 14.dp)
+                .graphicsLayer { rotationZ = animatedRot }
         )
     }
 }
@@ -347,6 +438,7 @@ fun RelayMetricTile(
     subtitle: String,
     tint: Color,
     modifier: Modifier = Modifier,
+    rollingDigits: Boolean = true,
     onClick: (() -> Unit)? = null
 ) {
     val colors = LocalRelayColors.current
@@ -354,10 +446,10 @@ fun RelayMetricTile(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .then(if (onClick != null) Modifier.relayClickable(pressedScale = 0.975f, onClick = onClick) else Modifier)
             .clip(shape)
             .background(colors.surfaceContainer)
             .border(1.dp, colors.panelFrame.copy(alpha = 0.72f), shape)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
@@ -375,14 +467,23 @@ fun RelayMetricTile(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        RelayText(
-            text = value,
-            color = colors.metricValueColor,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        if (rollingDigits && value.length <= 16) {
+            RelayRollingText(
+                text = value,
+                color = colors.metricValueColor,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+        } else {
+            RelayText(
+                text = value,
+                color = colors.metricValueColor,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
         RelayText(
             text = subtitle,
             color = colors.supportingText,
@@ -445,6 +546,10 @@ fun RelayLineBadge(
     }
 }
 
+/**
+ * Spring-sliding segmented control inspired by Motion Primitives `AnimatedBackground`
+ * and Animate UI `Sliding Tabs`: active plate glides across slots with interruptible spring physics.
+ */
 @Composable
 fun <T> RelaySegmentedRow(
     items: List<T>,
@@ -455,34 +560,67 @@ fun <T> RelaySegmentedRow(
 ) {
     val colors = LocalRelayColors.current
     val outerShape = RoundedCornerShape(3.dp)
-    Row(
+    val innerShape = RoundedCornerShape(2.5.dp)
+    val selectedIdx = items.indexOf(selected).coerceAtLeast(0)
+
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .clip(outerShape)
             .background(colors.card)
             .border(1.1.dp, colors.panelFrame, outerShape)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+            .padding(4.dp)
     ) {
-        for (item in items) {
-            val active = item == selected
-            val innerShape = RoundedCornerShape(2.5.dp)
+        val count = max(1, items.size)
+        val slotWidth = maxWidth / count
+        val indicatorOffset by animateDpAsState(
+            targetValue = slotWidth * selectedIdx,
+            animationSpec = spring(dampingRatio = 0.82f, stiffness = 480f),
+            label = "segmentedSlideOffset"
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            // Sliding spring active plate
             Box(
                 modifier = Modifier
-                    .weight(1f)
+                    .offset(x = indicatorOffset)
+                    .width(slotWidth)
+                    .fillMaxHeight()
                     .clip(innerShape)
-                    .background(if (active) colors.primary else Color.Transparent)
-                    .clickable { onSelect(item) }
-                    .padding(vertical = 8.dp, horizontal = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                RelayText(
-                    text = labelOf(item),
-                    color = if (active) colors.onPrimary else colors.onSurface,
-                    fontSize = 13.sp,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                    maxLines = 1
-                )
+                    .background(colors.primary)
+            )
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                for (item in items) {
+                    val active = item == selected
+                    val textColor by animateColorAsState(
+                        targetValue = if (active) colors.onPrimary else colors.onSurface,
+                        animationSpec = tween(durationMillis = 160),
+                        label = "segmentedTextColor"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) { onSelect(item) }
+                            .padding(vertical = 8.dp, horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        RelayText(
+                            text = labelOf(item),
+                            color = textColor,
+                            fontSize = 13.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
         }
     }
@@ -515,7 +653,7 @@ fun RelayTopHeaderBar(
                         onClick = onBack
                     )
                 } else {
-                    RelayIndicatorSquare(isLit = true, color = colors.lampColor, size = 8.dp)
+                    RelayIndicatorSquare(isLit = true, color = colors.lampColor, size = 8.dp, pulse = true)
                 }
 
                 RelayText(
@@ -576,7 +714,7 @@ fun RelayToastBanner(message: String, modifier: Modifier = Modifier) {
     }
 }
 
-// MARK: - Flush Bottom Navigation Bar (Zero Gap to Screen Bottom Edge)
+// MARK: - Flush Bottom Navigation Bar with Spring-Sliding Top Selection Rail (Zero Bottom Gap)
 
 enum class MetroTab(
     val title: String,
@@ -595,6 +733,9 @@ fun RelayBottomNavBar(
     onSelect: (MetroTab) -> Unit
 ) {
     val colors = LocalRelayColors.current
+    val tabs = MetroTab.entries
+    val selectedIdx = tabs.indexOf(selected).coerceAtLeast(0)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -606,60 +747,95 @@ fun RelayBottomNavBar(
                 .height(1.5.dp)
                 .background(colors.panelFrame)
         )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min)
-        ) {
-            MetroTab.entries.forEachIndexed { idx, tab ->
-                val active = tab == selected
-                if (idx > 0) {
-                    Box(
-                        modifier = Modifier
-                            .width(0.85.dp)
-                            .fillMaxHeight()
-                            .background(colors.outlineVariant)
-                    )
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(if (active) colors.card else colors.navigationBarSurface)
-                        .clickable { onSelect(tab) }
-                        .navigationBarsPadding(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.5.dp)
-                            .background(if (active) colors.primary else Color.Transparent)
-                    )
-                    Spacer(modifier = Modifier.height(7.dp))
-                    Icon(
-                        imageVector = if (active) tab.selectedIcon else tab.unselectedIcon,
-                        contentDescription = tab.title,
-                        tint = if (active) colors.onSurface else colors.supportingText,
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (active) {
-                            Box(modifier = Modifier.size(5.dp).background(colors.lampColor))
-                        }
-                        RelayText(
-                            text = tab.title,
-                            color = if (active) colors.onSurface else colors.supportingText,
-                            fontSize = 11.5.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                            maxLines = 1
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val slotWidth = maxWidth / tabs.size
+            val railOffset by animateDpAsState(
+                targetValue = slotWidth * selectedIdx,
+                animationSpec = spring(dampingRatio = 0.82f, stiffness = 460f),
+                label = "bottomBarRailOffset"
+            )
+
+            Box(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                    tabs.forEachIndexed { idx, tab ->
+                        val active = tab == selected
+                        val bgColor by animateColorAsState(
+                            targetValue = if (active) colors.card else colors.navigationBarSurface,
+                            animationSpec = tween(durationMillis = 160),
+                            label = "tabBg_$idx"
                         )
+                        val contentColor by animateColorAsState(
+                            targetValue = if (active) colors.onSurface else colors.supportingText,
+                            animationSpec = tween(durationMillis = 160),
+                            label = "tabContent_$idx"
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (active) 1.06f else 1f,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 500f),
+                            label = "tabIconScale_$idx"
+                        )
+
+                        if (idx > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .width(0.85.dp)
+                                    .fillMaxHeight()
+                                    .background(colors.outlineVariant)
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .background(bgColor)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { onSelect(tab) }
+                                .navigationBarsPadding(),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Spacer(modifier = Modifier.height(9.5.dp))
+                            Icon(
+                                imageVector = if (active) tab.selectedIcon else tab.unselectedIcon,
+                                contentDescription = tab.title,
+                                tint = contentColor,
+                                modifier = Modifier
+                                    .size(19.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (active) {
+                                    Box(modifier = Modifier.size(5.dp).background(colors.lampColor))
+                                }
+                                RelayText(
+                                    text = tab.title,
+                                    color = contentColor,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
                 }
+
+                // Spring-sliding top selection rail pinned cleanly to the top edge of the active slot
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(x = railOffset)
+                        .width(slotWidth)
+                        .height(2.5.dp)
+                        .background(colors.primary)
+                )
             }
         }
     }

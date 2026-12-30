@@ -30,6 +30,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -82,6 +83,7 @@ fun PassPlannerScreen(
 
     var pickingTarget by remember { mutableStateOf<String?>(null) }
     var showUnitPriceChart by remember { mutableStateOf(false) }
+    var swapSpinDegrees by remember { mutableFloatStateOf(0f) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         RelayTopHeaderBar(
@@ -180,7 +182,15 @@ fun PassPlannerScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         StationSlotButton("出发站", state.passOriginName, Modifier.weight(1f)) { pickingTarget = "origin" }
-                        RelaySquareIconButton(Icons.Filled.SwapHoriz, "交换", size = 36.dp) { viewModel.swapPassStations() }
+                        RelaySquareIconButton(
+                            Icons.Filled.SwapHoriz,
+                            "交换",
+                            size = 36.dp,
+                            iconRotationDegrees = swapSpinDegrees
+                        ) {
+                            swapSpinDegrees += 180f
+                            viewModel.swapPassStations()
+                        }
                         StationSlotButton("目的站", state.passDestName, Modifier.weight(1f)) { pickingTarget = "dest" }
                     }
                     Spacer(modifier = Modifier.height(6.dp))

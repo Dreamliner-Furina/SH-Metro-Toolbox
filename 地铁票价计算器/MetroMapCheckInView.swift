@@ -19,6 +19,7 @@ struct MetroMapCheckInView: View {
     @State private var toastMessage = ""
     @State private var toastAt: Date? = nil
     @FocusState private var searchFocused: Bool
+    @Namespace private var mapModeNS
 
     private enum MapDisplayMode: String, CaseIterable, Identifiable {
         case lineDiagram
@@ -394,7 +395,7 @@ struct MetroMapCheckInView: View {
                 Button {
                     guard displayMode != mode else { return }
                     AppHaptics.selection()
-                    withAnimation(.snappy(duration: 0.22)) {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                         displayMode = mode
                         rangeAnchorStationID = nil
                     }
@@ -408,10 +409,13 @@ struct MetroMapCheckInView: View {
                     .foregroundStyle(active ? theme.onPrimary : .primary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 9)
-                    .background(
-                        active ? theme.primary : Color.clear,
-                        in: RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                    )
+                    .background {
+                        if active {
+                            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                .fill(theme.primary)
+                                .matchedGeometryEffect(id: "mapModePill", in: mapModeNS)
+                        }
+                    }
                 }
                 .buttonStyle(.plain)
             }
@@ -512,6 +516,8 @@ struct MetroMapCheckInView: View {
 
                         Text("探索度 \(explorationPct)%")
                             .font(theme.textFont(.caption2, weight: .bold, monospacedDigits: true))
+                            .contentTransition(.numericText())
+                            .animation(.spring(response: 0.32, dampingFraction: 0.84), value: explorationPct)
                             .foregroundStyle(
                                 isAllChecked
                                     ? Color.green
@@ -828,7 +834,7 @@ struct MetroMapCheckInView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ThemedPressStyle())
     }
 
     private func handleStationTap(lineID: Int, station: FullMapStation) {
@@ -871,7 +877,7 @@ struct MetroMapCheckInView: View {
     }
 
     private func overviewGroup(title: String, lines: [FullMapLineInfo]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        LazyVStack(alignment: .leading, spacing: 10) {
             Text(title)
                 .font(theme.textFont(.footnote, weight: .semibold))
                 .foregroundStyle(theme.supportingText)

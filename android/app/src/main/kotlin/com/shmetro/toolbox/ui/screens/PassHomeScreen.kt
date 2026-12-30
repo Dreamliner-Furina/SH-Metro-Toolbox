@@ -134,7 +134,8 @@ fun PassHomeScreen(
                             RelayIndicatorSquare(
                                 isLit = pass.isRegistered && !pass.isExpired(),
                                 color = statusColor,
-                                size = 7.dp
+                                size = 7.dp,
+                                pulse = isActiveStatus
                             )
                             RelayText(
                                 text = statusText,

@@ -7,9 +7,20 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -109,82 +120,117 @@ private fun ShMetroToolboxApp(viewModel: ToolboxViewModel) {
     Box(modifier = Modifier.fillMaxSize()) {
         RelayMosaicBackground()
 
-        val activeSub = subRoute
-        if (activeSub != null) {
-            when (activeSub) {
-                is SubRoute.RideLog -> PassRideLogScreen(
-                    viewModel = viewModel,
-                    initialOrigin = activeSub.origin,
-                    initialDest = activeSub.dest,
-                    onBack = { subRoute = null },
-                    onShowToast = ::showToast
-                )
-                SubRoute.PassPlanner -> PassPlannerScreen(
-                    viewModel = viewModel,
-                    onBack = { subRoute = null },
-                    onOpenPolicy = { showingPolicy = true },
-                    onShowToast = ::showToast
-                )
-                SubRoute.Settings -> SettingsScreen(
-                    viewModel = viewModel,
-                    onOpenBackup = { subRoute = SubRoute.BackupSync },
-                    onOpenPolicy = { showingPolicy = true },
-                    onClose = { subRoute = null }
-                )
-                SubRoute.BackupSync -> BackupSyncScreen(
-                    viewModel = viewModel,
-                    onBack = { subRoute = null },
-                    onShowToast = ::showToast
-                )
-            }
-        } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.weight(1f)) {
-                    when (selectedTab) {
-                        MetroTab.PASS_HOME -> PassHomeScreen(
-                            viewModel = viewModel,
-                            onOpenRideLog = { subRoute = SubRoute.RideLog() },
-                            onOpenPlanner = { subRoute = SubRoute.PassPlanner },
-                            onOpenBackup = { subRoute = SubRoute.BackupSync },
-                            onOpenSettings = { subRoute = SubRoute.Settings },
-                            onOpenPolicy = { showingPolicy = true },
-                            onJumpToMap = { selectedTab = MetroTab.METRO_MAP },
-                            onShowToast = ::showToast
-                        )
-                        MetroTab.FARE_CALCULATOR -> FareCalculatorScreen(
-                            viewModel = viewModel,
-                            onOpenPlanner = { subRoute = SubRoute.PassPlanner },
-                            onOpenRideLogWithRoute = { o, d -> subRoute = SubRoute.RideLog(o, d) },
-                            onOpenSettings = { subRoute = SubRoute.Settings },
-                            onOpenPolicy = { showingPolicy = true },
-                            onShowToast = ::showToast
-                        )
-                        MetroTab.METRO_MAP -> MetroMapScreen(
-                            viewModel = viewModel,
-                            onOpenBackup = { subRoute = SubRoute.BackupSync },
-                            onOpenSettings = { subRoute = SubRoute.Settings },
-                            onShowToast = ::showToast
-                        )
-                        MetroTab.FLEET -> TrainCheckInScreen(
-                            viewModel = viewModel,
-                            onOpenBackup = { subRoute = SubRoute.BackupSync },
-                            onOpenSettings = { subRoute = SubRoute.Settings },
-                            onShowToast = ::showToast
-                        )
-                    }
+        // Smooth spring slide + fade navigation between main tabs and sub-screens
+        AnimatedContent(
+            targetState = subRoute,
+            transitionSpec = {
+                val enteringSub = targetState != null && initialState == null
+                val exitingSub = targetState == null && initialState != null
+                when {
+                    enteringSub -> (slideInHorizontally(
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+                    ) { it / 4 } + fadeIn(tween(180))) togetherWith
+                        (slideOutHorizontally(tween(180)) { -it / 10 } + fadeOut(tween(140)))
+                    exitingSub -> (slideInHorizontally(tween(180)) { -it / 10 } + fadeIn(tween(160))) togetherWith
+                        (slideOutHorizontally(
+                            animationSpec = spring(dampingRatio = 0.88f, stiffness = Spring.StiffnessMedium)
+                        ) { it / 4 } + fadeOut(tween(150)))
+                    else -> fadeIn(tween(160)) togetherWith fadeOut(tween(140))
                 }
+            },
+            label = "rootNavigation"
+        ) { activeSub ->
+            if (activeSub != null) {
+                when (activeSub) {
+                    is SubRoute.RideLog -> PassRideLogScreen(
+                        viewModel = viewModel,
+                        initialOrigin = activeSub.origin,
+                        initialDest = activeSub.dest,
+                        onBack = { subRoute = null },
+                        onShowToast = ::showToast
+                    )
+                    SubRoute.PassPlanner -> PassPlannerScreen(
+                        viewModel = viewModel,
+                        onBack = { subRoute = null },
+                        onOpenPolicy = { showingPolicy = true },
+                        onShowToast = ::showToast
+                    )
+                    SubRoute.Settings -> SettingsScreen(
+                        viewModel = viewModel,
+                        onOpenBackup = { subRoute = SubRoute.BackupSync },
+                        onOpenPolicy = { showingPolicy = true },
+                        onClose = { subRoute = null }
+                    )
+                    SubRoute.BackupSync -> BackupSyncScreen(
+                        viewModel = viewModel,
+                        onBack = { subRoute = null },
+                        onShowToast = ::showToast
+                    )
+                }
+            } else {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        AnimatedContent(
+                            targetState = selectedTab,
+                            transitionSpec = {
+                                val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                                (fadeIn(tween(150)) + slideInHorizontally(
+                                    animationSpec = spring(dampingRatio = 0.88f, stiffness = 520f)
+                                ) { dir * (it / 24) }) togetherWith
+                                    (fadeOut(tween(110)) + slideOutHorizontally(tween(110)) { -dir * (it / 28) })
+                            },
+                            label = "tabSwitch"
+                        ) { tab ->
+                            when (tab) {
+                                MetroTab.PASS_HOME -> PassHomeScreen(
+                                    viewModel = viewModel,
+                                    onOpenRideLog = { subRoute = SubRoute.RideLog() },
+                                    onOpenPlanner = { subRoute = SubRoute.PassPlanner },
+                                    onOpenBackup = { subRoute = SubRoute.BackupSync },
+                                    onOpenSettings = { subRoute = SubRoute.Settings },
+                                    onOpenPolicy = { showingPolicy = true },
+                                    onJumpToMap = { selectedTab = MetroTab.METRO_MAP },
+                                    onShowToast = ::showToast
+                                )
+                                MetroTab.FARE_CALCULATOR -> FareCalculatorScreen(
+                                    viewModel = viewModel,
+                                    onOpenPlanner = { subRoute = SubRoute.PassPlanner },
+                                    onOpenRideLogWithRoute = { o, d -> subRoute = SubRoute.RideLog(o, d) },
+                                    onOpenSettings = { subRoute = SubRoute.Settings },
+                                    onOpenPolicy = { showingPolicy = true },
+                                    onShowToast = ::showToast
+                                )
+                                MetroTab.METRO_MAP -> MetroMapScreen(
+                                    viewModel = viewModel,
+                                    onOpenBackup = { subRoute = SubRoute.BackupSync },
+                                    onOpenSettings = { subRoute = SubRoute.Settings },
+                                    onShowToast = ::showToast
+                                )
+                                MetroTab.FLEET -> TrainCheckInScreen(
+                                    viewModel = viewModel,
+                                    onOpenBackup = { subRoute = SubRoute.BackupSync },
+                                    onOpenSettings = { subRoute = SubRoute.Settings },
+                                    onShowToast = ::showToast
+                                )
+                            }
+                        }
+                    }
 
-                RelayBottomNavBar(
-                    selected = selectedTab,
-                    onSelect = { selectedTab = it }
-                )
+                    RelayBottomNavBar(
+                        selected = selectedTab,
+                        onSelect = { selectedTab = it }
+                    )
+                }
             }
         }
 
+        // Cult UI / Dynamic Island inspired spring-drop status toast
         AnimatedVisibility(
             visible = toastMessage != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = slideInVertically(
+                animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f)
+            ) { -it } + scaleIn(initialScale = 0.92f) + fadeIn(tween(140)),
+            exit = slideOutVertically(tween(160)) { -it } + scaleOut(targetScale = 0.94f) + fadeOut(tween(140)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()

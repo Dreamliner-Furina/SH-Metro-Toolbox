@@ -177,6 +177,8 @@ class CoreEngineTest {
         assertEquals("JC4001", MetroFleetDatabase.series("NH-C")!!.headAssetName)
         assertEquals("0952", MetroFleetDatabase.lookup("0952")!!.headAssetName)
         assertEquals("09A03", MetroFleetDatabase.lookup("0953")!!.headAssetName)
+        assertEquals("SMTC", MetroFleetDatabase.trainHeadAssetName(null, null, "SMTC"))
+        assertNull(MetroFleetDatabase.series("CRH6A")!!.headAssetName)
 
         val headDir = listOf(File("src/main/assets/train_heads"), File("app/src/main/assets/train_heads")).first { it.exists() }
         for (series in MetroFleetDatabase.allSeries) {

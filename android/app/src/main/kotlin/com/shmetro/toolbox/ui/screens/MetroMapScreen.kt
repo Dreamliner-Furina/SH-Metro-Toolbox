@@ -1,5 +1,9 @@
 package com.shmetro.toolbox.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,7 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -46,7 +50,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -63,11 +66,13 @@ import com.shmetro.toolbox.ui.theme.RelayKeycapButton
 import com.shmetro.toolbox.ui.theme.RelayLineBadge
 import com.shmetro.toolbox.ui.theme.RelayMetricTile
 import com.shmetro.toolbox.ui.theme.RelayMosaicBackground
+import com.shmetro.toolbox.ui.theme.RelayRollingText
 import com.shmetro.toolbox.ui.theme.RelaySectionHeader
 import com.shmetro.toolbox.ui.theme.RelaySegmentedRow
 import com.shmetro.toolbox.ui.theme.RelaySquareIconButton
 import com.shmetro.toolbox.ui.theme.RelayText
 import com.shmetro.toolbox.ui.theme.RelayTopHeaderBar
+import com.shmetro.toolbox.ui.theme.relayClickable
 import com.shmetro.toolbox.viewmodel.ToolboxViewModel
 import java.util.Locale
 
@@ -120,13 +125,12 @@ fun MetroMapScreen(
             RelaySquareIconButton(Icons.Filled.Settings, "外观与设置", onClick = onOpenSettings)
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            item(key = "map_summary") {
             // 1. Footprint Summary Hero Card
             RelayCard {
                 Row(
@@ -214,7 +218,9 @@ fun MetroMapScreen(
                     }
                 }
             }
+            }
 
+            item(key = "map_search") {
             // 2. Quick Station Search & Jump Bar
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 val searchShape = RoundedCornerShape(3.dp)
@@ -293,7 +299,9 @@ fun MetroMapScreen(
                     }
                 }
             }
+            }
 
+            item(key = "map_mode") {
             // 3. Mode Switcher
             RelaySegmentedRow(
                 items = MapDisplayMode.entries,
@@ -304,9 +312,11 @@ fun MetroMapScreen(
                     rangeAnchorStationID = null
                 }
             )
+            }
 
             // 4. Content: Line Diagram OR 24-Line Network Overview
             if (displayMode == MapDisplayMode.LINE_DIAGRAM) {
+                item(key = "map_line_strip") {
                 // Horizontal 24-line badge selector strip
                 Row(
                     modifier = Modifier
@@ -352,8 +362,10 @@ fun MetroMapScreen(
                         }
                     }
                 }
+                }
 
                 selectedLine?.let { line ->
+                    item(key = "map_schematic_${line.id}") {
                     LineSchematicCard(
                         line = line,
                         viewModel = viewModel,
@@ -396,21 +408,28 @@ fun MetroMapScreen(
                             onShowToast(if (checked) "已全选 ${line.name}" else "已清空 ${line.name}")
                         }
                     )
+                    }
                 }
             } else {
-                // 24-line Network Overview Matrix
-                NetworkOverviewMatrix(
-                    viewModel = viewModel,
-                    checkedSet = checkedSet,
-                    onSelectLine = { lid ->
-                        selectedLineID = lid
-                        displayMode = MapDisplayMode.LINE_DIAGRAM
-                        rangeAnchorStationID = null
-                    }
-                )
+                // Virtualized 24-line Network Overview Matrix
+                item(key = "map_overview_header") {
+                    RelaySectionHeader(title = "24 条全路网探索度总览")
+                }
+                items(fullMap.lines, key = { "overview_${it.id}" }) { line ->
+                    NetworkOverviewLineCard(
+                        line = line,
+                        viewModel = viewModel,
+                        checkedSet = checkedSet,
+                        onSelectLine = { lid ->
+                            selectedLineID = lid
+                            displayMode = MapDisplayMode.LINE_DIAGRAM
+                            rangeAnchorStationID = null
+                        }
+                    )
+                }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            item(key = "map_bottom_pad") { Spacer(modifier = Modifier.height(16.dp)) }
         }
     }
 
@@ -514,7 +533,7 @@ private fun LineSchematicCard(
                         )
                     }
                 }
-                RelayText(
+                RelayRollingText(
                     text = "探索度 $pct%",
                     color = explorationBadgeColor(pct, lineColor, colors.signalGreen, colors.supportingText),
                     fontSize = 13.sp,
@@ -657,10 +676,25 @@ private fun TrackSectionVerticalDiagram(
             val seg = section.segments.getOrNull(idx)
             if (seg != null) {
                 val isLit = seg.key in checkedSet
+                val trackWidth by animateDpAsState(
+                    targetValue = if (isLit) 5.dp else 3.dp,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
+                    label = "trackW_${seg.key}"
+                )
+                val trackColor by animateColorAsState(
+                    targetValue = if (isLit) lineColor else colors.outlineVariant,
+                    animationSpec = tween(durationMillis = 180),
+                    label = "trackC_${seg.key}"
+                )
+                val boxBg by animateColorAsState(
+                    targetValue = if (isLit) lineColor.copy(alpha = 0.14f) else colors.surfaceContainer.copy(alpha = 0.55f),
+                    animationSpec = tween(durationMillis = 180),
+                    label = "segBg_${seg.key}"
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onTapSegment(seg.key) }
+                        .relayClickable(pressedScale = 0.985f) { onTapSegment(seg.key) }
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -673,9 +707,9 @@ private fun TrackSectionVerticalDiagram(
                     ) {
                         Box(
                             modifier = Modifier
-                                .width(if (isLit) 5.dp else 3.dp)
+                                .width(trackWidth)
                                 .height(26.dp)
-                                .background(if (isLit) lineColor else colors.outlineVariant)
+                                .background(trackColor)
                         )
                     }
 
@@ -690,7 +724,7 @@ private fun TrackSectionVerticalDiagram(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(2.5.dp))
-                            .background(if (isLit) lineColor.copy(alpha = 0.14f) else colors.surfaceContainer.copy(alpha = 0.55f))
+                            .background(boxBg)
                             .border(0.8.dp, if (isLit) lineColor else colors.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(2.5.dp))
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -715,66 +749,61 @@ private fun TrackSectionVerticalDiagram(
 }
 
 @Composable
-private fun NetworkOverviewMatrix(
+private fun NetworkOverviewLineCard(
+    line: FullMapLineInfo,
     viewModel: ToolboxViewModel,
     checkedSet: Set<String>,
     onSelectLine: (Int) -> Unit
 ) {
     val colors = LocalRelayColors.current
     val fullMap = viewModel.fullMap
+    val segs = fullMap.segments(line.id)
+    val lit = segs.count { it.key in checkedSet }
+    val pct = fullMap.explorationPercentage(line.id, checkedSet)
+    val lc = Color(line.colorArgb)
+    val shape = RoundedCornerShape(3.5.dp)
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        RelaySectionHeader(title = "24 条全路网探索度总览")
-        fullMap.lines.forEach { line ->
-            val segs = fullMap.segments(line.id)
-            val lit = segs.count { it.key in checkedSet }
-            val pct = fullMap.explorationPercentage(line.id, checkedSet)
-            val lc = Color(line.colorArgb)
-            val shape = RoundedCornerShape(3.5.dp)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(colors.card)
-                    .border(1.1.dp, colors.panelFrame, shape)
-                    .clickable { onSelectLine(line.id) }
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(7.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .relayClickable(pressedScale = 0.985f) { onSelectLine(line.id) }
+            .clip(shape)
+            .background(colors.card)
+            .border(1.1.dp, colors.panelFrame, shape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RelayLineBadge(line.name, line.colorArgb, line.usesDarkForeground)
-                        line.kind.badgeText?.let { tag ->
-                            RelayText(tag, color = colors.supportingText, fontSize = 11.sp)
-                        }
-                    }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RelayText("$lit/${segs.size} 段", color = colors.supportingText, fontSize = 11.5.sp)
-                        RelayText(
-                            text = "探索度 $pct%",
-                            color = explorationBadgeColor(pct, lc, colors.signalGreen, colors.supportingText),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                RelayLineBadge(line.name, line.colorArgb, line.usesDarkForeground)
+                line.kind.badgeText?.let { tag ->
+                    RelayText(tag, color = colors.supportingText, fontSize = 11.sp)
                 }
-                RelayHatchedProgressBar(
-                    progress = if (segs.isNotEmpty()) lit.toDouble() / segs.size.toDouble() else 0.0,
-                    fillColor = if (pct >= 100) colors.signalGreen else lc
+            }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RelayText("$lit/${segs.size} 段", color = colors.supportingText, fontSize = 11.5.sp)
+                RelayRollingText(
+                    text = "探索度 $pct%",
+                    color = explorationBadgeColor(pct, lc, colors.signalGreen, colors.supportingText),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
                 )
             }
         }
+        RelayHatchedProgressBar(
+            progress = if (segs.isNotEmpty()) lit.toDouble() / segs.size.toDouble() else 0.0,
+            fillColor = if (pct >= 100) colors.signalGreen else lc
+        )
     }
 }
 

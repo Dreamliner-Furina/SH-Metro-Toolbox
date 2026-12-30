@@ -1522,6 +1522,7 @@ private struct MetroMaterialNavigationBar: View {
 
     @State private var isScrubbing = false
     @State private var didChangeDuringGesture = false
+    @Namespace private var bottomBarNS
 
     private var tabs: [MetroAppTab] { MetroAppTab.allCases }
 
@@ -1549,15 +1550,22 @@ private struct MetroMaterialNavigationBar: View {
                             }
 
                             VStack(spacing: 0) {
-                                // Flat top active selection strip
-                                Rectangle()
-                                    .fill(active ? theme.primary : Color.clear)
-                                    .frame(height: 2.5)
+                                // Flat top active selection strip (spring-sliding across tabs)
+                                ZStack {
+                                    Color.clear.frame(height: 2.5)
+                                    if active {
+                                        Rectangle()
+                                            .fill(theme.primary)
+                                            .frame(height: 2.5)
+                                            .matchedGeometryEffect(id: "relayBottomTopRail", in: bottomBarNS)
+                                    }
+                                }
 
                                 VStack(spacing: 4) {
                                     Image(systemName: tab.icon)
                                         .font(.system(size: 17, weight: active ? .semibold : .regular))
                                         .symbolVariant(active ? .fill : .none)
+                                        .scaleEffect(active ? 1.04 : 1.0)
                                         .foregroundStyle(active ? .primary : theme.supportingText)
 
                                     HStack(spacing: 4) {
@@ -1565,6 +1573,7 @@ private struct MetroMaterialNavigationBar: View {
                                             Rectangle()
                                                 .fill(theme.lampColor)
                                                 .frame(width: 5, height: 5)
+                                                .transition(.scale.combined(with: .opacity))
                                         }
                                         Text(tab.title)
                                             .font(theme.displayFont(size: 11.5, weight: active ? .bold : .regular))
@@ -1576,7 +1585,14 @@ private struct MetroMaterialNavigationBar: View {
                                 Spacer(minLength: bottomLift)
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(active ? theme.card : theme.navigationBarSurface)
+                            .background {
+                                if active {
+                                    theme.card
+                                        .matchedGeometryEffect(id: "relayBottomActiveBg", in: bottomBarNS)
+                                } else {
+                                    theme.navigationBarSurface
+                                }
+                            }
                             .contentShape(Rectangle())
                         }
                         .frame(width: slotWidth, height: proxy.size.height)

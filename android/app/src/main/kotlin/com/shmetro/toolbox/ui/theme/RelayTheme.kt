@@ -1,6 +1,17 @@
 package com.shmetro.toolbox.ui.theme
 
+import android.util.LruCache
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -9,7 +20,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
@@ -53,13 +66,19 @@ private fun isDinGlyph(ch: Char): Boolean {
         ch == '%' || ch == '+' || ch == ',' || ch == '#' || ch == '_'
 }
 
+private val relayStringCache = LruCache<String, AnnotatedString>(512)
+
 /**
  * Mirrors iOS CoreText cascade (`D-DIN` / `D-DIN-Bold` for Latin & numerals cascading to
- * `Panel12RelayIndustrialR8-Regular` for CJK, ¥, arrows, and symbols).
+ * `Panel12RelayIndustrialR8-Regular` for CJK, ¥, arrows, and symbols) with bounded LRU caching
+ * to eliminate span allocations during 120Hz scrolling.
  */
 fun buildRelayAnnotatedString(text: String, boldLatin: Boolean = false): AnnotatedString {
     if (text.isEmpty()) return AnnotatedString("")
-    return buildAnnotatedString {
+    val cacheKey = if (boldLatin) "B:$text" else "R:$text"
+    relayStringCache.get(cacheKey)?.let { return it }
+
+    val built = buildAnnotatedString {
         var i = 0
         while (i < text.length) {
             val din = isDinGlyph(text[i])
@@ -83,6 +102,8 @@ fun buildRelayAnnotatedString(text: String, boldLatin: Boolean = false): Annotat
             i = j
         }
     }
+    relayStringCache.put(cacheKey, built)
+    return built
 }
 
 @Composable
@@ -99,8 +120,9 @@ fun RelayText(
 ) {
     val boldLatin = fontWeight >= FontWeight.SemiBold
     val resolvedColor = if (color == Color.Unspecified) LocalContentColor.current else color
+    val annotated = remember(text, boldLatin) { buildRelayAnnotatedString(text, boldLatin = boldLatin) }
     Text(
-        text = buildRelayAnnotatedString(text, boldLatin = boldLatin),
+        text = annotated,
         modifier = modifier,
         color = resolvedColor,
         fontSize = fontSize,
@@ -111,6 +133,70 @@ fun RelayText(
         lineHeight = lineHeight,
         style = TextStyle(fontFamily = RelayChineseFontFamily)
     )
+}
+
+/**
+ * Odometer-style vertical rolling numeric display inspired by Motion Primitives `SlidingNumber`
+ * and React Bits `CountUp`: animates digit changes with interruptible spring slide while keeping
+ * static text & symbols rock-steady.
+ */
+@Composable
+fun RelayRollingText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    fontSize: TextUnit = 18.sp,
+    fontWeight: FontWeight = FontWeight.Bold
+) {
+    val resolvedColor = if (color == Color.Unspecified) LocalContentColor.current else color
+    val boldLatin = fontWeight >= FontWeight.SemiBold
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        text.forEachIndexed { idx, ch ->
+            if (ch.isDigit()) {
+                AnimatedContent(
+                    targetState = ch,
+                    transitionSpec = {
+                        val up = targetState >= initialState
+                        (slideInVertically(
+                            animationSpec = spring(
+                                dampingRatio = 0.82f,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        ) { h -> if (up) h / 2 else -h / 2 } + fadeIn()) togetherWith
+                            (slideOutVertically(
+                                animationSpec = spring(
+                                    dampingRatio = 0.86f,
+                                    stiffness = Spring.StiffnessMedium
+                                )
+                            ) { h -> if (up) -h / 2 else h / 2 } + fadeOut()) using
+                            SizeTransform(clip = true)
+                    },
+                    label = "digit_$idx"
+                ) { digit ->
+                    Text(
+                        text = digit.toString(),
+                        color = resolvedColor,
+                        fontSize = fontSize,
+                        fontWeight = if (boldLatin) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                        style = TextStyle(fontFamily = DinFontFamily)
+                    )
+                }
+            } else {
+                val annotated = remember(ch, boldLatin) {
+                    buildRelayAnnotatedString(ch.toString(), boldLatin = boldLatin)
+                }
+                Text(
+                    text = annotated,
+                    color = resolvedColor,
+                    fontSize = fontSize,
+                    fontWeight = fontWeight,
+                    maxLines = 1,
+                    style = TextStyle(fontFamily = RelayChineseFontFamily)
+                )
+            }
+        }
+    }
 }
 
 // MARK: - Unified Shanghai Metro Relay Dispatch Console Theme

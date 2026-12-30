@@ -5,35 +5,41 @@ import UIKit
 import AppKit
 #endif
 
-// MARK: - Bundled Train Head Illustration Cache & Flat Console Plate
+// MARK: - Async Off-Main-Thread Train Head Illustration Cache & Flat Console Plate
 
-@MainActor
-private enum TrainHeadImageCache {
+private final class TrainHeadImageCache: @unchecked Sendable {
+    static let shared = TrainHeadImageCache()
+
     #if canImport(UIKit)
-    private static var cache: [String: UIImage] = [:]
+    private let cache = NSCache<NSString, UIImage>()
 
-    static func image(named name: String) -> Image? {
-        if let cached = cache[name] {
-            return Image(uiImage: cached)
-        }
+    func cached(named name: String) -> UIImage? {
+        cache.object(forKey: name as NSString)
+    }
+
+    func decode(named name: String) -> UIImage? {
+        if let hit = cache.object(forKey: name as NSString) { return hit }
         let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "TrainHeads")
             ?? Bundle.main.url(forResource: name, withExtension: "png")
-        guard let url, let img = UIImage(contentsOfFile: url.path) else { return nil }
-        cache[name] = img
-        return Image(uiImage: img)
+        guard let url, let raw = UIImage(contentsOfFile: url.path) else { return nil }
+        let prepared = raw.preparingForDisplay() ?? raw
+        cache.setObject(prepared, forKey: name as NSString)
+        return prepared
     }
     #elseif canImport(AppKit)
-    private static var cache: [String: NSImage] = [:]
+    private let cache = NSCache<NSString, NSImage>()
 
-    static func image(named name: String) -> Image? {
-        if let cached = cache[name] {
-            return Image(nsImage: cached)
-        }
+    func cached(named name: String) -> NSImage? {
+        cache.object(forKey: name as NSString)
+    }
+
+    func decode(named name: String) -> NSImage? {
+        if let hit = cache.object(forKey: name as NSString) { return hit }
         let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "TrainHeads")
             ?? Bundle.main.url(forResource: name, withExtension: "png")
         guard let url, let img = NSImage(contentsOfFile: url.path) else { return nil }
-        cache[name] = img
-        return Image(nsImage: img)
+        cache.setObject(img, forKey: name as NSString)
+        return img
     }
     #endif
 }
@@ -46,9 +52,16 @@ private struct TrainHeadPlateView: View {
     var size: CGFloat = 64
     var showFrame: Bool = true
 
+    #if canImport(UIKit)
+    @State private var loadedImage: UIImage? = nil
+    #elseif canImport(AppKit)
+    @State private var loadedImage: NSImage? = nil
+    #endif
+
     var body: some View {
         let corner: CGFloat = size >= 80 ? 4 : 3
         let inset: CGFloat = size >= 80 ? 6 : (size >= 48 ? 4 : 2)
+        let resolvedImage = loadedImage ?? assetName.flatMap { TrainHeadImageCache.shared.cached(named: $0) }
 
         ZStack(alignment: .bottom) {
             if showFrame {
@@ -56,17 +69,28 @@ private struct TrainHeadPlateView: View {
                     .fill(theme.surfaceContainer)
             }
 
-            if let assetName, let img = TrainHeadImageCache.image(named: assetName) {
-                img
+            if let resolvedImage {
+                #if canImport(UIKit)
+                Image(uiImage: resolvedImage)
                     .resizable()
                     .interpolation(.high)
                     .scaledToFit()
                     .padding(inset)
                     .padding(.bottom, showFrame ? 2 : 0)
+                    .transition(.opacity)
+                #elseif canImport(AppKit)
+                Image(nsImage: resolvedImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .padding(inset)
+                    .padding(.bottom, showFrame ? 2 : 0)
+                    .transition(.opacity)
+                #endif
             } else {
                 Image(systemName: "tram.fill")
                     .font(.system(size: max(13, size * 0.38), weight: .semibold))
-                    .foregroundStyle(lineColor)
+                    .foregroundStyle(lineColor.opacity(assetName == nil ? 1.0 : 0.35))
                     .padding(.bottom, showFrame ? 2 : 0)
             }
 
@@ -82,6 +106,22 @@ private struct TrainHeadPlateView: View {
             if showFrame {
                 RoundedRectangle(cornerRadius: corner, style: .continuous)
                     .strokeBorder(theme.panelFrame.opacity(0.8), lineWidth: 1.0)
+            }
+        }
+        .task(id: assetName) {
+            guard let name = assetName else {
+                loadedImage = nil
+                return
+            }
+            if let hit = TrainHeadImageCache.shared.cached(named: name) {
+                loadedImage = hit
+                return
+            }
+            let decoded = await Task.detached(priority: .userInitiated) {
+                TrainHeadImageCache.shared.decode(named: name)
+            }.value
+            withAnimation(.easeOut(duration: 0.16)) {
+                loadedImage = decoded
             }
         }
     }
@@ -110,6 +150,7 @@ struct TrainCheckInView: View {
     @State private var toastMessage = ""
     @State private var toastAt: Date? = nil
     @FocusState private var searchFocused: Bool
+    @Namespace private var fleetTabNS
 
     private let fleet = MetroFleetDatabase.shared
 
@@ -453,7 +494,7 @@ struct TrainCheckInView: View {
                 Button {
                     guard selectedTab != tab else { return }
                     AppHaptics.selection()
-                    withAnimation(.snappy(duration: 0.22)) {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                         selectedTab = tab
                     }
                 } label: {
@@ -462,10 +503,13 @@ struct TrainCheckInView: View {
                         .foregroundStyle(active ? theme.onPrimary : .primary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .background(
-                            active ? theme.primary : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                        )
+                        .background {
+                            if active {
+                                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                    .fill(theme.primary)
+                                    .matchedGeometryEffect(id: "fleetSubTabPill", in: fleetTabNS)
+                            }
+                        }
                 }
                 .buttonStyle(.plain)
             }
@@ -543,7 +587,7 @@ struct TrainCheckInView: View {
 
     private var lineSeriesList: some View {
         let seriesList = fleet.seriesByLine[selectedLineName] ?? []
-        return VStack(spacing: 12) {
+        return LazyVStack(spacing: 12) {
             ForEach(seriesList) { series in
                 seriesCard(series: series)
             }
@@ -668,6 +712,8 @@ struct TrainCheckInView: View {
                             Text("\(checkedInSeries)/\(series.trainNumbers.count)")
                                 .font(theme.textFont(.caption, weight: .bold, monospacedDigits: true))
                                 .foregroundStyle(checkedInSeries > 0 ? series.lineColor : theme.supportingText)
+                                .contentTransition(.numericText())
+                                .animation(.spring(response: 0.3, dampingFraction: 0.82), value: checkedInSeries)
 
                             Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                                 .font(.caption2.weight(.semibold))
@@ -734,7 +780,7 @@ struct TrainCheckInView: View {
                                         )
                                 }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(ThemedPressStyle())
                     }
                 }
             }
@@ -768,7 +814,7 @@ struct TrainCheckInView: View {
     }
 
     private var myTrainRecordsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        LazyVStack(alignment: .leading, spacing: 12) {
             if store.trainCheckIns.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "tram.fill")

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -46,6 +47,7 @@ import com.shmetro.toolbox.ui.theme.RelayInnerBox
 import com.shmetro.toolbox.ui.theme.RelayKeycapButton
 import com.shmetro.toolbox.ui.theme.RelayLineBadge
 import com.shmetro.toolbox.ui.theme.RelayPrimaryButton
+import com.shmetro.toolbox.ui.theme.RelayRollingText
 import com.shmetro.toolbox.ui.theme.RelaySectionHeader
 import com.shmetro.toolbox.ui.theme.RelaySquareIconButton
 import com.shmetro.toolbox.ui.theme.RelayText
@@ -70,6 +72,7 @@ fun FareCalculatorScreen(
         viewModel.calcEffectiveFare()
     }
     var pickingTarget by remember { mutableStateOf<String?>(null) }
+    var swapSpinDegrees by remember { mutableFloatStateOf(0f) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         RelayTopHeaderBar(title = "2026 票价计算器") {
@@ -101,7 +104,11 @@ fun FareCalculatorScreen(
                         icon = Icons.Filled.SwapHoriz,
                         contentDescription = "交换站点",
                         size = 38.dp,
-                        onClick = { viewModel.swapCalcStations() }
+                        iconRotationDegrees = swapSpinDegrees,
+                        onClick = {
+                            swapSpinDegrees += 180f
+                            viewModel.swapCalcStations()
+                        }
                     )
                     StationSlotButton(
                         label = "目的站",
@@ -138,7 +145,7 @@ fun FareCalculatorScreen(
                                     verticalAlignment = Alignment.Bottom,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    RelayText(
+                                    RelayRollingText(
                                         text = "¥$effectiveFare",
                                         color = colors.metricValueColor,
                                         fontSize = 34.sp,
