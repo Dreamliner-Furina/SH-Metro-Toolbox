@@ -51,6 +51,7 @@ fun BackupSyncScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val fileSize by viewModel.storageFileSizeBytes.collectAsState()
+    val loadError by viewModel.loadError.collectAsState()
     val colors = LocalRelayColors.current
 
     var pendingImport by remember { mutableStateOf<Pair<MetroBackup, MetroBackupSummary>?>(null) }
@@ -99,6 +100,16 @@ fun BackupSyncScreen(
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            loadError?.let { err ->
+                RelayCard {
+                    RelayText("本机存储异常提醒", color = colors.signalRed, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    RelayText(err, color = colors.supportingText, fontSize = 12.sp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    RelayKeycapButton("重新尝试读取", onClick = { viewModel.reloadFromDisk() })
+                }
+            }
+
             RelayCard {
                 RelayText("当前本机数据概览", fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 RelayText(
@@ -128,6 +139,16 @@ fun BackupSyncScreen(
                 Spacer(modifier = Modifier.height(10.dp))
                 RelayInnerBox(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        RelayText(
+                            "离线内置路网：${viewModel.network.lines.size} 条计价线 ${viewModel.network.stations.size} 站 · ${viewModel.fullMap.lines.size} 条全路网 ${viewModel.fullMap.stations.size} 站",
+                            color = colors.supportingText,
+                            fontSize = 11.5.sp
+                        )
+                        RelayText(
+                            "离线在役车型库：${viewModel.fleet.allSeries.size} 种车型 · ${viewModel.fleet.totalTrainCount} 列列车",
+                            color = colors.supportingText,
+                            fontSize = 11.5.sp
+                        )
                         RelayText("最近本机写入：$savedAtText", color = colors.supportingText, fontSize = 11.5.sp)
                         fileSize?.let { bytes ->
                             RelayText(

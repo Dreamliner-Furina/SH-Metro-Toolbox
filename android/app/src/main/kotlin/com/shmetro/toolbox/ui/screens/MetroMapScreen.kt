@@ -22,9 +22,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -37,6 +39,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,6 +76,7 @@ import com.shmetro.toolbox.ui.theme.RelaySquareIconButton
 import com.shmetro.toolbox.ui.theme.RelayText
 import com.shmetro.toolbox.ui.theme.RelayTopHeaderBar
 import com.shmetro.toolbox.ui.theme.relayClickable
+import com.shmetro.toolbox.ui.theme.rememberRelayHaptics
 import com.shmetro.toolbox.viewmodel.ToolboxViewModel
 import java.util.Locale
 
@@ -90,6 +94,7 @@ fun MetroMapScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val colors = LocalRelayColors.current
+    val haptics = rememberRelayHaptics()
     val fullMap = viewModel.fullMap
     val checkedSet = remember(state.checkedInSegments) { state.checkedInSegments.toSet() }
     val summary = remember(checkedSet) { viewModel.footprintSummary() }
@@ -102,7 +107,23 @@ fun MetroMapScreen(
     var showingVisitedStations by remember { mutableStateOf(false) }
     var confirmingClear by remember { mutableStateOf(false) }
 
+    val lineStripState = rememberLazyListState()
+    val mainListState = rememberLazyListState()
     val selectedLine = fullMap.line(selectedLineID) ?: fullMap.lines.firstOrNull()
+
+    LaunchedEffect(selectedLineID) {
+        val idx = fullMap.lines.indexOfFirst { it.id == selectedLineID }
+        if (idx >= 0) {
+            lineStripState.animateScrollToItem(idx)
+        }
+    }
+
+    LaunchedEffect(highlightedStationID, selectedLineID, displayMode) {
+        if (displayMode == MapDisplayMode.LINE_DIAGRAM && highlightedStationID != null) {
+            // Scroll down to line schematic card so highlighted station is immediately visible
+            mainListState.animateScrollToItem(4)
+        }
+    }
 
     val searchResults = remember(stationQuery) {
         val q = stationQuery.trim().lowercase().replace(" ", "")
@@ -125,8 +146,12 @@ fun MetroMapScreen(
             RelaySquareIconButton(Icons.Filled.Settings, "外观与设置", onClick = onOpenSettings)
         }
 
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            state = mainListState,
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
@@ -317,51 +342,50 @@ fun MetroMapScreen(
             // 4. Content: Line Diagram OR 24-Line Network Overview
             if (displayMode == MapDisplayMode.LINE_DIAGRAM) {
                 item(key = "map_line_strip") {
-                // Horizontal 24-line badge selector strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    for (line in fullMap.lines) {
-                        val active = line.id == selectedLineID
-                        val pct = fullMap.explorationPercentage(line.id, checkedSet)
-                        val lc = Color(line.colorArgb)
-                        val shape = RoundedCornerShape(3.dp)
-                        Column(
-                            modifier = Modifier
-                                .clip(shape)
-                                .background(if (active) lc else colors.card)
-                                .border(if (active) 1.5.dp else 1.dp, if (active) colors.panelFrame else colors.outlineVariant, shape)
-                                .clickable {
-                                    selectedLineID = line.id
-                                    rangeAnchorStationID = null
-                                    highlightedStationID = null
-                                }
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            RelayText(
-                                text = line.shortName,
-                                color = if (active) (if (line.usesDarkForeground) Color(0xFF1A1916) else Color.White) else colors.onSurface,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            RelayText(
-                                text = "$pct%",
-                                color = if (active) {
-                                    (if (line.usesDarkForeground) Color(0xFF1A1916) else Color.White).copy(alpha = 0.85f)
-                                } else {
-                                    explorationBadgeColor(pct, lc, colors.signalGreen, colors.supportingText)
-                                },
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                    // Auto-scrolling LazyRow 24-line badge selector strip
+                    LazyRow(
+                        state = lineStripState,
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(fullMap.lines, key = { it.id }) { line ->
+                            val active = line.id == selectedLineID
+                            val pct = fullMap.explorationPercentage(line.id, checkedSet)
+                            val lc = Color(line.colorArgb)
+                            val shape = RoundedCornerShape(3.dp)
+                            Column(
+                                modifier = Modifier
+                                    .relayClickable(pressedScale = 0.95f) {
+                                        selectedLineID = line.id
+                                        rangeAnchorStationID = null
+                                        highlightedStationID = null
+                                    }
+                                    .clip(shape)
+                                    .background(if (active) lc else colors.card)
+                                    .border(if (active) 1.5.dp else 1.dp, if (active) colors.panelFrame else colors.outlineVariant, shape)
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                RelayText(
+                                    text = line.shortName,
+                                    color = if (active) (if (line.usesDarkForeground) Color(0xFF1A1916) else Color.White) else colors.onSurface,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                RelayText(
+                                    text = "$pct%",
+                                    color = if (active) {
+                                        (if (line.usesDarkForeground) Color(0xFF1A1916) else Color.White).copy(alpha = 0.85f)
+                                    } else {
+                                        explorationBadgeColor(pct, lc, colors.signalGreen, colors.supportingText)
+                                    },
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
-                }
                 }
 
                 selectedLine?.let { line ->
@@ -373,15 +397,18 @@ fun MetroMapScreen(
                         rangeAnchorStationID = rangeAnchorStationID,
                         highlightedStationID = highlightedStationID,
                         onTapSegment = { key ->
+                            haptics.selection()
                             viewModel.toggleSegmentCheckIn(key)
                             rangeAnchorStationID = null
                         },
                         onTapStation = { stationID ->
                             val anchor = rangeAnchorStationID
                             if (anchor == null) {
+                                haptics.lightTap()
                                 rangeAnchorStationID = stationID
                                 highlightedStationID = stationID
                             } else if (anchor == stationID) {
+                                haptics.lightTap()
                                 rangeAnchorStationID = null
                             } else {
                                 val (marked, count) = viewModel.toggleLineRangeCheckIn(line.id, anchor, stationID)
@@ -390,11 +417,13 @@ fun MetroMapScreen(
                                 val aName = fullMap.station(anchor)?.name ?: ""
                                 val bName = fullMap.station(stationID)?.name ?: ""
                                 if (count > 0) {
+                                    haptics.confirm()
                                     onShowToast(if (marked) "已点亮 $aName ↔ $bName（$count 段）" else "已取消 $aName ↔ $bName（$count 段）")
                                 }
                             }
                         },
                         onJumpToLine = { targetLineID, stationID ->
+                            haptics.selection()
                             selectedLineID = targetLineID
                             rangeAnchorStationID = null
                             highlightedStationID = stationID
@@ -403,6 +432,7 @@ fun MetroMapScreen(
                             onShowToast("已切换至 $targetLineName · $stName")
                         },
                         onSelectAllLine = { checked ->
+                            haptics.confirm()
                             viewModel.setEntireLineCheckIn(line.id, checked)
                             rangeAnchorStationID = null
                             onShowToast(if (checked) "已全选 ${line.name}" else "已清空 ${line.name}")
@@ -411,11 +441,30 @@ fun MetroMapScreen(
                     }
                 }
             } else {
-                // Virtualized 24-line Network Overview Matrix
-                item(key = "map_overview_header") {
-                    RelaySectionHeader(title = "24 条全路网探索度总览")
+                // Grouped 24-line Network Overview Matrix (19 Metro vs 5 Suburban/Maglev)
+                val metroLines = fullMap.lines.filter { it.kind.isPassEligible }
+                val extendedLines = fullMap.lines.filter { !it.kind.isPassEligible }
+
+                item(key = "map_overview_metro_header") {
+                    RelaySectionHeader(title = "常规轨道交通（${metroLines.size} 条 · 适用次卡）")
                 }
-                items(fullMap.lines, key = { "overview_${it.id}" }) { line ->
+                items(metroLines, key = { "overview_${it.id}" }) { line ->
+                    NetworkOverviewLineCard(
+                        line = line,
+                        viewModel = viewModel,
+                        checkedSet = checkedSet,
+                        onSelectLine = { lid ->
+                            selectedLineID = lid
+                            displayMode = MapDisplayMode.LINE_DIAGRAM
+                            rangeAnchorStationID = null
+                        }
+                    )
+                }
+
+                item(key = "map_overview_ext_header") {
+                    RelaySectionHeader(title = "市域铁路、磁浮与崇明线（${extendedLines.size} 条 · 非次卡线）")
+                }
+                items(extendedLines, key = { "overview_${it.id}" }) { line ->
                     NetworkOverviewLineCard(
                         line = line,
                         viewModel = viewModel,
@@ -430,6 +479,7 @@ fun MetroMapScreen(
             }
 
             item(key = "map_bottom_pad") { Spacer(modifier = Modifier.height(16.dp)) }
+        }
         }
     }
 
@@ -758,7 +808,10 @@ private fun NetworkOverviewLineCard(
     val colors = LocalRelayColors.current
     val fullMap = viewModel.fullMap
     val segs = fullMap.segments(line.id)
-    val lit = segs.count { it.key in checkedSet }
+    val litSegs = segs.filter { it.key in checkedSet }
+    val lit = litSegs.size
+    val checkedKm = litSegs.sumOf { it.distanceKm }
+    val totalKm = segs.sumOf { it.distanceKm }
     val pct = fullMap.explorationPercentage(line.id, checkedSet)
     val lc = Color(line.colorArgb)
     val shape = RoundedCornerShape(3.5.dp)
@@ -791,7 +844,11 @@ private fun NetworkOverviewLineCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                RelayText("$lit/${segs.size} 段", color = colors.supportingText, fontSize = 11.5.sp)
+                RelayText(
+                    "$lit/${segs.size} 段 · ${String.format(Locale.US, "%.1f/%.0f km", checkedKm, totalKm)}",
+                    color = colors.supportingText,
+                    fontSize = 11.sp
+                )
                 RelayRollingText(
                     text = "探索度 $pct%",
                     color = explorationBadgeColor(pct, lc, colors.signalGreen, colors.supportingText),

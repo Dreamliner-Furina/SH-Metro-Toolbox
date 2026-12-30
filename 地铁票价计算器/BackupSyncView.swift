@@ -52,7 +52,9 @@ struct BackupSyncView: View {
                         .background(Color.green.opacity(0.14), in: Capsule())
                 }
 
-                LabeledContent("内置路网数据", value: "\(store.network.lines.count) 条线 · \(store.network.stations.count) 站")
+                LabeledContent("计价路网数据", value: "\(store.network.lines.count) 条线 · \(store.network.stations.count) 站")
+                LabeledContent("全路网探索库", value: "\(store.fullMap.lines.count) 条线 · \(store.fullMap.stations.count) 站")
+                LabeledContent("在役车型车号库", value: "\(MetroFleetDatabase.shared.allSeries.count) 型 · \(MetroFleetDatabase.shared.totalTrainCount) 列")
 
                 if let bytes = store.localStorageFileSizeBytes {
                     LabeledContent(

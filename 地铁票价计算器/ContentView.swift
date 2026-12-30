@@ -373,7 +373,8 @@ private struct PassHomeTabView: View {
                             RelayIndicatorLamp(
                                 isLit: pass.isRegistered && !pass.isExpired(),
                                 color: statusColor,
-                                size: 7
+                                size: 7,
+                                pulse: pass.isRegistered && !pass.isExpired() && pass.daysUntilActivation() == 0
                             )
                             Text(pass.statusText())
                                 .font(theme.textFont(.caption2, weight: .bold))
@@ -883,8 +884,12 @@ private struct PassHomeTabView: View {
                     .frame(width: 34, height: 34)
                     .background(
                         theme.primaryContainer,
-                        in: RoundedRectangle(cornerRadius: theme.isEditorial ? 9 : 10, style: .continuous)
+                        in: RoundedRectangle(cornerRadius: 3, style: .continuous)
                     )
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .strokeBorder(theme.panelFrame.opacity(0.65), lineWidth: 0.9)
+                    }
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("2026 四档次卡购前对比")
@@ -903,7 +908,7 @@ private struct PassHomeTabView: View {
                     .foregroundStyle(theme.supportingText.opacity(0.7))
             }
             .padding(14)
-            .themedCard(theme, cornerRadius: theme.isEditorial ? 14 : 18)
+            .themedCard(theme)
             .contentShape(Rectangle())
         }
         .buttonStyle(ThemedPressStyle())
@@ -1194,6 +1199,8 @@ private struct FareCalculatorTabView: View {
                                 Text("¥\(effFare)")
                                     .font(theme.displayFont(size: 36, weight: .bold))
                                     .foregroundStyle(theme.primary)
+                                    .contentTransition(.numericText())
+                                    .animation(.spring(response: 0.32, dampingFraction: 0.84), value: effFare)
 
                                 let diff = effFare - route.fareOld
                                 Text(diff > 0 ? "旧票价 ¥\(route.fareOld) · +\(diff)元" : (diff < 0 ? "旧票价 ¥\(route.fareOld) · \(diff)元" : "与旧票价持平"))
@@ -1245,6 +1252,35 @@ private struct FareCalculatorTabView: View {
                     }
                     .font(theme.textFont(.caption, monospacedDigits: true))
                     .foregroundStyle(theme.supportingText)
+
+                    let quickEval = store.evaluate(rides: 44, fare: Double(effFare))
+                    let quickSave = quickEval.savingsVsRegular
+                    HStack(spacing: 8) {
+                        Text(
+                            quickSave > 0.5
+                                ? "按月 44 次参考：常规 ¥\(CommuteStore.formatYuan(quickEval.regularPlan.total)) → \(quickEval.bestPlan.shortTitle) ¥\(CommuteStore.formatYuan(quickEval.bestPlan.total))"
+                                : "按月 44 次参考：直接刷卡满 90 元 9 折（¥\(CommuteStore.formatYuan(quickEval.regularPlan.total))）更划算"
+                        )
+                        .font(theme.textFont(.caption2))
+                        .foregroundStyle(theme.supportingText)
+                        .lineLimit(2)
+
+                        Spacer(minLength: 4)
+
+                        if quickSave > 0.5 {
+                            Text("月省 ¥\(CommuteStore.formatYuan(quickSave))")
+                                .font(theme.textFont(.caption, weight: .bold, monospacedDigits: true))
+                                .foregroundStyle(.green)
+                                .contentTransition(.numericText())
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(theme.card, in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 3, style: .continuous)
+                            .strokeBorder(theme.outlineVariant, lineWidth: 0.9)
+                    }
 
                     ThemedPrimaryButton(
                         title: "用此起止站测算次卡与不买卡对比",

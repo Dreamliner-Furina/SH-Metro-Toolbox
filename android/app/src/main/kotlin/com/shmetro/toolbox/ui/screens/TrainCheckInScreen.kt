@@ -30,8 +30,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -47,6 +50,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -91,6 +95,7 @@ import com.shmetro.toolbox.ui.theme.RelaySquareIconButton
 import com.shmetro.toolbox.ui.theme.RelayText
 import com.shmetro.toolbox.ui.theme.RelayTopHeaderBar
 import com.shmetro.toolbox.ui.theme.relayClickable
+import com.shmetro.toolbox.ui.theme.rememberRelayHaptics
 import com.shmetro.toolbox.viewmodel.ToolboxViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -199,6 +204,11 @@ private enum class FleetTabMode(val title: String) {
     MY_RECORDS("我的车辆足迹")
 }
 
+private sealed interface InspectingTrain {
+    data class Catalog(val match: TrainLookupMatch) : InspectingTrain
+    data class Custom(val record: TrainCheckInRecord) : InspectingTrain
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TrainCheckInScreen(
@@ -209,13 +219,22 @@ fun TrainCheckInScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val colors = LocalRelayColors.current
+    val haptics = rememberRelayHaptics()
     val fleet = MetroFleetDatabase
 
     var tabMode by remember { mutableStateOf(FleetTabMode.CATALOG) }
     var selectedLineName by remember { mutableStateOf(fleet.lineNamesOrdered.firstOrNull() ?: "1号线") }
     var expandedSeriesIds by remember { mutableStateOf(setOf("01A02", "02A01", "11A01")) }
     var query by remember { mutableStateOf("") }
-    var detailMatch by remember { mutableStateOf<TrainLookupMatch?>(null) }
+    var inspecting by remember { mutableStateOf<InspectingTrain?>(null) }
+    val lineStripState = rememberLazyListState()
+
+    LaunchedEffect(selectedLineName) {
+        val idx = fleet.lineNamesOrdered.indexOf(selectedLineName)
+        if (idx >= 0) {
+            lineStripState.animateScrollToItem(idx)
+        }
+    }
 
     val checkedNumbers = remember(state.trainCheckIns) {
         state.trainCheckIns.map { it.trainNumber.uppercase(Locale.US) }.toSet()
@@ -250,9 +269,12 @@ fun TrainCheckInScreen(
             RelaySquareIconButton(Icons.Filled.Settings, "外观与设置", onClick = onOpenSettings)
         }
 
-        // Virtualized 120fps LazyColumn with stable keys
+        // Virtualized 120fps LazyColumn centered up to 680dp for tablets & landscape
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 680.dp),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -332,6 +354,35 @@ fun TrainCheckInScreen(
                         }
                     }
 
+                    // Quick sample lookup pills when search is empty (parity with iOS)
+                    if (query.isEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RelayText("试试查：", color = colors.supportingText, fontSize = 11.sp)
+                            listOf("1152", "0201", "0952", "14025", "JC4001", "T0105").forEach { sample ->
+                                val chipShape = RoundedCornerShape(2.5.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .relayClickable(pressedScale = 0.95f) {
+                                            query = sample
+                                            tabMode = FleetTabMode.CATALOG
+                                        }
+                                        .clip(chipShape)
+                                        .background(colors.surfaceContainer)
+                                        .border(0.9.dp, colors.outlineVariant, chipShape)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    RelayText(sample, color = colors.primary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+
                     AnimatedVisibility(
                         visible = exactMatch != null || (query.trim().length >= 3 && matchedSeries.isEmpty()),
                         enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(tween(150)),
@@ -364,10 +415,11 @@ fun TrainCheckInScreen(
                                     }
                                     if (isChecked) {
                                         RelayKeycapButton("已打卡", icon = Icons.Filled.Check, textColor = colors.signalGreen) {
-                                            detailMatch = exactMatch
+                                            inspecting = InspectingTrain.Catalog(exactMatch)
                                         }
                                     } else {
                                         RelayKeycapButton("打卡", icon = Icons.Filled.Add, textColor = colors.primary) {
+                                            haptics.confirm()
                                             viewModel.checkInTrain(exactMatch.trainNumber, s.modelCode, s.lineName)
                                             onShowToast("已打卡 ${exactMatch.trainNumber} (${s.modelCode})")
                                         }
@@ -419,13 +471,12 @@ fun TrainCheckInScreen(
             if (tabMode == FleetTabMode.CATALOG) {
                 if (query.trim().isEmpty() || matchedSeries.isEmpty()) {
                     item(key = "fleet_line_strip") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                        LazyRow(
+                            state = lineStripState,
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            fleet.lineNamesOrdered.forEach { ln ->
+                            items(fleet.lineNamesOrdered, key = { it }) { ln ->
                                 val visual = fleet.lineVisual(ln)
                                 val lc = Color(visual?.first ?: 0xFF24221EL)
                                 val darkText = visual?.second ?: false
@@ -475,7 +526,13 @@ fun TrainCheckInScreen(
                             }
                         },
                         onTapTrain = { num ->
-                            detailMatch = TrainLookupMatch(num, series)
+                            if (num.uppercase(Locale.US) in checkedNumbers) {
+                                inspecting = InspectingTrain.Catalog(TrainLookupMatch(num, series))
+                            } else {
+                                haptics.confirm()
+                                viewModel.checkInTrain(num, series.modelCode, series.lineName)
+                                onShowToast("已打卡 ${series.lineName} $num（${series.modelCode}）")
+                            }
                         }
                     )
                 }
@@ -497,11 +554,10 @@ fun TrainCheckInScreen(
                             lineRecords = lineRecords,
                             onTapRecord = { rec ->
                                 val matched = fleet.lookup(rec.trainNumber)
-                                if (matched != null) {
-                                    detailMatch = matched
+                                inspecting = if (matched != null) {
+                                    InspectingTrain.Catalog(matched)
                                 } else {
-                                    viewModel.removeTrainCheckIn(rec.trainNumber)
-                                    onShowToast("已取消打卡 ${rec.trainNumber}")
+                                    InspectingTrain.Custom(rec)
                                 }
                             }
                         )
@@ -511,25 +567,42 @@ fun TrainCheckInScreen(
 
             item(key = "fleet_bottom_pad") { Spacer(modifier = Modifier.height(16.dp)) }
         }
+        }
     }
 
-    detailMatch?.let { match ->
-        val isChecked = match.trainNumber.uppercase(Locale.US) in checkedNumbers
-        TrainDetailDialog(
-            match = match,
-            isChecked = isChecked,
-            onToggleCheckIn = {
-                if (isChecked) {
-                    viewModel.removeTrainCheckIn(match.trainNumber)
-                    onShowToast("已取消打卡 ${match.trainNumber}")
-                } else {
-                    viewModel.checkInTrain(match.trainNumber, match.series.modelCode, match.series.lineName)
-                    onShowToast("已打卡 ${match.trainNumber} (${match.series.modelCode})")
-                }
-                detailMatch = null
-            },
-            onDismiss = { detailMatch = null }
-        )
+    when (val active = inspecting) {
+        is InspectingTrain.Catalog -> {
+            val match = active.match
+            val isChecked = match.trainNumber.uppercase(Locale.US) in checkedNumbers
+            TrainDetailDialog(
+                match = match,
+                isChecked = isChecked,
+                onToggleCheckIn = {
+                    if (isChecked) {
+                        viewModel.removeTrainCheckIn(match.trainNumber)
+                        onShowToast("已取消打卡 ${match.trainNumber}")
+                    } else {
+                        haptics.confirm()
+                        viewModel.checkInTrain(match.trainNumber, match.series.modelCode, match.series.lineName)
+                        onShowToast("已打卡 ${match.trainNumber} (${match.series.modelCode})")
+                    }
+                    inspecting = null
+                },
+                onDismiss = { inspecting = null }
+            )
+        }
+        is InspectingTrain.Custom -> {
+            CustomTrainDetailDialog(
+                record = active.record,
+                onRemove = {
+                    viewModel.removeTrainCheckIn(active.record.trainNumber)
+                    onShowToast("已取消打卡 ${active.record.trainNumber}")
+                    inspecting = null
+                },
+                onDismiss = { inspecting = null }
+            )
+        }
+        null -> Unit
     }
 }
 
@@ -603,6 +676,13 @@ private fun TrainSeriesCard(
                     fontSize = 11.5.sp
                 )
                 RelayText(series.features, color = colors.onSurface, fontSize = 12.sp)
+                if (series.trainNumbers.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    RelayHatchedProgressBar(
+                        progress = checkedInSeries.toDouble() / series.trainNumbers.size.toDouble(),
+                        fillColor = if (checkedInSeries == series.trainNumbers.size) colors.signalGreen else lc
+                    )
+                }
             }
         }
 
@@ -613,7 +693,13 @@ private fun TrainSeriesCard(
             exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = 480f)) + fadeOut(tween(110))
         ) {
             Column {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
+                RelayText(
+                    "点按未打卡车号一键打卡，再次点按可查看详情或取消：",
+                    color = colors.supportingText,
+                    fontSize = 10.5.sp
+                )
+                Spacer(modifier = Modifier.height(6.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -772,6 +858,59 @@ private fun TrainDetailDialog(
                         title = if (isChecked) "取消打卡该列车" else "打卡已乘坐该列车",
                         icon = if (isChecked) Icons.Filled.Close else Icons.Filled.Check,
                         onClick = onToggleCheckIn
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomTrainDetailDialog(
+    record: TrainCheckInRecord,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = LocalRelayColors.current
+    val fleet = MetroFleetDatabase
+    val visual = fleet.lineVisual(record.lineName)
+    val lineColor = Color(visual?.first ?: 0xFF24221EL)
+    val headAsset = fleet.trainHeadAssetName(null, record.modelCode, record.trainNumber)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            RelayMosaicBackground()
+            Column(modifier = Modifier.fillMaxSize()) {
+                RelayTopHeaderBar(title = "自定义列车档案 · ${record.trainNumber}") {
+                    RelayKeycapButton("关闭", onClick = onDismiss)
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    RelayCard {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TrainHeadPlate(assetName = headAsset, lineColor = lineColor, size = 96.dp)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                RelayLineBadge(record.lineName, visual?.first ?: 0xFF24221EL, visual?.second ?: false)
+                                RelayText(record.trainNumber, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                                RelayText(record.modelCode, color = colors.supportingText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    RelayPrimaryButton(
+                        title = "取消打卡该列车",
+                        icon = Icons.Filled.Close,
+                        onClick = onRemove
                     )
                 }
             }

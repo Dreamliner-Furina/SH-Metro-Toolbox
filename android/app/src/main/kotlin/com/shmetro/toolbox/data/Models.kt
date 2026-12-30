@@ -62,9 +62,26 @@ typealias AppleDateMillis = @Serializable(with = AppleReferenceDateMillisSeriali
 
 // MARK: - Appearance Preferences
 
-@Serializable
+/**
+ * Safely migrates any legacy iOS/macOS saved `designStyle` ("apple" / "google" / "guYuhe")
+ * to `dispatchPanel` so older cross-platform backups always import without error.
+ */
+object LenientAppDesignStyleSerializer : KSerializer<AppDesignStyle> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("AppDesignStyle", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: AppDesignStyle) {
+        encoder.encodeString("dispatchPanel")
+    }
+
+    override fun deserialize(decoder: Decoder): AppDesignStyle {
+        runCatching { decoder.decodeString() }
+        return AppDesignStyle.DISPATCH_PANEL
+    }
+}
+
+@Serializable(with = LenientAppDesignStyleSerializer::class)
 enum class AppDesignStyle {
-    @SerialName("dispatchPanel")
     DISPATCH_PANEL;
 
     val title: String get() = "继电调度台"

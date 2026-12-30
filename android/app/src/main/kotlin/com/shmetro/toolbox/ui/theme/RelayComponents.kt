@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -76,15 +77,17 @@ import kotlin.math.ceil
 import kotlin.math.max
 
 /**
- * Tactile mechanical keycap press detent (Cult UI / Motion Primitives inspired).
- * Executes purely on the GPU via `graphicsLayer` with interruptible spring rebound.
+ * Tactile mechanical keycap press detent (Cult UI / Motion Primitives inspired) with
+ * crisp Android relay haptic click. Executes purely on GPU via `graphicsLayer`.
  */
 fun Modifier.relayClickable(
     enabled: Boolean = true,
     pressedScale: Float = 0.968f,
+    hapticTick: Boolean = true,
     onClick: () -> Unit
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
+    val haptics = rememberRelayHaptics()
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed && enabled) pressedScale else 1f,
@@ -106,8 +109,32 @@ fun Modifier.relayClickable(
             interactionSource = interactionSource,
             indication = null,
             enabled = enabled,
-            onClick = onClick
+            onClick = {
+                if (hapticTick) haptics.lightTap()
+                onClick()
+            }
         )
+}
+
+/**
+ * Centered max-width container matching iOS 680pt layout for crisp tablet & landscape presentation.
+ */
+@Composable
+fun RelayCenteredColumnFrame(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 680.dp),
+            content = content
+        )
+    }
 }
 
 /**
@@ -559,6 +586,7 @@ fun <T> RelaySegmentedRow(
     modifier: Modifier = Modifier
 ) {
     val colors = LocalRelayColors.current
+    val haptics = rememberRelayHaptics()
     val outerShape = RoundedCornerShape(3.dp)
     val innerShape = RoundedCornerShape(2.5.dp)
     val selectedIdx = items.indexOf(selected).coerceAtLeast(0)
@@ -608,7 +636,12 @@ fun <T> RelaySegmentedRow(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
-                            ) { onSelect(item) }
+                            ) {
+                                if (!active) {
+                                    haptics.selection()
+                                    onSelect(item)
+                                }
+                            }
                             .padding(vertical = 8.dp, horizontal = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -733,6 +766,7 @@ fun RelayBottomNavBar(
     onSelect: (MetroTab) -> Unit
 ) {
     val colors = LocalRelayColors.current
+    val haptics = rememberRelayHaptics()
     val tabs = MetroTab.entries
     val selectedIdx = tabs.indexOf(selected).coerceAtLeast(0)
 
@@ -790,7 +824,14 @@ fun RelayBottomNavBar(
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
-                                ) { onSelect(tab) }
+                                ) {
+                                    if (!active) {
+                                        haptics.selection()
+                                        onSelect(tab)
+                                    } else {
+                                        haptics.lightTap()
+                                    }
+                                }
                                 .navigationBarsPadding(),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {

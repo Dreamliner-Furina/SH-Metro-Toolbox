@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shmetro.toolbox.data.MetroCompactNetwork
+import com.shmetro.toolbox.data.formatYuan
 import com.shmetro.toolbox.ui.theme.LocalRelayColors
 import com.shmetro.toolbox.ui.theme.RelayCard
 import com.shmetro.toolbox.ui.theme.RelayIndicatorSquare
@@ -71,6 +73,9 @@ fun FareCalculatorScreen(
     val effectiveFare = remember(state.calcOriginName, state.calcDestName, state.calcFareOffset) {
         viewModel.calcEffectiveFare()
     }
+    val quickMonthlyEval = remember(state, effectiveFare) {
+        viewModel.evaluate(rides = 44, fare = effectiveFare.toDouble())
+    }
     var pickingTarget by remember { mutableStateOf<String?>(null) }
     var swapSpinDegrees by remember { mutableFloatStateOf(0f) }
 
@@ -80,9 +85,11 @@ fun FareCalculatorScreen(
             RelaySquareIconButton(Icons.Filled.Settings, "外观与设置", onClick = onOpenSettings)
         }
 
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .widthIn(max = 680.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -235,6 +242,39 @@ fun FareCalculatorScreen(
                                 }
                             }
                         }
+
+                        // Instant 44-ride/month commute quick pass hint (inspired by shanghai-metro-fare-2026)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(0.85.dp)
+                                .background(colors.outlineVariant)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val save = quickMonthlyEval.savingsVsRegular
+                            RelayText(
+                                text = if (save > 0.5) {
+                                    "按月 44 次参考：常规 ¥${formatYuan(quickMonthlyEval.regularPlan.total)} → ${quickMonthlyEval.bestPlan.shortTitle} ¥${formatYuan(quickMonthlyEval.bestPlan.total)}"
+                                } else {
+                                    "按月 44 次参考：直接刷卡享满 90 元 9 折（¥${formatYuan(quickMonthlyEval.regularPlan.total)}）更划算"
+                                },
+                                color = colors.supportingText,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (save > 0.5) {
+                                RelayText(
+                                    text = "月省 ¥${formatYuan(save)}",
+                                    color = colors.signalGreen,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -327,11 +367,45 @@ fun FareCalculatorScreen(
                                 }
                             }
                         }
+
+                        // Instant 44-ride/month commute quick pass hint (inspired by shanghai-metro-fare-2026)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(0.85.dp)
+                                .background(colors.outlineVariant)
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val save = quickMonthlyEval.savingsVsRegular
+                            RelayText(
+                                text = if (save > 0.5) {
+                                    "按月 44 次参考：常规 ¥${formatYuan(quickMonthlyEval.regularPlan.total)} → ${quickMonthlyEval.bestPlan.shortTitle} ¥${formatYuan(quickMonthlyEval.bestPlan.total)}"
+                                } else {
+                                    "按月 44 次参考：直接刷卡享满 90 元 9 折（¥${formatYuan(quickMonthlyEval.regularPlan.total)}）更划算"
+                                },
+                                color = colors.supportingText,
+                                fontSize = 11.5.sp,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (save > 0.5) {
+                                RelayText(
+                                    text = "月省 ¥${formatYuan(save)}",
+                                    color = colors.signalGreen,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+        }
         }
     }
 

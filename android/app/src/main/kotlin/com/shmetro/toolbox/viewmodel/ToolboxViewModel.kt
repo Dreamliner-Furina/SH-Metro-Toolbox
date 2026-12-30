@@ -96,13 +96,13 @@ class ToolboxViewModel(application: Application) : AndroidViewModel(application)
     // MARK: - Quick Fare Calculator
 
     fun setCalcOrigin(stationName: String) {
-        commit { it.copy(calcOriginName = stationName) }
-        recordRecentQuery(stationName, current.calcDestName, current.calcFareOffset)
+        commit { it.copy(calcOriginName = stationName, calcFareOffset = 0) }
+        recordRecentQuery(stationName, current.calcDestName, 0)
     }
 
     fun setCalcDest(stationName: String) {
-        commit { it.copy(calcDestName = stationName) }
-        recordRecentQuery(current.calcOriginName, stationName, current.calcFareOffset)
+        commit { it.copy(calcDestName = stationName, calcFareOffset = 0) }
+        recordRecentQuery(current.calcOriginName, stationName, 0)
     }
 
     fun setCalcRoute(originName: String, destName: String, fareOffset: Int = 0) {

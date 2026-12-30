@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -112,9 +113,11 @@ fun PassHomeScreen(
             )
         }
 
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .widthIn(max = 680.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -275,15 +278,39 @@ fun PassHomeScreen(
                                 fillColor = if (summary.isBrokenEven) colors.signalGreen else colors.lampColor
                             )
                         }
+
+                        if (summary.usedRides > 0 && pass.isRegistered) {
+                            val avgUnit = summary.passTotalWithBus / summary.usedRides.toDouble()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                RelayText("当前已乘均摊单价", color = colors.supportingText, fontSize = 11.sp)
+                                RelayText(
+                                    String.format(Locale.US, "¥%.2f / 次（已乘 %d 趟）", avgUnit, summary.usedRides),
+                                    color = colors.onSurface,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
 
-                if (pass.isExpired()) {
+                val showArchiveBanner = pass.isExpired() ||
+                    (pass.isRegistered && summary.remainingRides == 0) ||
+                    (pass.isRegistered && summary.remainingDays in 1..3)
+                if (showArchiveBanner) {
                     Spacer(modifier = Modifier.height(10.dp))
+                    val bannerText = when {
+                        pass.isExpired() -> "次卡已到期，点击生成纪念留存卡并开启新卡"
+                        summary.remainingRides == 0 -> "次卡次数已全部用完，点击生成纪念留存卡"
+                        else -> "次卡仅剩 ${summary.remainingDays} 天到期，可随时归档留存纪念卡"
+                    }
                     RelayKeycapButton(
-                        title = "次卡已到期，点击生成纪念留存卡并开启新卡",
+                        title = bannerText,
                         icon = Icons.Filled.Archive,
-                        textColor = colors.signalAmber,
+                        textColor = if (summary.remainingRides == 0) colors.signalGreen else colors.signalAmber,
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { showingArchiveDialog = true }
                     )
@@ -405,6 +432,7 @@ fun PassHomeScreen(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
+        }
         }
     }
 

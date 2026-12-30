@@ -201,5 +201,13 @@ class CoreEngineTest {
         assertEquals(1, decoded.second.rideLogCount)
         assertEquals("嘉定北", decoded.first.data.rideLogs.first().originName)
         assertEquals(listOf("11号线", "2号线"), decoded.first.data.rideLogs.first().actualLineNames)
+
+        // Verify lenient migration when importing an older iOS backup with legacy designStyle ("apple")
+        val legacyIosJson = encoded.replace("\"dispatchPanel\"", "\"apple\"")
+        val migrated = engine.decodeBackup(legacyIosJson).getOrThrow()
+        assertEquals(
+            com.shmetro.toolbox.data.AppDesignStyle.DISPATCH_PANEL,
+            migrated.first.data.preferences.designStyle
+        )
     }
 }

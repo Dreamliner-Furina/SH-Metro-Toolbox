@@ -1,5 +1,12 @@
 package com.shmetro.toolbox.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -244,7 +251,11 @@ fun PassRideLogScreen(
                             onClick = { hasBusAfter = !hasBusAfter }
                         )
                     }
-                    if (hasBusBefore || hasBusAfter) {
+                    AnimatedVisibility(
+                        visible = hasBusBefore || hasBusAfter,
+                        enter = expandVertically(spring(dampingRatio = 0.86f, stiffness = 420f)) + fadeIn(tween(150)),
+                        exit = shrinkVertically(tween(150)) + fadeOut(tween(110))
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -406,10 +417,12 @@ fun PassRideLogScreen(
                 when (target) {
                     "origin" -> {
                         originName = chosen
+                        fareOffset = 0
                         selectedLines = viewModel.fullMap.orderLinesForTrip(selectedLines, originName, destName, viaStations)
                     }
                     "dest" -> {
                         destName = chosen
+                        fareOffset = 0
                         selectedLines = viewModel.fullMap.orderLinesForTrip(selectedLines, originName, destName, viaStations)
                     }
                     else -> {
