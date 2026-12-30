@@ -581,7 +581,7 @@ object MetroFleetDatabase {
         "17A01", "17A02",
         "18A01", "18A02",
         "21A01", "22A01",
-        "JC4001", "SMT", "SMTC", "T01"
+        "CRH6A", "JC4001", "SMT", "SMTC", "T01"
     )
 
     fun trainHeadAssetName(seriesId: String?, modelCode: String?, trainNumber: String?): String? {
@@ -599,7 +599,7 @@ object MetroFleetDatabase {
                 "APM300" -> return "T01"
                 "TR-08" -> return "SMT"
                 "CCD2031-4", "CCD2031-8", "CCD2031 (4编)", "CCD2031 (8编)", "NH-C", "市域C型 (南汇)" -> return "JC4001"
-                "CRH6A" -> return null
+                "CRH6A" -> return "CRH6A"
                 else -> if (key in bundledHeadAssetNames) return key
             }
         }

@@ -7,41 +7,42 @@ import AppKit
 
 // MARK: - Async Off-Main-Thread Train Head Illustration Cache & Flat Console Plate
 
-private final class TrainHeadImageCache: @unchecked Sendable {
+#if canImport(UIKit)
+private typealias PlatformTrainImage = UIImage
+#elseif canImport(AppKit)
+private typealias PlatformTrainImage = NSImage
+#endif
+
+nonisolated private struct SendableTrainImageBox: @unchecked Sendable {
+    let image: PlatformTrainImage
+}
+
+nonisolated private final class TrainHeadImageCache: @unchecked Sendable {
     static let shared = TrainHeadImageCache()
 
-    #if canImport(UIKit)
-    private let cache = NSCache<NSString, UIImage>()
+    private let cache = NSCache<NSString, PlatformTrainImage>()
 
-    func cached(named name: String) -> UIImage? {
+    init() {}
+
+    func cached(named name: String) -> PlatformTrainImage? {
         cache.object(forKey: name as NSString)
     }
 
-    func decode(named name: String) -> UIImage? {
-        if let hit = cache.object(forKey: name as NSString) { return hit }
+    func decodeBox(named name: String) -> SendableTrainImageBox? {
+        if let hit = cache.object(forKey: name as NSString) {
+            return SendableTrainImageBox(image: hit)
+        }
         let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "TrainHeads")
             ?? Bundle.main.url(forResource: name, withExtension: "png")
-        guard let url, let raw = UIImage(contentsOfFile: url.path) else { return nil }
+        guard let url, let raw = PlatformTrainImage(contentsOfFile: url.path) else { return nil }
+        #if canImport(UIKit)
         let prepared = raw.preparingForDisplay() ?? raw
+        #else
+        let prepared = raw
+        #endif
         cache.setObject(prepared, forKey: name as NSString)
-        return prepared
+        return SendableTrainImageBox(image: prepared)
     }
-    #elseif canImport(AppKit)
-    private let cache = NSCache<NSString, NSImage>()
-
-    func cached(named name: String) -> NSImage? {
-        cache.object(forKey: name as NSString)
-    }
-
-    func decode(named name: String) -> NSImage? {
-        if let hit = cache.object(forKey: name as NSString) { return hit }
-        let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "TrainHeads")
-            ?? Bundle.main.url(forResource: name, withExtension: "png")
-        guard let url, let img = NSImage(contentsOfFile: url.path) else { return nil }
-        cache.setObject(img, forKey: name as NSString)
-        return img
-    }
-    #endif
 }
 
 private struct TrainHeadPlateView: View {
@@ -117,11 +118,12 @@ private struct TrainHeadPlateView: View {
                 loadedImage = hit
                 return
             }
-            let decoded = await Task.detached(priority: .userInitiated) {
-                TrainHeadImageCache.shared.decode(named: name)
+            let box = await Task.detached(priority: .userInitiated) {
+                TrainHeadImageCache.shared.decodeBox(named: name)
             }.value
+            guard !Task.isCancelled else { return }
             withAnimation(.easeOut(duration: 0.16)) {
-                loadedImage = decoded
+                loadedImage = box?.image
             }
         }
     }

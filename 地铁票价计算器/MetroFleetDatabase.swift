@@ -746,7 +746,7 @@ final class MetroFleetDatabase: Sendable {
             case "CCD2031-4", "CCD2031-8", "CCD2031 (4编)", "CCD2031 (8编)", "NH-C", "市域C型 (南汇)":
                 return "JC4001"
             case "CRH6A":
-                return nil
+                return "CRH6A"
             default:
                 if bundledHeadAssetNames.contains(key) {
                     return key
@@ -774,6 +774,6 @@ final class MetroFleetDatabase: Sendable {
         "17A01", "17A02",
         "18A01", "18A02",
         "21A01", "22A01",
-        "JC4001", "SMT", "SMTC", "T01"
+        "CRH6A", "JC4001", "SMT", "SMTC", "T01"
     ]
 }

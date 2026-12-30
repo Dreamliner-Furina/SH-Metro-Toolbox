@@ -178,11 +178,12 @@ class CoreEngineTest {
         assertEquals("0952", MetroFleetDatabase.lookup("0952")!!.headAssetName)
         assertEquals("09A03", MetroFleetDatabase.lookup("0953")!!.headAssetName)
         assertEquals("SMTC", MetroFleetDatabase.trainHeadAssetName(null, null, "SMTC"))
-        assertNull(MetroFleetDatabase.series("CRH6A")!!.headAssetName)
+        assertEquals("CRH6A", MetroFleetDatabase.series("CRH6A")!!.headAssetName)
 
         val headDir = listOf(File("src/main/assets/train_heads"), File("app/src/main/assets/train_heads")).first { it.exists() }
         for (series in MetroFleetDatabase.allSeries) {
-            val asset = series.headAssetName ?: continue
+            val asset = series.headAssetName
+            assertNotNull("Every active series should map to a train head PNG, missing for ${series.id}", asset)
             assertTrue("Missing head asset PNG: $asset.png for ${series.id}", File(headDir, "$asset.png").exists())
         }
     }
