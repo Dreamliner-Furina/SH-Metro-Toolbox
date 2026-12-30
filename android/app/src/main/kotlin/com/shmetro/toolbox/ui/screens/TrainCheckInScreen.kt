@@ -1,5 +1,8 @@
 package com.shmetro.toolbox.ui.screens
 
+import android.content.Context
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DirectionsTransit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Storage
@@ -38,9 +42,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -67,6 +77,88 @@ import com.shmetro.toolbox.ui.theme.RelayText
 import com.shmetro.toolbox.ui.theme.RelayTopHeaderBar
 import com.shmetro.toolbox.viewmodel.ToolboxViewModel
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+private object TrainHeadBitmapCache {
+    private val cache = ConcurrentHashMap<String, ImageBitmap>()
+
+    fun load(context: Context, assetName: String): ImageBitmap? {
+        cache[assetName]?.let { return it }
+        return runCatching {
+            context.assets.open("train_heads/$assetName.png").use { stream ->
+                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+            }
+        }.getOrNull()?.also { bmp ->
+            cache[assetName] = bmp
+        }
+    }
+}
+
+@Composable
+private fun TrainHeadPlate(
+    assetName: String?,
+    lineColor: Color,
+    size: Dp = 64.dp,
+    showFrame: Boolean = true
+) {
+    val colors = LocalRelayColors.current
+    val context = LocalContext.current
+    val bitmap = remember(assetName) {
+        assetName?.let { TrainHeadBitmapCache.load(context, it) }
+    }
+    val shape = RoundedCornerShape(if (size >= 80.dp) 4.dp else 3.dp)
+    val inset = when {
+        size >= 80.dp -> 6.dp
+        size >= 48.dp -> 4.dp
+        else -> 1.dp
+    }
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(shape)
+            .then(
+                if (showFrame) {
+                    Modifier
+                        .background(colors.surfaceContainer)
+                        .border(1.dp, colors.panelFrame.copy(alpha = 0.8f), shape)
+                } else {
+                    Modifier
+                }
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = assetName,
+                contentScale = ContentScale.Fit,
+                filterQuality = FilterQuality.High,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(inset)
+                    .padding(bottom = if (showFrame) 2.dp else 0.dp)
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Filled.DirectionsTransit,
+                contentDescription = null,
+                tint = lineColor,
+                modifier = Modifier.size((size.value * 0.42f).dp)
+            )
+        }
+
+        if (showFrame) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(if (size >= 80.dp) 3.dp else 2.5.dp)
+                    .background(lineColor)
+            )
+        }
+    }
+}
 
 private enum class FleetTabMode(val title: String) {
     CATALOG("车型总览"),
@@ -194,8 +286,13 @@ fun TrainCheckInScreen(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            TrainHeadPlate(
+                                assetName = exactMatch.headAssetName,
+                                lineColor = Color(s.lineColorArgb),
+                                size = 68.dp
+                            )
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                     RelayLineBadge(s.lineName, s.lineColorArgb, s.usesDarkForeground)
@@ -362,30 +459,43 @@ private fun TrainSeriesCard(
     RelayCard(contentPadding = 14.dp) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                RelayLineBadge(series.modelCode, series.lineColorArgb, series.usesDarkForeground)
-                series.legacyCode?.let { legacy ->
-                    RelayText(legacy, color = colors.supportingText, fontSize = 11.5.sp)
-                }
-            }
-            RelayText(
-                "$checkedInSeries / ${series.trainNumbers.size}",
-                color = if (checkedInSeries == series.trainNumbers.size) colors.signalGreen else colors.supportingText,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
+            TrainHeadPlate(
+                assetName = series.headAssetName,
+                lineColor = lc,
+                size = 64.dp
             )
-        }
 
-        Spacer(modifier = Modifier.height(6.dp))
-        RelayText(
-            "${series.formation} · ${series.manufacturer} · ${series.introYear} · ${series.maxSpeedKmh}km/h",
-            color = colors.supportingText,
-            fontSize = 11.5.sp
-        )
-        RelayText(series.features, color = colors.onSurface, fontSize = 12.sp)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RelayLineBadge(series.modelCode, series.lineColorArgb, series.usesDarkForeground)
+                        series.legacyCode?.let { legacy ->
+                            RelayText(legacy, color = colors.supportingText, fontSize = 11.sp)
+                        }
+                    }
+                    RelayText(
+                        "$checkedInSeries / ${series.trainNumbers.size}",
+                        color = if (checkedInSeries == series.trainNumbers.size) colors.signalGreen else colors.supportingText,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                RelayText(
+                    "${series.formation} · ${series.manufacturer} · ${series.introYear} · ${series.maxSpeedKmh}km/h",
+                    color = colors.supportingText,
+                    fontSize = 11.5.sp
+                )
+                RelayText(series.features, color = colors.onSurface, fontSize = 12.sp)
+            }
+        }
         Spacer(modifier = Modifier.height(10.dp))
 
         FlowRow(
@@ -463,17 +573,24 @@ private fun MyTrainFootprintsSection(
                 ) {
                     lineRecords.forEach { rec ->
                         val shape = RoundedCornerShape(2.5.dp)
+                        val recSeries = fleet.series(rec.modelCode)
+                        val headAsset = fleet.trainHeadAssetName(recSeries?.id, rec.modelCode, rec.trainNumber)
                         Row(
                             modifier = Modifier
                                 .clip(shape)
                                 .background(colors.surfaceContainer)
                                 .border(1.dp, colors.panelFrame.copy(alpha = 0.8f), shape)
                                 .clickable { onTapRecord(rec) }
-                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            RelayIndicatorSquare(isLit = true, color = Color(colorArgb), size = 6.dp)
+                            TrainHeadPlate(
+                                assetName = headAsset,
+                                lineColor = Color(colorArgb),
+                                size = 26.dp,
+                                showFrame = false
+                            )
                             RelayText(rec.trainNumber, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                             RelayText(rec.modelCode, color = colors.supportingText, fontSize = 11.sp)
                         }
@@ -513,10 +630,20 @@ private fun TrainDetailDialog(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     RelayCard {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            RelayLineBadge(s.lineName, s.lineColorArgb, s.usesDarkForeground)
-                            RelayText(match.trainNumber, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                            RelayText(s.modelCode, color = colors.supportingText, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TrainHeadPlate(
+                                assetName = match.headAssetName,
+                                lineColor = Color(s.lineColorArgb),
+                                size = 108.dp
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                RelayLineBadge(s.lineName, s.lineColorArgb, s.usesDarkForeground)
+                                RelayText(match.trainNumber, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                                RelayText(s.modelCode, color = colors.supportingText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                            }
                         }
                         Spacer(modifier = Modifier.height(12.dp))
                         RelayInnerBox(modifier = Modifier.fillMaxWidth()) {

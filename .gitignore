@@ -36,5 +36,6 @@ android/captures/
 android/.cxx/
 android/.externalNativeBuild/
 
-# Local workflow sentinel directory
+# Local workflow sentinel & raw source art (bundled 384px train heads live in TrainHeads/ & assets/train_heads/)
 已完成/
+车头图标/

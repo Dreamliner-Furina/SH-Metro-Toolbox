@@ -23,6 +23,11 @@ struct MetroTrainSeries: Identifiable, Hashable, Sendable {
         let upper = lineHexColor.uppercased()
         return upper == "#FCD600" || upper == "#DAC17D" || upper == "#98D1C0"
     }
+
+    /// Bundled PNG asset base name inside `TrainHeads/` (nil when no dedicated head drawing exists).
+    var headAssetName: String? {
+        MetroFleetDatabase.trainHeadAssetName(seriesID: id, modelCode: modelCode, trainNumber: nil)
+    }
 }
 
 struct TrainLookupMatch: Identifiable, Hashable, Sendable {
@@ -30,6 +35,14 @@ struct TrainLookupMatch: Identifiable, Hashable, Sendable {
     let series: MetroTrainSeries
     var matchedCarriageNumber: String? = nil
     var id: String { "\(series.id)-\(trainNumber)" }
+
+    var headAssetName: String? {
+        MetroFleetDatabase.trainHeadAssetName(
+            seriesID: series.id,
+            modelCode: series.modelCode,
+            trainNumber: trainNumber
+        )
+    }
 }
 
 final class MetroFleetDatabase: Sendable {
@@ -707,4 +720,57 @@ final class MetroFleetDatabase: Sendable {
         guard let first = seriesByLine[lineName]?.first else { return nil }
         return (first.lineColor, first.usesDarkForeground)
     }
+
+    /// Resolves the bundled PNG base filename (without `.png`) in `TrainHeads/` for a model or train number.
+    static func trainHeadAssetName(seriesID: String?, modelCode: String?, trainNumber: String?) -> String? {
+        let cleanNum = trainNumber?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() ?? ""
+        if cleanNum == "0952" {
+            return "0952"
+        }
+
+        let candidates = [seriesID, modelCode]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
+            .filter { !$0.isEmpty }
+
+        for key in candidates {
+            switch key {
+            case "03A02", "04A02":
+                return "03A02_04A02"
+            case "APM300":
+                return "T01"
+            case "TR-08":
+                return "SMT"
+            case "CCD2031-4", "CCD2031-8", "CCD2031 (4编)", "CCD2031 (8编)", "NH-C", "市域C型 (南汇)":
+                return "JC4001"
+            case "CRH6A":
+                return nil
+            default:
+                if bundledHeadAssetNames.contains(key) {
+                    return key
+                }
+            }
+        }
+        return nil
+    }
+
+    private static let bundledHeadAssetNames: Set<String> = [
+        "01A02", "01A03", "01A04", "01A05", "01A06", "01A07",
+        "02A01", "02A02", "02A03", "02A04", "02A05",
+        "03A01", "03A02_04A02", "04A01",
+        "05C01", "05C02",
+        "06C01", "06C02", "06C03", "06C04",
+        "07A01", "07A02", "07A03",
+        "08C01", "08C02", "08C03", "08C04",
+        "0952", "09A01", "09A02", "09A03", "09A04",
+        "10A01", "10A02",
+        "11A01", "11A02", "11A03",
+        "12A01", "12A02", "12A03",
+        "13A01", "13A02", "13A03",
+        "14A01", "15A01",
+        "16A01", "16A02",
+        "17A01", "17A02",
+        "18A01", "18A02",
+        "21A01", "22A01",
+        "JC4001", "SMT", "SMTC", "T01"
+    ]
 }

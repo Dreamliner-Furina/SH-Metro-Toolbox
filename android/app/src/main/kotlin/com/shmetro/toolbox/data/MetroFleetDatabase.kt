@@ -19,6 +19,8 @@ data class MetroTrainSeries(
     val lineColorArgb: Long get() = parseMetroHexColor(lineHexColor)
     val usesDarkForeground: Boolean
         get() = lineHexColor.uppercase() in setOf("#FCD600", "#DAC17D", "#98D1C0")
+    val headAssetName: String?
+        get() = MetroFleetDatabase.trainHeadAssetName(id, modelCode, null)
 }
 
 data class TrainLookupMatch(
@@ -27,6 +29,8 @@ data class TrainLookupMatch(
     val matchedCarriageNumber: String? = null
 ) {
     val id: String get() = "${series.id}-$trainNumber"
+    val headAssetName: String?
+        get() = MetroFleetDatabase.trainHeadAssetName(series.id, series.modelCode, trainNumber)
 }
 
 /**
@@ -557,6 +561,48 @@ object MetroFleetDatabase {
     fun lineVisual(lineName: String): Pair<Long, Boolean>? {
         val first = seriesByLine[lineName]?.firstOrNull() ?: return null
         return first.lineColorArgb to first.usesDarkForeground
+    }
+
+    private val bundledHeadAssetNames: Set<String> = setOf(
+        "01A02", "01A03", "01A04", "01A05", "01A06", "01A07",
+        "02A01", "02A02", "02A03", "02A04", "02A05",
+        "03A01", "03A02_04A02", "04A01",
+        "05C01", "05C02",
+        "06C01", "06C02", "06C03", "06C04",
+        "07A01", "07A02", "07A03",
+        "08C01", "08C02", "08C03", "08C04",
+        "0952", "09A01", "09A02", "09A03", "09A04",
+        "10A01", "10A02",
+        "11A01", "11A02", "11A03",
+        "12A01", "12A02", "12A03",
+        "13A01", "13A02", "13A03",
+        "14A01", "15A01",
+        "16A01", "16A02",
+        "17A01", "17A02",
+        "18A01", "18A02",
+        "21A01", "22A01",
+        "JC4001", "SMT", "SMTC", "T01"
+    )
+
+    fun trainHeadAssetName(seriesId: String?, modelCode: String?, trainNumber: String?): String? {
+        val cleanNum = trainNumber?.trim()?.uppercase(Locale.US).orEmpty()
+        if (cleanNum == "0952") return "0952"
+
+        val candidates = listOfNotNull(seriesId, modelCode)
+            .map { it.trim().uppercase(Locale.US) }
+            .filter { it.isNotEmpty() }
+
+        for (key in candidates) {
+            when (key) {
+                "03A02", "04A02" -> return "03A02_04A02"
+                "APM300" -> return "T01"
+                "TR-08" -> return "SMT"
+                "CCD2031-4", "CCD2031-8", "CCD2031 (4编)", "CCD2031 (8编)", "NH-C", "市域C型 (南汇)" -> return "JC4001"
+                "CRH6A" -> return null
+                else -> if (key in bundledHeadAssetNames) return key
+            }
+        }
+        return null
     }
 
     fun naturalCompare(a: String, b: String): Int {

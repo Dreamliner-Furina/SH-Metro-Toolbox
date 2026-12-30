@@ -1,4 +1,91 @@
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
+
+// MARK: - Bundled Train Head Illustration Cache & Flat Console Plate
+
+@MainActor
+private enum TrainHeadImageCache {
+    #if canImport(UIKit)
+    private static var cache: [String: UIImage] = [:]
+
+    static func image(named name: String) -> Image? {
+        if let cached = cache[name] {
+            return Image(uiImage: cached)
+        }
+        let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "TrainHeads")
+            ?? Bundle.main.url(forResource: name, withExtension: "png")
+        guard let url, let img = UIImage(contentsOfFile: url.path) else { return nil }
+        cache[name] = img
+        return Image(uiImage: img)
+    }
+    #elseif canImport(AppKit)
+    private static var cache: [String: NSImage] = [:]
+
+    static func image(named name: String) -> Image? {
+        if let cached = cache[name] {
+            return Image(nsImage: cached)
+        }
+        let url = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "TrainHeads")
+            ?? Bundle.main.url(forResource: name, withExtension: "png")
+        guard let url, let img = NSImage(contentsOfFile: url.path) else { return nil }
+        cache[name] = img
+        return Image(nsImage: img)
+    }
+    #endif
+}
+
+private struct TrainHeadPlateView: View {
+    @Environment(\.appTheme) private var theme
+
+    let assetName: String?
+    let lineColor: Color
+    var size: CGFloat = 64
+    var showFrame: Bool = true
+
+    var body: some View {
+        let corner: CGFloat = size >= 80 ? 4 : 3
+        let inset: CGFloat = size >= 80 ? 6 : (size >= 48 ? 4 : 2)
+
+        ZStack(alignment: .bottom) {
+            if showFrame {
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .fill(theme.surfaceContainer)
+            }
+
+            if let assetName, let img = TrainHeadImageCache.image(named: assetName) {
+                img
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .padding(inset)
+                    .padding(.bottom, showFrame ? 2 : 0)
+            } else {
+                Image(systemName: "tram.fill")
+                    .font(.system(size: max(13, size * 0.38), weight: .semibold))
+                    .foregroundStyle(lineColor)
+                    .padding(.bottom, showFrame ? 2 : 0)
+            }
+
+            if showFrame {
+                Rectangle()
+                    .fill(lineColor)
+                    .frame(height: size >= 80 ? 3 : 2.5)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .overlay {
+            if showFrame {
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .strokeBorder(theme.panelFrame.opacity(0.8), lineWidth: 1.0)
+            }
+        }
+    }
+}
 
 struct TrainCheckInView: View {
     @Environment(CommuteStore.self) private var store
@@ -253,7 +340,13 @@ struct TrainCheckInView: View {
         let existing = store.trainCheckIn(for: match.trainNumber)
 
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                TrainHeadPlateView(
+                    assetName: match.headAssetName,
+                    lineColor: s.lineColor,
+                    size: 72
+                )
+
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text(s.lineName)
@@ -548,41 +641,49 @@ struct TrainCheckInView: View {
                     }
                 }
             } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .center, spacing: 8) {
-                        Text(series.modelCode)
-                            .font(theme.displayFont(size: 17, weight: .bold))
-                            .foregroundStyle(.primary)
+                HStack(alignment: .top, spacing: 12) {
+                    TrainHeadPlateView(
+                        assetName: series.headAssetName,
+                        lineColor: series.lineColor,
+                        size: 64
+                    )
 
-                        if let legacy = series.legacyCode {
-                            Text("原 \(legacy)")
-                                .font(theme.textFont(.caption2, weight: .medium))
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(alignment: .center, spacing: 6) {
+                            Text(series.modelCode)
+                                .font(theme.displayFont(size: 17, weight: .bold))
+                                .foregroundStyle(.primary)
+
+                            if let legacy = series.legacyCode {
+                                Text("原 \(legacy)")
+                                    .font(theme.textFont(.caption2, weight: .medium))
+                                    .foregroundStyle(theme.supportingText)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .themedInnerContainer(theme, cornerRadius: 5)
+                            }
+
+                            Spacer(minLength: 4)
+
+                            Text("\(checkedInSeries)/\(series.trainNumbers.count)")
+                                .font(theme.textFont(.caption, weight: .bold, monospacedDigits: true))
+                                .foregroundStyle(checkedInSeries > 0 ? series.lineColor : theme.supportingText)
+
+                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                .font(.caption2.weight(.semibold))
                                 .foregroundStyle(theme.supportingText)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .themedInnerContainer(theme, cornerRadius: 5)
                         }
 
-                        Spacer(minLength: 4)
-
-                        Text("\(checkedInSeries)/\(series.trainNumbers.count)")
-                            .font(theme.textFont(.caption, weight: .bold, monospacedDigits: true))
-                            .foregroundStyle(checkedInSeries > 0 ? series.lineColor : theme.supportingText)
-
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.caption2.weight(.semibold))
+                        Text("车号：\(series.rangeLabel) · \(series.formation) · \(series.introYear)年 · \(series.manufacturer)")
+                            .font(theme.textFont(.caption2))
                             .foregroundStyle(theme.supportingText)
+                            .multilineTextAlignment(.leading)
+
+                        Text(series.features)
+                            .font(theme.textFont(.caption2))
+                            .foregroundStyle(theme.supportingText.opacity(0.85))
+                            .multilineTextAlignment(.leading)
                     }
-
-                    Text("车号：\(series.rangeLabel) · \(series.formation) · \(series.introYear)年 · \(series.manufacturer)")
-                        .font(theme.textFont(.caption2))
-                        .foregroundStyle(theme.supportingText)
-                        .multilineTextAlignment(.leading)
-
-                    Text(series.features)
-                        .font(theme.textFont(.caption2))
-                        .foregroundStyle(theme.supportingText.opacity(0.85))
-                        .multilineTextAlignment(.leading)
                 }
                 .contentShape(Rectangle())
             }
@@ -705,13 +806,26 @@ struct TrainCheckInView: View {
                                 .foregroundStyle(theme.supportingText)
                         }
 
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 118), spacing: 8)], spacing: 8) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 138), spacing: 8)], spacing: 8) {
                             ForEach(group.records) { rec in
+                                let recSeries = fleet.series(for: rec.modelCode)
+                                let headAsset = MetroFleetDatabase.trainHeadAssetName(
+                                    seriesID: recSeries?.id,
+                                    modelCode: rec.modelCode,
+                                    trainNumber: rec.trainNumber
+                                )
                                 Button {
                                     AppHaptics.lightTap()
                                     inspectingRecord = rec
                                 } label: {
-                                    HStack(spacing: 6) {
+                                    HStack(spacing: 7) {
+                                        TrainHeadPlateView(
+                                            assetName: headAsset,
+                                            lineColor: lineColor,
+                                            size: 28,
+                                            showFrame: false
+                                        )
+
                                         Text(rec.trainNumber)
                                             .font(theme.textFont(.subheadline, weight: .bold, monospacedDigits: true))
                                             .foregroundStyle(.primary)
@@ -728,8 +842,8 @@ struct TrainCheckInView: View {
                                             .background(lineColor, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
                                             .lineLimit(1)
                                     }
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 8)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 7)
                                     .themedInnerContainer(theme, cornerRadius: 3)
                                     .contentShape(Rectangle())
                                 }
@@ -798,6 +912,39 @@ private struct TrainDetailSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    let lineColor = series?.lineColor
+                        ?? MetroFleetDatabase.shared.lineVisual(for: record.lineName)?.color
+                        ?? theme.primary
+                    let headAsset = MetroFleetDatabase.trainHeadAssetName(
+                        seriesID: series?.id,
+                        modelCode: record.modelCode,
+                        trainNumber: record.trainNumber
+                    )
+                    HStack(spacing: 14) {
+                        TrainHeadPlateView(
+                            assetName: headAsset,
+                            lineColor: lineColor,
+                            size: 104
+                        )
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(record.trainNumber)
+                                .font(theme.displayFont(size: 24, weight: .bold))
+                                .foregroundStyle(.primary)
+                            Text("\(record.lineName) · \(record.modelCode)")
+                                .font(theme.textFont(.subheadline, weight: .semibold))
+                                .foregroundStyle(lineColor)
+                            if let s = series {
+                                Text("\(s.formation) · 最高 \(s.maxSpeedKmh) km/h")
+                                    .font(theme.textFont(.caption))
+                                    .foregroundStyle(theme.supportingText)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.vertical, 4)
+                }
+
                 Section("车辆信息") {
                     LabeledContent("列车编号", value: record.trainNumber)
                     LabeledContent("所属线路", value: record.lineName)

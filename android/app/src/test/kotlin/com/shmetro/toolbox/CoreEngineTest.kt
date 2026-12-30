@@ -166,6 +166,23 @@ class CoreEngineTest {
         val airportCarHit = MetroFleetDatabase.lookup("JC40011")
         assertNotNull(airportCarHit)
         assertEquals("JC4001", airportCarHit!!.trainNumber)
+        assertEquals("JC4001", airportCarHit.headAssetName)
+
+        // Verify train head icon mappings and physical asset existence
+        assertEquals("11A01", hit1152.headAssetName)
+        assertEquals("03A02_04A02", MetroFleetDatabase.series("03A02")!!.headAssetName)
+        assertEquals("03A02_04A02", MetroFleetDatabase.series("04A02")!!.headAssetName)
+        assertEquals("T01", MetroFleetDatabase.series("APM300")!!.headAssetName)
+        assertEquals("SMT", MetroFleetDatabase.series("TR-08")!!.headAssetName)
+        assertEquals("JC4001", MetroFleetDatabase.series("NH-C")!!.headAssetName)
+        assertEquals("0952", MetroFleetDatabase.lookup("0952")!!.headAssetName)
+        assertEquals("09A03", MetroFleetDatabase.lookup("0953")!!.headAssetName)
+
+        val headDir = listOf(File("src/main/assets/train_heads"), File("app/src/main/assets/train_heads")).first { it.exists() }
+        for (series in MetroFleetDatabase.allSeries) {
+            val asset = series.headAssetName ?: continue
+            assertTrue("Missing head asset PNG: $asset.png for ${series.id}", File(headDir, "$asset.png").exists())
+        }
     }
 
     @Test
