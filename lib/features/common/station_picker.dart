@@ -1,0 +1,90 @@
+// 选站抽屉：拼音全拼 / 首字母 / 线路名模糊搜索，可按线路筛选。
+
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
+
+import '../../data/network/metro_network.dart';
+import '../../design/glyphs.dart';
+import '../../design/tokens.dart';
+import '../../state/toolbox_controller.dart';
+import '../../widgets/controls.dart';
+import '../../widgets/core.dart';
+import '../../widgets/page.dart';
+
+Future<String?> pickStation(BuildContext context, {required String title, String? current}) =>
+    openSheet<String>(context, (_) => _StationPicker(title: title, current: current));
+
+class _StationPicker extends StatefulWidget {
+  const _StationPicker({required this.title, this.current});
+  final String title;
+  final String? current;
+  @override
+  State<_StationPicker> createState() => _StationPickerState();
+}
+
+class _StationPickerState extends State<_StationPicker> {
+  String _q = '';
+  int? _line;
+
+  @override
+  Widget build(BuildContext context) {
+    final ctl = ToolboxScope.read(context);
+    final net = ctl.network;
+    final c = context.c;
+    final results = net.searchStations(_q, lineID: _line);
+    return SheetBody(
+      title: widget.title,
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.72,
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.page),
+            child: prism.SearchField(hintText: '站名 / 拼音 / 首字母，如 rmgc', onChanged: (v) => setState(() => _q = v)),
+          ),
+          const SizedBox(height: Gap.x2),
+          LineChipBar(
+            items: [for (final l in net.lines) LineChipItem(id: l.id, label: l.shortName, color: Color(l.colorArgb))],
+            selected: {?_line},
+            onTap: (id) => setState(() => _line = _line == id ? null : id),
+          ),
+          Expanded(
+            child: results.isEmpty
+                ? const EmptyHint(glyph: G.search, title: '没有找到车站', message: '换个关键词，或取消线路筛选')
+                : ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(Gap.page, Gap.x2, Gap.page, Gap.x6),
+                    itemCount: results.length,
+                    itemBuilder: (context, i) {
+                      final st = results[i];
+                      final selected = st.name == widget.current;
+                      return Entrance(
+                        index: i,
+                        child: Pressable(
+                          onTap: () => Navigator.of(context).pop(st.name),
+                          scale: 0.985,
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 56),
+                            padding: const EdgeInsets.symmetric(horizontal: Gap.x3),
+                            decoration: ShapeDecoration(color: selected ? c.accentSoft : null, shape: squircle(14) as OutlinedBorder),
+                            child: Row(children: [
+                              Expanded(
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                                  Text(st.name, style: AppText.body.copyWith(color: c.label, fontWeight: selected ? FontWeight.w600 : FontWeight.w400)),
+                                  Text(st.fullPinyin, style: AppText.caption.copyWith(color: c.label3, fontWeight: FontWeight.w400)),
+                                ]),
+                              ),
+                              Wrap(spacing: 4, children: [
+                                for (final lid in st.lineIDs)
+                                  if (net.line(lid) case final MetroLineInfo l) LineBadge(label: l.shortName, color: Color(l.colorArgb), size: LineBadgeSize.small),
+                              ]),
+                            ]),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ]),
+      ),
+    );
+  }
+}

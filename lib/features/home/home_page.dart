@@ -1,0 +1,278 @@
+// 首页：当前次卡状态（剩余次数 / 有效天数 / 回本进度）、一键 +1、工具入口、留存卡。
+
+import 'package:flutter/widgets.dart';
+
+import '../../data/models/models.dart';
+import '../../design/glyphs.dart';
+import '../../design/tokens.dart';
+import '../../state/toolbox_controller.dart';
+import '../../widgets/controls.dart';
+import '../../widgets/core.dart';
+import '../../widgets/page.dart';
+import '../archive/archive_page.dart';
+import '../planner/planner_page.dart';
+import '../policy/policy_page.dart';
+import '../ride_log/pass_editor.dart';
+import '../ride_log/ride_log_page.dart';
+import '../settings/settings_page.dart';
+
+class HomePage extends StatelessWidget {
+  const HomePage({super.key, required this.bottomInset, required this.onJumpToMap});
+  final double bottomInset;
+  final VoidCallback onJumpToMap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ctl = ToolboxScope.of(context);
+    final d = ctl.state;
+    final pass = d.purchasedPass;
+    final s = ctl.purchasedPassSummary();
+    final fp = ctl.footprintSummary();
+    final c = context.c;
+    final last = d.rideLogs.isNotEmpty ? d.rideLogs.first : null;
+    final statusColor = switch (pass.statusText()) {
+      '生效中' => c.success,
+      '已过期' => c.danger,
+      _ => c.warning,
+    };
+
+    return AppPage(
+      title: '申通工具箱',
+      subtitle: '上海轨交通勤与车迷工具箱',
+      bottomInset: bottomInset,
+      actions: [SettingsAction(onTap: () => pushPage(context, (_) => const SettingsPage()))],
+      children: [
+        // 次卡主卡
+        AppCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              _StatusDot(color: statusColor, pulsing: pass.isRegistered && !pass.isExpired()),
+              const SizedBox(width: 6),
+              Text(pass.statusText(), style: AppText.subhead.copyWith(color: statusColor)),
+              if (pass.isRegistered) ...[
+                Text('  ·  ', style: AppText.subhead.copyWith(color: c.label3)),
+                Text(_period(pass), style: AppText.num(13, weight: FontWeight.w400).copyWith(color: c.label2)),
+              ],
+              const Spacer(),
+              PillButton(
+                label: pass.isRegistered ? '修改' : '录入次卡',
+                glyph: pass.isRegistered ? G.edit : G.plus,
+                onTap: () => openPassEditor(context),
+              ),
+            ]),
+            const SizedBox(height: Gap.x2),
+            Text(pass.isRegistered ? '${pass.totalRides} 次电子计次票' : '尚未登记当前次卡', style: AppText.title.copyWith(color: c.label)),
+            const SizedBox(height: Gap.x4),
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('剩余可用', style: AppText.caption.copyWith(color: c.label2)),
+                  const SizedBox(height: 4),
+                  Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                    RollingNumber(pass.isRegistered ? '${s.remainingRides}' : '—', style: AppText.num(48), color: c.label),
+                    Text(' / ${s.totalRides} 次', style: AppText.footnote.copyWith(color: c.label2)),
+                  ]),
+                ]),
+              ),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text('有效期剩余', style: AppText.caption.copyWith(color: c.label2)),
+                const SizedBox(height: 4),
+                Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                  RollingNumber('${s.remainingDays}', style: AppText.num(28), color: s.remainingDays <= 3 && pass.isRegistered ? c.warning : c.label),
+                  Text(' 天', style: AppText.footnote.copyWith(color: c.label2)),
+                ]),
+              ]),
+            ]),
+            const SizedBox(height: Gap.x4),
+            _ProgressLine(label: '次数消耗', value: s.ridesProgress, trailing: '${s.usedRides}/${s.totalRides} 次', color: c.accent),
+            const SizedBox(height: Gap.x3),
+            _ProgressLine(
+              label: '回本进度（含 9 折与公交换乘规则）',
+              value: s.breakEvenProgress,
+              trailing: '${(s.breakEvenProgress * 100).round()}%',
+              color: s.isBrokenEven ? c.success : c.warning,
+            ),
+            const SizedBox(height: Gap.x4),
+            Row(children: [
+              Expanded(child: Metric(label: '次卡乘车花费', value: formatYuan(s.passTotalWithBus), unit: '元', caption: s.hasBusTransfers ? '含公交 ¥${formatYuan(s.passBusCashCost)}' : '纯地铁次卡成本')),
+              const SizedBox(width: Gap.x2),
+              Expanded(
+                child: Metric(
+                  label: s.isBrokenEven ? '已回本，净省' : '常规刷卡等值',
+                  value: formatYuan(s.isBrokenEven ? s.netSavingsVsPass : s.effectivePassRecovered),
+                  unit: '元',
+                  color: s.isBrokenEven ? c.success : null,
+                  caption: s.isBrokenEven ? '对比常规刷卡' : '距回本 ¥${formatYuan((s.passPrice - s.effectivePassRecovered).clamp(0, 9999))}',
+                ),
+              ),
+            ]),
+          ]),
+        ),
+        const SizedBox(height: Gap.x3),
+        MorphButton(
+          label: '登记乘车',
+          glyph: G.plus,
+          onPressed: () async {
+            await pushPage(context, (_) => const RideLogPage());
+            return false;
+          },
+        ),
+        if (last != null) ...[
+          const SectionLabel('最近行程 · 一键再记'),
+          AppCard(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Expanded(child: Text('${last.originName} → ${last.destName}', style: AppText.headline.copyWith(color: c.label))),
+                Text('¥${last.singleFare}', style: AppText.num(17).copyWith(color: c.label)),
+              ]),
+              const SizedBox(height: 6),
+              Wrap(spacing: 4, runSpacing: 4, children: [
+                for (final n in last.actualLineNames)
+                  if (ctl.fullMap.lineID(n) case final int id)
+                    LineBadge(label: ctl.fullMap.line(id)!.shortName, color: Color(ctl.fullMap.line(id)!.colorArgb), size: LineBadgeSize.small),
+                if (last.busTransferBadge != null) Text(last.busTransferBadge!, style: AppText.caption.copyWith(color: c.label2)),
+              ]),
+              const SizedBox(height: Gap.x2),
+              Row(children: [
+                Expanded(
+                  child: MorphButton(
+                    label: '同路线 +1',
+                    glyph: G.repeat,
+                    tone: ButtonTone.secondary,
+                    successLabel: '已 +1',
+                    onPressed: () {
+                      final r = ctl.quickRepeatRide(last, reverse: false);
+                      context.toast('已登记 ${r.originName} → ${r.destName}');
+                      return true;
+                    },
+                  ),
+                ),
+                const SizedBox(width: Gap.x2),
+                Expanded(
+                  child: MorphButton(
+                    label: '记返程 +1',
+                    glyph: G.swap,
+                    tone: ButtonTone.secondary,
+                    successLabel: '已 +1',
+                    onPressed: () {
+                      final r = ctl.quickRepeatRide(last, reverse: true);
+                      context.toast('已登记 ${r.originName} → ${r.destName}');
+                      return true;
+                    },
+                  ),
+                ),
+              ]),
+            ]),
+          ),
+        ],
+        const SectionLabel('工具与测算'),
+        AppCard(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x1),
+          child: Column(children: [
+            NavRow(
+              glyph: G.chart,
+              title: '2026 次卡精算与方案对比',
+              subtitle: '35 / 45 / 60 / 90 次卡、满 90 元 9 折、120 分钟换乘',
+              onTap: () => pushPage(context, (_) => const PlannerPage()),
+            ),
+            _Divider(),
+            NavRow(
+              glyph: G.map,
+              tint: c.success,
+              title: '全路网 24 线探索打卡',
+              subtitle: '已点亮 ${fp.checkedSegmentCount}/${fp.totalSegmentCount} 段 · ${fp.checkedDistanceKm.toStringAsFixed(1)} km',
+              onTap: onJumpToMap,
+            ),
+            _Divider(),
+            NavRow(
+              glyph: G.archive,
+              tint: c.warning,
+              title: '次卡到期留存卡',
+              subtitle: d.archivedPasses.isEmpty ? '把一张用完的次卡做成纪念卡' : '已留存 ${d.archivedPasses.length} 张',
+              onTap: () => pushPage(context, (_) => const ArchivePage()),
+            ),
+            _Divider(),
+            NavRow(glyph: G.info, tint: c.label2, title: '2026 官方票价与次卡规则', onTap: () => pushPage(context, (_) => const PolicyPage())),
+          ]),
+        ),
+      ],
+    );
+  }
+
+  static String _period(PurchasedMetroPass p) {
+    final a = p.activationLocalDate, e = p.expirationLocalDate;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(a.month)}.${two(a.day)}–${two(e.month)}.${two(e.day)}';
+  }
+}
+
+class _Divider extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.only(left: 44), child: Container(height: 0.5, color: context.c.separator));
+}
+
+class _ProgressLine extends StatelessWidget {
+  const _ProgressLine({required this.label, required this.value, required this.trailing, required this.color});
+  final String label;
+  final double value;
+  final String trailing;
+  final Color color;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Expanded(child: Text(label, style: AppText.footnote.copyWith(color: c.label2))),
+        Text(trailing, style: AppText.num(13, weight: FontWeight.w600).copyWith(color: c.label)),
+      ]),
+      const SizedBox(height: 6),
+      ProgressTrack(value: value, color: color),
+    ]);
+  }
+}
+
+/// 生效中：绿色信号灯缓慢呼吸。
+class _StatusDot extends StatefulWidget {
+  const _StatusDot({required this.color, required this.pulsing});
+  final Color color;
+  final bool pulsing;
+  @override
+  State<_StatusDot> createState() => _StatusDotState();
+}
+
+class _StatusDotState extends State<_StatusDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.pulsing && !context.reduceMotion) {
+      _c.repeat();
+    } else {
+      _c.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+        dimension: 14,
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (_, __) => Stack(alignment: Alignment.center, children: [
+            if (widget.pulsing)
+              Container(
+                width: 8 + 6 * _c.value,
+                height: 8 + 6 * _c.value,
+                decoration: BoxDecoration(color: widget.color.withValues(alpha: 0.35 * (1 - _c.value)), shape: BoxShape.circle),
+              ),
+            Container(width: 8, height: 8, decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle)),
+          ]),
+        ),
+      );
+}

@@ -39,3 +39,18 @@ android/.externalNativeBuild/
 # Local workflow sentinel & raw source art (bundled 384px train heads live in TrainHeads/ & assets/train_heads/)
 已完成/
 车头图标/
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins-dependencies
+.packages
+build/
+*.iml
+.idea/
+android/key.properties
+android/app/*.jks
+test/visual/goldens/
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh

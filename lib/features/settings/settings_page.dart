@@ -1,0 +1,232 @@
+// 设置：外观（浅色 / 深色 / 跟随系统、强调色）、数据（备份同步）、规则与关于。
+// 旧版顶部的「假电路原理图」与「方格底纹浓度」已移除。
+
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/widgets.dart';
+
+import '../../data/models/models.dart';
+import '../../design/glyphs.dart';
+import '../../design/tokens.dart';
+import '../../state/toolbox_controller.dart';
+import '../../widgets/controls.dart';
+import '../../widgets/core.dart';
+import '../../widgets/page.dart';
+import '../policy/policy_page.dart';
+
+class SettingsPage extends StatelessWidget {
+  const SettingsPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final ctl = ToolboxScope.of(context);
+    final prefs = ctl.state.preferences;
+    final c = context.c;
+    return AppPage(
+      title: '设置',
+      showBack: true,
+      children: [
+        const SectionLabel('外观'),
+        AppCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Segmented<AppColorSchemeMode>(
+              segments: [for (final m in AppColorSchemeMode.values) (m, m.title)],
+              value: prefs.colorScheme,
+              onChanged: ctl.setColorScheme,
+            ),
+            const SizedBox(height: Gap.x4),
+            Text('强调色', style: AppText.subhead.copyWith(color: c.label2)),
+            const SizedBox(height: Gap.x2),
+            Wrap(spacing: Gap.x2, runSpacing: Gap.x2, children: [
+              for (final p in RelayAccentPalette.values) _Swatch(palette: p, selected: p == prefs.relayPalette, onTap: () => ctl.setPalette(p)),
+            ]),
+          ]),
+        ),
+        const SectionLabel('数据与规则'),
+        AppCard(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x1),
+          child: Column(children: [
+            NavRow(glyph: G.sync, title: '本机备份与跨设备同步', subtitle: '单文件导出导入，与旧版 iOS / Android 互通', onTap: () => pushPage(context, (_) => const BackupPage())),
+            Padding(padding: const EdgeInsets.only(left: 44), child: Container(height: 0.5, color: c.separator)),
+            NavRow(glyph: G.info, tint: c.label2, title: '2026 官方票价与次卡规则', onTap: () => pushPage(context, (_) => const PolicyPage())),
+          ]),
+        ),
+        const SizedBox(height: Gap.x6),
+        Center(
+          child: Text('申通工具箱 2.0 · 24 线全路网 · 57 种在役车型 · 100% 离线',
+              textAlign: TextAlign.center, style: AppText.footnote.copyWith(color: c.label3)),
+        ),
+      ],
+    );
+  }
+}
+
+class _Swatch extends StatelessWidget {
+  const _Swatch({required this.palette, required this.selected, required this.onTap});
+  final RelayAccentPalette palette;
+  final bool selected;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final col = Color(palette.seed);
+    return Pressable(
+      onTap: onTap,
+      scale: 0.9,
+      semanticLabel: palette.title,
+      child: SizedBox(
+        width: 64,
+        child: Column(children: [
+          AnimatedContainer(
+            duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 320),
+            curve: Motion.springCurve(Motion.bouncy),
+            width: 44,
+            height: 44,
+            padding: EdgeInsets.all(selected ? 4 : 0),
+            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: selected ? col : const Color(0x00000000), width: 2)),
+            child: Container(
+              decoration: BoxDecoration(color: col, shape: BoxShape.circle),
+              child: AnimatedOpacity(opacity: selected ? 1 : 0, duration: Motion.base, child: Center(child: GlyphIcon(G.check, size: 16, color: onLineColor(col)))),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(palette.title, style: AppText.caption.copyWith(color: selected ? c.label : c.label2, fontWeight: FontWeight.w500)),
+        ]),
+      ),
+    );
+  }
+}
+
+class BackupPage extends StatefulWidget {
+  const BackupPage({super.key});
+  @override
+  State<BackupPage> createState() => _BackupPageState();
+}
+
+class _BackupPageState extends State<BackupPage> {
+  (MetroBackup, MetroBackupSummary)? _pending;
+
+  Future<bool> _export() async {
+    final ctl = ToolboxScope.read(context);
+    final (json, summary) = ctl.encodeBackup();
+    try {
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: '导出备份',
+        fileName: MetroBackup.fileName,
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+        bytes: Uint8List.fromList(utf8.encode(json)),
+      );
+      if (path == null) return false;
+      if (mounted) context.toast('已导出 · ${summary.overviewText}');
+      return true;
+    } catch (e) {
+      if (mounted) context.toast('导出失败：$e', kind: ToastKind.error);
+      return false;
+    }
+  }
+
+  Future<void> _import() async {
+    final ctl = ToolboxScope.read(context);
+    try {
+      final r = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: const ['json'], withData: true);
+      final bytes = r?.files.single.bytes;
+      if (bytes == null) return;
+      final parsed = ctl.inspectBackup(utf8.decode(bytes));
+      setState(() => _pending = parsed);
+    } on FormatException catch (e) {
+      if (mounted) context.toast(e.message, kind: ToastKind.error);
+    } catch (e) {
+      if (mounted) context.toast('读取失败：$e', kind: ToastKind.error);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctl = ToolboxScope.of(context);
+    final c = context.c;
+    final d = ctl.state;
+    final fp = ctl.footprintSummary();
+    final last = d.lastSavedAt == null ? null : DateTime.fromMillisecondsSinceEpoch(d.lastSavedAt!);
+    return AppPage(
+      title: '备份与同步',
+      subtitle: '全部数据仅保存在本机，零云端上传、零账号绑定',
+      showBack: true,
+      children: [
+        if (ctl.loadError != null) ...[
+          AppCard(color: c.danger.withValues(alpha: 0.12), child: Text(ctl.loadError!, style: AppText.subhead.copyWith(color: c.danger))),
+          const SizedBox(height: Gap.x3),
+        ],
+        AppCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('本机数据概览', style: AppText.headline.copyWith(color: c.label)),
+            const SizedBox(height: Gap.x3),
+            Row(children: [
+              Expanded(child: Metric(label: '乘车记录 / 留存卡', value: '${d.rideLogs.length}', unit: '笔 · ${d.archivedPasses.length} 卡')),
+              const SizedBox(width: Gap.x2),
+              Expanded(child: Metric(label: '路网 / 车辆打卡', value: '${fp.checkedSegmentCount}', unit: '段 · ${d.trainCheckIns.length} 列')),
+            ]),
+            const SizedBox(height: Gap.x3),
+            if (last != null) KeyValue('最近本机写入', '${last.year}.${last.month.toString().padLeft(2, '0')}.${last.day.toString().padLeft(2, '0')} ${last.hour.toString().padLeft(2, '0')}:${last.minute.toString().padLeft(2, '0')}'),
+            if (ctl.storageFileSizeBytes != null) KeyValue('本机数据体积', '${(ctl.storageFileSizeBytes! / 1024).toStringAsFixed(1)} KB'),
+          ]),
+        ),
+        const SectionLabel('单文件跨平台备份'),
+        AppCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('导出为「${MetroBackup.fileName}」，可通过微信、隔空投送或网盘在设备之间互导，与旧版 iOS / macOS / Android 完全兼容。',
+                style: AppText.footnote.copyWith(color: c.label2)),
+            const SizedBox(height: Gap.x3),
+            MorphButton(label: '导出 JSON 备份', glyph: G.export, successLabel: '已导出', onPressed: _export),
+            const SizedBox(height: Gap.x2),
+            MorphButton(label: '从 JSON 备份恢复', glyph: G.import_, tone: ButtonTone.secondary, onPressed: () async {
+              await _import();
+              return false;
+            }),
+          ]),
+        ),
+        AnimatedSize(
+          duration: context.reduceMotion ? Duration.zero : Motion.slow,
+          curve: Motion.emphasized,
+          child: _pending == null
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.only(top: Gap.x3),
+                  child: AppCard(
+                    accentBar: c.warning,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Text('确认用这份备份覆盖本机数据？', style: AppText.headline.copyWith(color: c.label)),
+                      const SizedBox(height: Gap.x2),
+                      KeyValue('次卡', _pending!.$2.purchasedPassText),
+                      KeyValue('通勤路线', _pending!.$2.commuteRouteText),
+                      Text(_pending!.$2.overviewText, style: AppText.footnote.copyWith(color: c.label2)),
+                      const SizedBox(height: Gap.x3),
+                      Row(children: [
+                        Expanded(child: MorphButton(label: '取消', tone: ButtonTone.secondary, onPressed: () {
+                          setState(() => _pending = null);
+                          return false;
+                        })),
+                        const SizedBox(width: Gap.x2),
+                        Expanded(
+                          child: MorphButton(
+                            label: '覆盖恢复',
+                            tone: ButtonTone.danger,
+                            onPressed: () {
+                              ctl.restoreBackup(_pending!.$1);
+                              setState(() => _pending = null);
+                              context.toast('已从备份恢复');
+                              return false;
+                            },
+                          ),
+                        ),
+                      ]),
+                    ]),
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+}

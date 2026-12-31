@@ -1,0 +1,502 @@
+// 基础组件：按压形变、液态玻璃按钮、卡片、滚动数字、线路徽章、进度轨道、入场节奏。
+
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/physics.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart';
+
+import '../design/glyphs.dart';
+import '../design/tokens.dart';
+
+// MARK: - 触感
+
+abstract final class Haptic {
+  static void tap() => HapticFeedback.selectionClick();
+  static void light() => HapticFeedback.lightImpact();
+  static void confirm() => HapticFeedback.mediumImpact();
+  static void reject() => HapticFeedback.heavyImpact();
+}
+
+// MARK: - 按压形变：prism ElasticPress（按下膨胀、拖拽拉伸）+ 缩放回弹
+
+class Pressable extends StatefulWidget {
+  const Pressable({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.onLongPress,
+    this.scale = 0.965,
+    this.elastic = true,
+    this.haptic = true,
+    this.semanticLabel,
+  });
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+  final double scale;
+  final bool elastic;
+  final bool haptic;
+  final String? semanticLabel;
+
+  @override
+  State<Pressable> createState() => _PressableState();
+}
+
+class _PressableState extends State<Pressable> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController.unbounded(vsync: this, value: 1);
+
+  void _to(double target, SpringDescription s) {
+    if (context.reduceMotion) {
+      _c.value = target;
+      return;
+    }
+    _c.animateWith(SpringSimulation(s, _c.value, target, _c.velocity));
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null || widget.onLongPress != null;
+    Widget child = AnimatedBuilder(
+      animation: _c,
+      builder: (_, child) => Transform.scale(scale: _c.value, child: child),
+      child: widget.child,
+    );
+    if (widget.elastic && enabled && !context.reduceMotion) {
+      child = ElasticPress(child: child);
+    }
+    return Semantics(
+      button: enabled,
+      label: widget.semanticLabel,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: enabled ? (_) => _to(widget.scale, Motion.snappy) : null,
+        onTapCancel: enabled ? () => _to(1, Motion.gentle) : null,
+        onTapUp: enabled ? (_) => _to(1, Motion.gentle) : null,
+        onTap: widget.onTap == null
+            ? null
+            : () {
+                if (widget.haptic) Haptic.tap();
+                widget.onTap!();
+              },
+        onLongPress: widget.onLongPress,
+        child: AnimatedOpacity(duration: Motion.base, opacity: enabled ? 1 : 0.38, child: child),
+      ),
+    );
+  }
+}
+
+// MARK: - 液态玻璃
+
+class Glass extends StatelessWidget {
+  const Glass({super.key, required this.child, this.radius = 999, this.pressed = false});
+  final Widget child;
+  final double radius;
+  final bool pressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return LiquidGlass(
+      style: LiquidGlassStyle.regular(context.colorScheme),
+      borderRadius: BorderRadius.circular(radius),
+      pressed: pressed,
+      shadows: [
+        BoxShadow(color: c.isDark ? const Color(0x55000000) : const Color(0x1A000000), blurRadius: 18, offset: const Offset(0, 6)),
+      ],
+      child: child,
+    );
+  }
+}
+
+/// 圆形液态玻璃图标按钮（48dp 热区），按下时玻璃膨胀形变。
+class GlassIconButton extends StatelessWidget {
+  const GlassIconButton({super.key, required this.glyph, required this.onTap, required this.label, this.size = 44});
+  final Glyph glyph;
+  final VoidCallback onTap;
+  final String label;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Pressable(
+      onTap: onTap,
+      semanticLabel: label,
+      scale: 0.92,
+      child: SizedBox.square(
+        dimension: math.max(size, Gap.hit),
+        child: Center(
+          child: SizedBox.square(
+            dimension: size,
+            child: Glass(child: Center(child: GlyphIcon(glyph, size: 22, color: context.c.label))),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// MARK: - 卡片（表面层级，无描边；嵌套 ≤ 2 层）
+
+class AppCard extends StatelessWidget {
+  const AppCard({super.key, required this.child, this.padding = const EdgeInsets.all(Gap.x4), this.onTap, this.color, this.accentBar});
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final VoidCallback? onTap;
+  final Color? color;
+  final Color? accentBar; // 左侧线路色条
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    Widget card = DecoratedBox(
+      decoration: ShapeDecoration(
+        color: color ?? c.elev1,
+        shape: squircle(Radii.card) as OutlinedBorder,
+        shadows: c.isDark ? null : [BoxShadow(color: c.shadow, blurRadius: 8, offset: const Offset(0, 2))],
+      ),
+      child: ClipRSuperellipse(
+        borderRadius: BorderRadius.circular(Radii.card),
+        child: Stack(children: [
+          Padding(padding: padding, child: child),
+          if (accentBar != null)
+            Positioned(left: 0, top: 14, bottom: 14, child: Container(width: 3, decoration: BoxDecoration(color: accentBar, borderRadius: const BorderRadius.horizontal(right: Radius.circular(2))))),
+        ]),
+      ),
+    );
+    if (onTap != null) card = Pressable(onTap: onTap, scale: 0.985, child: card);
+    return card;
+  }
+}
+
+/// 卡内分组（第二层）。
+class Inset extends StatelessWidget {
+  const Inset({super.key, required this.child, this.padding = const EdgeInsets.all(Gap.x3), this.radius = 14});
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+  final double radius;
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: ShapeDecoration(color: context.c.elev2, shape: squircle(radius) as OutlinedBorder),
+        child: Padding(padding: padding, child: child),
+      );
+}
+
+class SectionLabel extends StatelessWidget {
+  const SectionLabel(this.text, {super.key, this.trailing});
+  final String text;
+  final Widget? trailing;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(Gap.x1, Gap.x7, Gap.x1, Gap.x2),
+        child: Row(children: [
+          Expanded(child: Text(text, style: AppText.subhead.copyWith(color: context.c.label2))),
+          ?trailing,
+        ]),
+      );
+}
+
+// MARK: - 滚动数字（逐位弹簧滚动，固定槽宽不抖动）
+
+class RollingNumber extends StatelessWidget {
+  const RollingNumber(this.text, {super.key, required this.style, this.color});
+  final String text;
+  final TextStyle style;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = style.copyWith(color: color ?? context.c.label);
+    if (context.reduceMotion) return Text(text, style: s);
+    final chars = text.split('');
+    return Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+      for (var i = 0; i < chars.length; i++)
+        _isDigit(chars[i])
+            ? _Digit(key: ValueKey('d${chars.length - i}'), char: chars[i], style: s)
+            : Text(chars[i], style: s),
+    ]);
+  }
+
+  static bool _isDigit(String c) => c.codeUnitAt(0) >= 48 && c.codeUnitAt(0) <= 57;
+}
+
+class _Digit extends StatefulWidget {
+  const _Digit({super.key, required this.char, required this.style});
+  final String char;
+  final TextStyle style;
+  @override
+  State<_Digit> createState() => _DigitState();
+}
+
+class _DigitState extends State<_Digit> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController.unbounded(vsync: this, value: 1);
+  late String _from = widget.char;
+  late String _to = widget.char;
+  bool _up = true;
+
+  @override
+  void didUpdateWidget(_Digit old) {
+    super.didUpdateWidget(old);
+    if (old.char != widget.char) {
+      _from = old.char;
+      _to = widget.char;
+      _up = widget.char.compareTo(old.char) > 0;
+      _c.value = 0;
+      _c.animateWith(SpringSimulation(Motion.gentle, 0, 1, 0));
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final h = (widget.style.fontSize ?? 16) * 1.05;
+    return ClipRect(
+      child: AnimatedBuilder(
+        animation: _c,
+        builder: (_, __) {
+          final t = _c.value.clamp(-0.2, 1.2);
+          final dir = _up ? -1.0 : 1.0;
+          final blur = (1 - (t - 0.5).abs() * 2).clamp(0.0, 1.0) * 1.6;
+          return SizedBox(
+            height: h,
+            child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
+              Opacity(opacity: t.clamp(0.0, 1.0), child: Transform.translate(offset: Offset(0, -dir * h * (1 - t)), child: Text(_to, style: widget.style))),
+              if (t < 1)
+                Opacity(
+                  opacity: (1 - t).clamp(0.0, 1.0),
+                  child: ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(sigmaY: blur, sigmaX: 0),
+                    child: Transform.translate(offset: Offset(0, dir * h * t), child: Text(_from, style: widget.style)),
+                  ),
+                ),
+            ]),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// MARK: - 线路徽章（官方色 + 自动字色）
+
+class LineBadge extends StatelessWidget {
+  const LineBadge({super.key, required this.label, required this.color, this.size = LineBadgeSize.regular});
+  final String label;
+  final Color color;
+  final LineBadgeSize size;
+
+  @override
+  Widget build(BuildContext context) {
+    final (h, fs, px) = switch (size) {
+      LineBadgeSize.small => (18.0, 11.0, 5.0),
+      LineBadgeSize.regular => (22.0, 12.5, 7.0),
+      LineBadgeSize.large => (30.0, 16.0, 10.0),
+    };
+    final isNum = int.tryParse(label) != null;
+    return Container(
+      height: h,
+      constraints: BoxConstraints(minWidth: h),
+      padding: EdgeInsets.symmetric(horizontal: px),
+      decoration: ShapeDecoration(color: color, shape: squircle(Radii.badge) as OutlinedBorder),
+      child: Center(
+        widthFactor: 1,
+        child: Text(
+        label,
+        maxLines: 1,
+        style: isNum
+            ? AppText.num(fs + 1).copyWith(color: onLineColor(color))
+            : AppText.caption.copyWith(fontSize: fs - 1, fontWeight: FontWeight.w700, color: onLineColor(color)),
+        ),
+      ),
+    );
+  }
+}
+
+enum LineBadgeSize { small, regular, large }
+
+// MARK: - 进度轨道（弹簧填充 + 增长时掠光）
+
+class ProgressTrack extends StatefulWidget {
+  const ProgressTrack({super.key, required this.value, this.color, this.height = 6});
+  final double value;
+  final Color? color;
+  final double height;
+  @override
+  State<ProgressTrack> createState() => _ProgressTrackState();
+}
+
+class _ProgressTrackState extends State<ProgressTrack> with TickerProviderStateMixin {
+  late final AnimationController _v = AnimationController.unbounded(vsync: this, value: 0);
+  late final AnimationController _shine = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _go(widget.value, initial: true));
+  }
+
+  @override
+  void didUpdateWidget(ProgressTrack old) {
+    super.didUpdateWidget(old);
+    if (old.value != widget.value) _go(widget.value);
+  }
+
+  void _go(double target, {bool initial = false}) {
+    if (!mounted) return;
+    final t = target.clamp(0.0, 1.0);
+    if (context.reduceMotion) {
+      _v.value = t;
+      return;
+    }
+    if (t > _v.value + 0.001 && !initial) _shine.forward(from: 0);
+    _v.animateWith(SpringSimulation(Motion.smooth, _v.value, t, _v.velocity));
+  }
+
+  @override
+  void dispose() {
+    _v.dispose();
+    _shine.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final color = widget.color ?? c.accent;
+    return SizedBox(
+      height: widget.height,
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_v, _shine]),
+        builder: (_, __) => CustomPaint(
+          painter: _TrackPainter(_v.value.clamp(0.0, 1.0), color, c.elev2, _shine.isAnimating ? _shine.value : -1),
+          size: Size.infinite,
+        ),
+      ),
+    );
+  }
+}
+
+class _TrackPainter extends CustomPainter {
+  _TrackPainter(this.v, this.color, this.track, this.shine);
+  final double v;
+  final Color color;
+  final Color track;
+  final double shine;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = Radius.circular(size.height / 2);
+    canvas.drawRRect(RRect.fromRectAndRadius(Offset.zero & size, r), Paint()..color = track);
+    if (v <= 0) return;
+    final w = math.max(size.height, size.width * v);
+    final fill = RRect.fromRectAndRadius(Rect.fromLTWH(0, 0, w, size.height), r);
+    canvas.drawRRect(fill, Paint()..color = color);
+    if (shine >= 0) {
+      canvas.save();
+      canvas.clipRRect(fill);
+      final x = -60 + (w + 120) * shine;
+      canvas.drawRect(
+        Rect.fromLTWH(x - 40, 0, 80, size.height),
+        Paint()
+          ..shader = ui.Gradient.linear(Offset(x - 40, 0), Offset(x + 40, 0),
+              [const Color(0x00FFFFFF), const Color(0x8CFFFFFF), const Color(0x00FFFFFF)], [0, 0.5, 1]),
+      );
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TrackPainter o) => o.v != v || o.color != color || o.shine != shine || o.track != track;
+}
+
+// MARK: - 入场节奏：列表逐项错峰浮现（每项 24ms，最多 8 项）
+
+class Entrance extends StatefulWidget {
+  const Entrance({super.key, required this.index, required this.child});
+  final int index;
+  final Widget child;
+  @override
+  State<Entrance> createState() => _EntranceState();
+}
+
+class _EntranceState extends State<Entrance> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
+  Timer? _t;
+
+  @override
+  void initState() {
+    super.initState();
+    _t = Timer(Motion.stagger * math.min(widget.index, 8), () {
+      if (mounted) _c.forward();
+    });
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.reduceMotion) return widget.child;
+    final a = CurvedAnimation(parent: _c, curve: Motion.emphasized);
+    return AnimatedBuilder(
+      animation: a,
+      builder: (_, child) => Opacity(
+        opacity: a.value,
+        child: Transform.translate(offset: Offset(0, 10 * (1 - a.value)), child: Transform.scale(scale: 0.98 + 0.02 * a.value, child: child)),
+      ),
+      child: widget.child,
+    );
+  }
+}
+
+// MARK: - 空状态
+
+class EmptyHint extends StatelessWidget {
+  const EmptyHint({super.key, required this.glyph, required this.title, this.message, this.action});
+  final Glyph glyph;
+  final String title;
+  final String? message;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: Gap.x6, horizontal: Gap.x4),
+      child: Column(children: [
+        Container(
+          width: 56,
+          height: 56,
+          decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(18) as OutlinedBorder),
+          child: Center(child: GlyphIcon(glyph, size: 26, color: c.accentText)),
+        ),
+        const SizedBox(height: Gap.x3),
+        Text(title, style: AppText.headline.copyWith(color: c.label), textAlign: TextAlign.center),
+        if (message != null) ...[
+          const SizedBox(height: Gap.x1),
+          Text(message!, style: AppText.footnote.copyWith(color: c.label2), textAlign: TextAlign.center),
+        ],
+        if (action != null) ...[const SizedBox(height: Gap.x4), action!],
+      ]),
+    );
+  }
+}

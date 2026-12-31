@@ -1,0 +1,493 @@
+// 在役车辆打卡：57 种在役车型、1315 列车号库；车头矢量立绘为视觉主角。
+// 支持 4/5 位车号与 5/6 位车厢号自动识别、未收录新车自定义打卡、我的车辆足迹。
+
+import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
+
+import '../../data/fleet/fleet_database.dart';
+import '../../design/glyphs.dart';
+import '../../design/tokens.dart';
+import '../../state/toolbox_controller.dart';
+import '../../widgets/controls.dart';
+import '../../widgets/core.dart';
+import '../../widgets/page.dart';
+import '../settings/settings_page.dart';
+
+class FleetPage extends StatefulWidget {
+  const FleetPage({super.key, required this.bottomInset});
+  final double bottomInset;
+  @override
+  State<FleetPage> createState() => _FleetPageState();
+}
+
+enum _FleetMode { catalog, mine }
+
+class _FleetPageState extends State<FleetPage> {
+  _FleetMode _mode = _FleetMode.catalog;
+  String _lineFilter = '1号线';
+  final _search = TextEditingController();
+  String _q = '';
+  final _expanded = <String>{};
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctl = ToolboxScope.of(context);
+    final c = context.c;
+    final records = ctl.state.trainCheckIns;
+    final checkedNums = {for (final r in records) r.trainNumber.toUpperCase()};
+    final collectedSeries = {for (final r in records) r.modelCode};
+    final lines = MetroFleetDatabase.lineNamesOrdered;
+    final (hit, matched) = MetroFleetDatabase.search(_q);
+
+    Color lineColor(String name) => Color(MetroFleetDatabase.lineColor(name) ?? ctl.fullMap.line(ctl.fullMap.lineID(name) ?? 0)!.colorArgb);
+    String shortOf(String name) => ctl.fullMap.lineID(name) != null ? ctl.fullMap.line(ctl.fullMap.lineID(name)!)!.shortName : name.replaceAll('号线', '');
+
+    return AppPage(
+      title: '车辆',
+      subtitle: '上海轨交在役车型与车号库',
+      bottomInset: widget.bottomInset,
+      actions: [SettingsAction(onTap: () => pushPage(context, (_) => const SettingsPage()))],
+      children: [
+        AppCard(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Metric(label: '已打卡列车', value: '${records.length}', unit: '/ ${MetroFleetDatabase.totalTrainCount}')),
+              const SizedBox(width: Gap.x2),
+              Expanded(child: Metric(label: '已集齐车型', value: '${collectedSeries.length}', unit: '/ ${MetroFleetDatabase.allSeries.length} 种')),
+            ]),
+            const SizedBox(height: Gap.x3),
+            ProgressTrack(value: records.length / MetroFleetDatabase.totalTrainCount, color: c.accent),
+          ]),
+        ),
+        const SizedBox(height: Gap.x3),
+        prism.SearchField(
+          controller: _search,
+          hintText: '车号 / 车厢号 / 车型，如 1152、110521、JC4001',
+          onChanged: (v) => setState(() => _q = v),
+        ),
+        if (_q.isEmpty)
+          SizedBox(
+            height: 48,
+            child: ListView(scrollDirection: Axis.horizontal, children: [
+              Center(child: Text('试试：', style: AppText.footnote.copyWith(color: c.label2))),
+              for (final t in const ['1152', '0201', '0952', '14025', 'JC4001', 'T0105'])
+                Pressable(
+                  onTap: () {
+                    _search.text = t;
+                    setState(() => _q = t);
+                  },
+                  child: Center(
+                    child: Container(
+                      margin: const EdgeInsets.only(left: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: ShapeDecoration(color: c.elev1, shape: squircle(8) as OutlinedBorder),
+                      child: Text(t, style: AppText.num(13, weight: FontWeight.w600).copyWith(color: c.label)),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+        AnimatedSize(
+          duration: context.reduceMotion ? Duration.zero : Motion.slow,
+          curve: Motion.emphasized,
+          child: _q.trim().isEmpty
+              ? const SizedBox(width: double.infinity)
+              : Padding(
+                  padding: const EdgeInsets.only(top: Gap.x2),
+                  child: hit != null
+                      ? _LookupCard(match: hit, checked: checkedNums.contains(hit.trainNumber.toUpperCase()))
+                      : matched.isNotEmpty
+                          ? Column(children: [for (final s in matched.take(4)) _SeriesCard(series: s, checkedNums: checkedNums, expanded: true, onToggle: () {})])
+                          : _CustomCheckIn(number: _q.trim().toUpperCase()),
+                ),
+        ),
+        const SizedBox(height: Gap.x2),
+        Segmented<_FleetMode>(
+          segments: [(_FleetMode.catalog, '车型总览'), (_FleetMode.mine, '我的足迹（${records.length}）')],
+          value: _mode,
+          onChanged: (m) => setState(() => _mode = m),
+        ),
+        const SizedBox(height: Gap.x2),
+        if (_mode == _FleetMode.catalog) ...[
+          LineChipBar(
+            padding: EdgeInsets.zero,
+            items: [for (var i = 0; i < lines.length; i++) LineChipItem(id: i, label: shortOf(lines[i]), color: lineColor(lines[i]))],
+            selected: {lines.indexOf(_lineFilter)},
+            onTap: (i) => setState(() => _lineFilter = lines[i]),
+          ),
+          const SizedBox(height: Gap.x2),
+          for (final s in MetroFleetDatabase.seriesByLine[_lineFilter] ?? const <MetroTrainSeries>[])
+            _SeriesCard(
+              series: s,
+              checkedNums: checkedNums,
+              expanded: _expanded.contains(s.id),
+              onToggle: () => setState(() => _expanded.contains(s.id) ? _expanded.remove(s.id) : _expanded.add(s.id)),
+            ),
+        ] else if (records.isEmpty)
+          const AppCard(child: EmptyHint(glyph: G.train, title: '还没有打卡的列车', message: '在车型总览里点按车号，或直接搜索车号'))
+        else
+          for (final line in {for (final r in records) r.lineName}) ...[
+            SectionLabel('$line · ${records.where((r) => r.lineName == line).length} 列'),
+            AppCard(
+              accentBar: lineColor(line),
+              padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x1),
+              child: Column(children: [
+                for (final r in records.where((r) => r.lineName == line))
+                  Pressable(
+                    onTap: () => openTrainDetail(context, r.trainNumber),
+                    scale: 0.985,
+                    child: SizedBox(
+                      height: 56,
+                      child: Row(children: [
+                        _Head(name: MetroFleetDatabase.trainHeadAssetName(r.modelCode, r.modelCode, r.trainNumber), size: 40),
+                        const SizedBox(width: Gap.x3),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                            Text(r.trainNumber, style: AppText.num(18).copyWith(color: c.label)),
+                            Text(r.note.isEmpty ? r.modelCode : '${r.modelCode} · ${r.note}', maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.footnote.copyWith(color: c.label2)),
+                          ]),
+                        ),
+                        GlyphIcon(G.chevron, size: 14, color: c.label3),
+                      ]),
+                    ),
+                  ),
+              ]),
+            ),
+          ],
+      ],
+    );
+  }
+}
+
+/// 车头立绘（带缺省占位）。
+class _Head extends StatelessWidget {
+  const _Head({required this.name, this.size = 96});
+  final String? name;
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Container(
+      width: size * 0.92,
+      height: size,
+      decoration: ShapeDecoration(color: c.elev2, shape: squircle(size * 0.22) as OutlinedBorder),
+      padding: EdgeInsets.all(size * 0.08),
+      child: name == null
+          ? Center(child: GlyphIcon(G.train, size: size * 0.4, color: c.label3))
+          : Image.asset(MetroFleetDatabase.headAssetPath(name)!, fit: BoxFit.contain, filterQuality: FilterQuality.medium),
+    );
+  }
+}
+
+class _SeriesCard extends StatelessWidget {
+  const _SeriesCard({required this.series, required this.checkedNums, required this.expanded, required this.onToggle});
+  final MetroTrainSeries series;
+  final Set<String> checkedNums;
+  final bool expanded;
+  final VoidCallback onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final ctl = ToolboxScope.read(context);
+    final c = context.c;
+    final col = Color(series.lineColorArgb);
+    final done = series.trainNumbers.where((n) => checkedNums.contains(n.toUpperCase())).length;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Gap.x3),
+      child: AppCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Pressable(
+            onTap: onToggle,
+            scale: 0.99,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Hero(tag: 'head-${series.id}', child: _Head(name: series.headAssetName)),
+              const SizedBox(width: Gap.x3),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    LineBadge(label: series.id, color: col, size: LineBadgeSize.small),
+                    if (series.legacyCode != null) ...[const SizedBox(width: 6), Text(series.legacyCode!, style: AppText.num(13, weight: FontWeight.w600).copyWith(color: c.label2))],
+                    const Spacer(),
+                    Text('$done/${series.trainNumbers.length}', style: AppText.num(14, weight: FontWeight.w600).copyWith(color: done == series.trainNumbers.length ? c.success : c.label2)),
+                    AnimatedRotation(
+                      turns: expanded ? 0.5 : 0,
+                      duration: context.reduceMotion ? Duration.zero : Motion.slow,
+                      curve: Motion.emphasized,
+                      child: GlyphIcon(G.chevronDown, size: 16, color: c.label3),
+                    ),
+                  ]),
+                  const SizedBox(height: 6),
+                  Text(series.features, maxLines: expanded ? 4 : 2, overflow: TextOverflow.ellipsis, style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w500)),
+                  const SizedBox(height: 4),
+                  Text('${series.formation} · ${series.manufacturer} · ${series.introYear} · ${series.maxSpeedKmh} km/h',
+                      maxLines: 2, overflow: TextOverflow.ellipsis, style: AppText.footnote.copyWith(color: c.label2)),
+                  const SizedBox(height: Gap.x2),
+                  ProgressTrack(value: done / series.trainNumbers.length, color: col, height: 4),
+                ]),
+              ),
+            ]),
+          ),
+          AnimatedSize(
+            duration: context.reduceMotion ? Duration.zero : Motion.slow,
+            curve: Motion.emphasized,
+            alignment: Alignment.topCenter,
+            child: !expanded
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: const EdgeInsets.only(top: Gap.x3),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('点按车号一键打卡；已打卡车号再点可查看档案', style: AppText.footnote.copyWith(color: c.label2)),
+                      const SizedBox(height: Gap.x2),
+                      LayoutBuilder(builder: (context, box) {
+                        final cols = (box.maxWidth / 64).floor().clamp(4, 8);
+                        final w = (box.maxWidth - (cols - 1) * 6) / cols;
+                        return Wrap(spacing: 6, runSpacing: 6, children: [
+                          for (final n in series.trainNumbers)
+                            _TrainChip(
+                              width: w,
+                              number: n,
+                              color: col,
+                              checked: checkedNums.contains(n.toUpperCase()),
+                              onTap: () {
+                                if (checkedNums.contains(n.toUpperCase())) {
+                                  openTrainDetail(context, n);
+                                } else {
+                                  ctl.checkInTrain(n, series.modelCode, series.lineName);
+                                  context.toast('已打卡 $n · ${series.modelCode}');
+                                }
+                              },
+                            ),
+                        ]);
+                      }),
+                    ]),
+                  ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+class _TrainChip extends StatelessWidget {
+  const _TrainChip({required this.width, required this.number, required this.color, required this.checked, required this.onTap});
+  final double width;
+  final String number;
+  final Color color;
+  final bool checked;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Pressable(
+      onTap: onTap,
+      scale: 0.9,
+      semanticLabel: '$number${checked ? '，已打卡' : ''}',
+      child: AnimatedContainer(
+        duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 340),
+        curve: Motion.springCurve(Motion.bouncy),
+        width: width,
+        height: Gap.hit,
+        alignment: Alignment.center,
+        decoration: ShapeDecoration(
+          color: checked ? color : c.elev2,
+          shape: squircle(12) as OutlinedBorder,
+        ),
+        child: FittedBox(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(number, style: AppText.num(15, weight: checked ? FontWeight.w700 : FontWeight.w400).copyWith(color: checked ? onLineColor(color) : c.label)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LookupCard extends StatelessWidget {
+  const _LookupCard({required this.match, required this.checked});
+  final TrainLookupMatch match;
+  final bool checked;
+  @override
+  Widget build(BuildContext context) {
+    final ctl = ToolboxScope.read(context);
+    final c = context.c;
+    final s = match.series;
+    final col = Color(s.lineColorArgb);
+    return AppCard(
+      accentBar: col,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          _Head(name: match.headAssetName, size: 112),
+          const SizedBox(width: Gap.x4),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(match.trainNumber, style: AppText.num(36).copyWith(color: c.label)),
+              const SizedBox(height: 4),
+              Row(children: [LineBadge(label: s.lineName, color: col, size: LineBadgeSize.small), const SizedBox(width: 6), Text(s.modelCode, style: AppText.num(14, weight: FontWeight.w600).copyWith(color: c.label2))]),
+              if (match.matchedCarriageNumber != null) ...[
+                const SizedBox(height: 6),
+                Text('由车厢号 ${match.matchedCarriageNumber} 识别', style: AppText.footnote.copyWith(color: c.accentText)),
+              ],
+              const SizedBox(height: 6),
+              Text('${s.formation} · ${s.introYear}', style: AppText.footnote.copyWith(color: c.label2)),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: Gap.x3),
+        MorphButton(
+          label: checked ? '已打卡 · 查看档案' : '打卡这列车',
+          glyph: checked ? G.info : G.check,
+          tone: checked ? ButtonTone.secondary : ButtonTone.primary,
+          successLabel: '打卡成功',
+          onPressed: () {
+            if (checked) {
+              openTrainDetail(context, match.trainNumber);
+              return false;
+            }
+            ctl.checkInTrain(match.trainNumber, s.modelCode, s.lineName);
+            return true;
+          },
+        ),
+      ]),
+    );
+  }
+}
+
+/// 未收录的新车：选择线路后自定义打卡。
+class _CustomCheckIn extends StatefulWidget {
+  const _CustomCheckIn({required this.number});
+  final String number;
+  @override
+  State<_CustomCheckIn> createState() => _CustomCheckInState();
+}
+
+class _CustomCheckInState extends State<_CustomCheckIn> {
+  String? _line;
+  @override
+  Widget build(BuildContext context) {
+    final ctl = ToolboxScope.read(context);
+    final c = context.c;
+    final fm = ctl.fullMap;
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        EmptyHint(glyph: G.search, title: '车号库未收录「${widget.number}」', message: '可能是新造车或输入有误。选择所属线路即可自定义打卡。'),
+        LineChipBar(
+          padding: EdgeInsets.zero,
+          items: [for (final l in fm.lines) LineChipItem(id: l.id, label: l.shortName, color: Color(l.colorArgb))],
+          selected: {if (_line != null) fm.lineID(_line!)!},
+          onTap: (id) => setState(() => _line = fm.line(id)!.name),
+        ),
+        const SizedBox(height: Gap.x3),
+        MorphButton(
+          label: '自定义打卡 ${widget.number}',
+          glyph: G.plus,
+          successLabel: '已打卡',
+          onPressed: _line == null
+              ? null
+              : () {
+                  ctl.checkInTrain(widget.number, '自定义', _line!);
+                  return true;
+                },
+        ),
+        if (_line == null) Padding(padding: const EdgeInsets.only(top: Gap.x2), child: Text('先选择线路', textAlign: TextAlign.center, style: AppText.footnote.copyWith(color: c.label3))),
+      ]),
+    );
+  }
+}
+
+/// 列车档案抽屉：立绘、参数、备注、取消打卡。
+Future<void> openTrainDetail(BuildContext context, String number) => openSheet<void>(context, (_) => _TrainDetail(number: number));
+
+class _TrainDetail extends StatefulWidget {
+  const _TrainDetail({required this.number});
+  final String number;
+  @override
+  State<_TrainDetail> createState() => _TrainDetailState();
+}
+
+class _TrainDetailState extends State<_TrainDetail> {
+  late final TextEditingController _note;
+
+  @override
+  void initState() {
+    super.initState();
+    _note = TextEditingController(text: ToolboxScope.read(context).trainCheckIn(widget.number)?.note ?? '');
+  }
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctl = ToolboxScope.of(context);
+    final c = context.c;
+    final rec = ctl.trainCheckIn(widget.number);
+    final match = MetroFleetDatabase.lookup(widget.number);
+    final s = match?.series;
+    final first = rec == null ? null : DateTime.fromMillisecondsSinceEpoch(rec.firstRiddenAt);
+    return SheetBody(
+      title: '列车档案 · ${widget.number}',
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(Gap.page, Gap.x2, Gap.page, Gap.x6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Center(child: _Head(name: match?.headAssetName ?? (rec == null ? null : MetroFleetDatabase.trainHeadAssetName(rec.modelCode, rec.modelCode, rec.trainNumber)), size: 160)),
+          const SizedBox(height: Gap.x4),
+          Inset(
+            child: Column(children: [
+              KeyValue('车型', s?.modelCode ?? rec?.modelCode ?? '—'),
+              KeyValue('所属线路', s?.lineName ?? rec?.lineName ?? '—'),
+              if (s != null) ...[
+                KeyValue('编组', s.formation),
+                KeyValue('投运年份', s.introYear),
+                KeyValue('最高速度', '${s.maxSpeedKmh} km/h'),
+                KeyValue('车号区间', s.rangeLabel),
+              ],
+              if (first != null) KeyValue('首次打卡', '${first.year}.${first.month.toString().padLeft(2, '0')}.${first.day.toString().padLeft(2, '0')}'),
+            ]),
+          ),
+          if (s != null) ...[
+            const SizedBox(height: Gap.x3),
+            Text('${s.manufacturer}。${s.features}', style: AppText.footnote.copyWith(color: c.label2)),
+          ],
+          if (rec != null) ...[
+            const SizedBox(height: Gap.x4),
+            Text('备注', style: AppText.subhead.copyWith(color: c.label2)),
+            const SizedBox(height: Gap.x2),
+            InputBox(controller: _note, hint: '例如：首班车、特殊涂装、车厢号…', onChanged: (v) => ctl.updateTrainNote(widget.number, v)),
+            const SizedBox(height: Gap.x4),
+            MorphButton(
+              label: '取消打卡',
+              tone: ButtonTone.danger,
+              onPressed: () {
+                ctl.removeTrainCheckIn(widget.number);
+                Navigator.of(context).pop();
+                context.toast('已取消 ${widget.number} 的打卡', kind: ToastKind.info);
+                return false;
+              },
+            ),
+          ] else if (s != null) ...[
+            const SizedBox(height: Gap.x4),
+            MorphButton(
+              label: '打卡这列车',
+              glyph: G.check,
+              successLabel: '打卡成功',
+              onPressed: () {
+                ctl.checkInTrain(widget.number, s.modelCode, s.lineName);
+                return true;
+              },
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
+}

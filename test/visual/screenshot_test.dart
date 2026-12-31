@@ -1,0 +1,69 @@
+// 视觉自检（手动运行）：SCREENSHOTS=1 flutter test test/visual --update-goldens
+// 在 393×852 逻辑像素（iPhone 15 / 常见安卓机）下，渲染四个主页面的浅色与深色截图。
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sh_metro_toolbox/app/app.dart';
+import 'package:sh_metro_toolbox/data/models/models.dart';
+import 'package:sh_metro_toolbox/state/toolbox_controller.dart';
+import 'package:sh_metro_toolbox/widgets/core.dart';
+
+Future<void> _font(String family, List<String> paths) async {
+  final loader = FontLoader(family);
+  for (final p in paths) {
+    loader.addFont(Future.value(ByteData.sublistView(File(p).readAsBytesSync())));
+  }
+  await loader.load();
+}
+
+void main() {
+  final enabled = Platform.environment['SCREENSHOTS'] == '1';
+  final cjk = Platform.environment['CJK_FONT'] ?? '/workspace/tools/fonts/NotoSansSC.ttf';
+
+  testWidgets('screens', (tester) async {
+    await _font('Noto Sans SC', [cjk]);
+    await _font('DIN', ['assets/fonts/d_din_tabular.ttf', 'assets/fonts/d_din_tabular_bold.ttf']);
+    tester.view.physicalSize = const Size(393 * 2, 852 * 2);
+    tester.view.devicePixelRatio = 2;
+    tester.view.padding = const FakeViewPadding(top: 47 * 2, bottom: 34 * 2);
+
+    for (final dark in [false, true]) {
+      final ctl = ToolboxController.inMemory(
+        File('assets/data/shmetro_compact.json').readAsStringSync(),
+        File('assets/data/shmetro_full_map.json').readAsStringSync(),
+      );
+      ctl.setColorScheme(dark ? AppColorSchemeMode.dark : AppColorSchemeMode.light);
+      ctl.updatePurchasedPass(totalRides: 45, price: 210, activationDateMillis: DateTime.now().subtract(const Duration(days: 9)).millisecondsSinceEpoch);
+      ctl.addRideRecord(originName: '嘉定北', destName: '南京东路', singleFare: 7, hasBusBefore: true, hasBusAfter: false, busFare: 2, actualLineNames: ['2号线', '11号线'], roundTrip: true);
+      for (var i = 0; i < 9; i++) {
+        ctl.addRideRecord(originName: '人民广场', destName: '张江高科', singleFare: 5, hasBusBefore: false, hasBusAfter: false, busFare: 2);
+      }
+      ctl.checkInTrain('0201', '02A01', '2号线');
+      ctl.checkInTrain('0205', '02A01', '2号线');
+      ctl.checkInTrain('1152', '11A01', '11号线');
+
+      await tester.pumpWidget(ToolboxApp(controller: ctl));
+      for (var k = 0; k < 25; k++) {
+          await tester.pump(const Duration(milliseconds: 80));
+        }
+      debugPrint('cards: ${find.byType(Entrance, skipOffstage: false).evaluate().length} ex: ${tester.takeException()}');
+      final names = ['home', 'fare', 'map', 'fleet'];
+      final labels = ['首页', '票价', '线路', '车辆'];
+      for (var i = 0; i < 4; i++) {
+        if (i > 0) {
+          await tester.tap(find.text(labels[i]).last);
+          for (var k = 0; k < 25; k++) {
+          await tester.pump(const Duration(milliseconds: 80));
+        }
+        }
+        if (enabled) {
+          await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/${names[i]}_${dark ? 'dark' : 'light'}.png'));
+        }
+      }
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 3));
+    }
+  }, skip: Platform.environment['SCREENSHOTS'] != '1');
+}

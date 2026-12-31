@@ -1,0 +1,140 @@
+// 登记 / 修改电子计次票抽屉。
+
+import 'package:flutter/widgets.dart';
+
+import '../../data/models/models.dart';
+import '../../design/glyphs.dart';
+import '../../design/tokens.dart';
+import '../../state/toolbox_controller.dart';
+import '../../widgets/controls.dart';
+import '../../widgets/core.dart';
+import '../../widgets/page.dart';
+
+Future<void> openPassEditor(BuildContext context) => openSheet<void>(context, (_) => const _PassEditor());
+
+class _PassEditor extends StatefulWidget {
+  const _PassEditor();
+  @override
+  State<_PassEditor> createState() => _PassEditorState();
+}
+
+class _PassEditorState extends State<_PassEditor> {
+  late int _rides;
+  late double _price;
+  late DateTime _act;
+  late int _days;
+  bool _startFresh = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final p = ToolboxScope.read(context).state.purchasedPass;
+    _rides = p.totalRides;
+    _price = p.price;
+    _act = p.isRegistered ? p.activationLocalDate : DateTime.now();
+    _days = p.validDays;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctl = ToolboxScope.read(context);
+    final registered = ctl.state.purchasedPass.isRegistered;
+    final c = context.c;
+    const tiers = [35, 45, 60, 90];
+    return SheetBody(
+      title: registered ? '修改电子计次票' : '登记电子计次票',
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(Gap.page, Gap.x2, Gap.page, Gap.x6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('次卡档位', style: AppText.subhead.copyWith(color: c.label2)),
+          const SizedBox(height: Gap.x2),
+          Segmented<int>(
+            segments: [for (final t in tiers) (t, '$t 次')],
+            value: tiers.contains(_rides) ? _rides : 45,
+            onChanged: (v) => setState(() {
+              _rides = v;
+              _price = PurchasedMetroPass.suggestedPrice(v);
+            }),
+          ),
+          const SizedBox(height: Gap.x4),
+          Inset(
+            child: Column(children: [
+              _Row(label: '总次数', value: '$_rides 次', onStep: (d) => setState(() => _rides = (_rides + d).clamp(1, 300)), canDec: _rides > 1, canInc: _rides < 300),
+              _Row(label: '购买价格', value: '¥${formatYuan(_price)}', onStep: (d) => setState(() => _price = (_price + d * 5).clamp(0, 2000)), canDec: _price > 0, canInc: true),
+              _Row(
+                label: '激活日期',
+                value: '${_act.year}.${_act.month.toString().padLeft(2, '0')}.${_act.day.toString().padLeft(2, '0')}',
+                onStep: (d) => setState(() => _act = DateTime(_act.year, _act.month, _act.day + d)),
+                canDec: true,
+                canInc: true,
+              ),
+              _Row(label: '有效天数', value: '$_days 天', onStep: (d) => setState(() => _days = (_days + d).clamp(1, 365)), canDec: _days > 1, canInc: _days < 365),
+            ]),
+          ),
+          if (registered) ...[
+            const SizedBox(height: Gap.x3),
+            ToggleRow(
+              title: '这是一张新卡',
+              subtitle: '旧卡自动生成留存卡，并清空当前乘车记录',
+              value: _startFresh,
+              onChanged: (v) => setState(() => _startFresh = v),
+            ),
+          ],
+          const SizedBox(height: Gap.x4),
+          MorphButton(
+            label: registered ? '保存修改' : '登记次卡',
+            glyph: G.check,
+            successLabel: '已保存',
+            onPressed: () async {
+              ctl.updatePurchasedPass(
+                totalRides: _rides,
+                price: _price,
+                activationDateMillis: _act.millisecondsSinceEpoch,
+                validDays: _days,
+                resetRideLogs: _startFresh,
+                archivePreviousFirst: _startFresh,
+              );
+              await Future<void>.delayed(const Duration(milliseconds: 520));
+              if (context.mounted) Navigator.of(context).pop();
+              return true;
+            },
+          ),
+          if (registered) ...[
+            const SizedBox(height: Gap.x2),
+            MorphButton(
+              label: '清除当前次卡与乘车记录',
+              tone: ButtonTone.danger,
+              onPressed: () {
+                ctl.resetPurchasedPass();
+                Navigator.of(context).pop();
+                return false;
+              },
+            ),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+class _Row extends StatelessWidget {
+  const _Row({required this.label, required this.value, required this.onStep, required this.canDec, required this.canInc});
+  final String label;
+  final String value;
+  final ValueChanged<int> onStep;
+  final bool canDec;
+  final bool canInc;
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Row(children: [
+      Expanded(child: Text(label, style: AppText.body.copyWith(color: c.label2))),
+      AnimatedSwitcher(
+        duration: Motion.fast,
+        child: Text(value, key: ValueKey(value), style: AppText.num(17).copyWith(color: c.label)),
+      ),
+      const SizedBox(width: Gap.x2),
+      Stepper(onChanged: onStep, canDec: canDec, canInc: canInc),
+    ]);
+  }
+}
