@@ -87,6 +87,13 @@ struct SettingsView: View {
                         }
                         .themedCard(theme)
                     }
+
+                    let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+                    Text("申通工具箱 v\(appVersion) · 24 线全路网 · 57 款在役车型 · 100% 离线")
+                        .font(theme.textFont(.caption2))
+                        .foregroundStyle(theme.supportingText)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.top, 2)
                 }
                 .frame(maxWidth: 680)
                 .padding(.horizontal, 16)

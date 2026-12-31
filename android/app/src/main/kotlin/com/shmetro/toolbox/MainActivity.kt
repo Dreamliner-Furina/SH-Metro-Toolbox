@@ -96,10 +96,22 @@ private sealed interface SubRoute {
 @Composable
 private fun ShMetroToolboxApp(viewModel: ToolboxViewModel) {
     var selectedTab by remember { mutableStateOf(MetroTab.PASS_HOME) }
-    var subRoute by remember { mutableStateOf<SubRoute?>(null) }
+    var subRouteStack by remember { mutableStateOf<List<SubRoute>>(emptyList()) }
     var showingPolicy by remember { mutableStateOf(false) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var toastSerial by remember { mutableStateOf(0) }
+
+    val subRoute = subRouteStack.lastOrNull()
+    fun pushSubRoute(route: SubRoute) {
+        if (subRouteStack.lastOrNull() != route) {
+            subRouteStack = subRouteStack + route
+        }
+    }
+    fun popSubRoute() {
+        if (subRouteStack.isNotEmpty()) {
+            subRouteStack = subRouteStack.dropLast(1)
+        }
+    }
 
     fun showToast(msg: String) {
         toastMessage = msg
@@ -113,8 +125,8 @@ private fun ShMetroToolboxApp(viewModel: ToolboxViewModel) {
         }
     }
 
-    BackHandler(enabled = subRoute != null) {
-        subRoute = null
+    BackHandler(enabled = subRouteStack.isNotEmpty()) {
+        popSubRoute()
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -146,24 +158,24 @@ private fun ShMetroToolboxApp(viewModel: ToolboxViewModel) {
                         viewModel = viewModel,
                         initialOrigin = activeSub.origin,
                         initialDest = activeSub.dest,
-                        onBack = { subRoute = null },
+                        onBack = ::popSubRoute,
                         onShowToast = ::showToast
                     )
                     SubRoute.PassPlanner -> PassPlannerScreen(
                         viewModel = viewModel,
-                        onBack = { subRoute = null },
+                        onBack = ::popSubRoute,
                         onOpenPolicy = { showingPolicy = true },
                         onShowToast = ::showToast
                     )
                     SubRoute.Settings -> SettingsScreen(
                         viewModel = viewModel,
-                        onOpenBackup = { subRoute = SubRoute.BackupSync },
+                        onOpenBackup = { pushSubRoute(SubRoute.BackupSync) },
                         onOpenPolicy = { showingPolicy = true },
-                        onClose = { subRoute = null }
+                        onClose = ::popSubRoute
                     )
                     SubRoute.BackupSync -> BackupSyncScreen(
                         viewModel = viewModel,
-                        onBack = { subRoute = null },
+                        onBack = ::popSubRoute,
                         onShowToast = ::showToast
                     )
                 }
@@ -184,32 +196,32 @@ private fun ShMetroToolboxApp(viewModel: ToolboxViewModel) {
                             when (tab) {
                                 MetroTab.PASS_HOME -> PassHomeScreen(
                                     viewModel = viewModel,
-                                    onOpenRideLog = { subRoute = SubRoute.RideLog() },
-                                    onOpenPlanner = { subRoute = SubRoute.PassPlanner },
-                                    onOpenBackup = { subRoute = SubRoute.BackupSync },
-                                    onOpenSettings = { subRoute = SubRoute.Settings },
+                                    onOpenRideLog = { pushSubRoute(SubRoute.RideLog()) },
+                                    onOpenPlanner = { pushSubRoute(SubRoute.PassPlanner) },
+                                    onOpenBackup = { pushSubRoute(SubRoute.BackupSync) },
+                                    onOpenSettings = { pushSubRoute(SubRoute.Settings) },
                                     onOpenPolicy = { showingPolicy = true },
                                     onJumpToMap = { selectedTab = MetroTab.METRO_MAP },
                                     onShowToast = ::showToast
                                 )
                                 MetroTab.FARE_CALCULATOR -> FareCalculatorScreen(
                                     viewModel = viewModel,
-                                    onOpenPlanner = { subRoute = SubRoute.PassPlanner },
-                                    onOpenRideLogWithRoute = { o, d -> subRoute = SubRoute.RideLog(o, d) },
-                                    onOpenSettings = { subRoute = SubRoute.Settings },
+                                    onOpenPlanner = { pushSubRoute(SubRoute.PassPlanner) },
+                                    onOpenRideLogWithRoute = { o, d -> pushSubRoute(SubRoute.RideLog(o, d)) },
+                                    onOpenSettings = { pushSubRoute(SubRoute.Settings) },
                                     onOpenPolicy = { showingPolicy = true },
                                     onShowToast = ::showToast
                                 )
                                 MetroTab.METRO_MAP -> MetroMapScreen(
                                     viewModel = viewModel,
-                                    onOpenBackup = { subRoute = SubRoute.BackupSync },
-                                    onOpenSettings = { subRoute = SubRoute.Settings },
+                                    onOpenBackup = { pushSubRoute(SubRoute.BackupSync) },
+                                    onOpenSettings = { pushSubRoute(SubRoute.Settings) },
                                     onShowToast = ::showToast
                                 )
                                 MetroTab.FLEET -> TrainCheckInScreen(
                                     viewModel = viewModel,
-                                    onOpenBackup = { subRoute = SubRoute.BackupSync },
-                                    onOpenSettings = { subRoute = SubRoute.Settings },
+                                    onOpenBackup = { pushSubRoute(SubRoute.BackupSync) },
+                                    onOpenSettings = { pushSubRoute(SubRoute.Settings) },
                                     onShowToast = ::showToast
                                 )
                             }

@@ -33,7 +33,6 @@ struct ContentView: View {
     @State private var selection: MetroAppTab
     @State private var showingSettings = false
     @State private var showingPolicy = false
-    @Namespace private var navNamespace
 
     init() {
         #if DEBUG
@@ -100,43 +99,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - Apple Native TabView (Liquid Glass)
-
-    private var appleTabs: some View {
-        TabView(selection: $selection) {
-            Tab("首页", systemImage: "ticket", value: MetroAppTab.passHome) {
-                PassHomeTabView(
-                    openSettings: { showingSettings = true },
-                    openPolicy: { showingPolicy = true },
-                    switchTab: { selection = $0 }
-                )
-            }
-
-            Tab("票价", systemImage: "yensign.circle", value: MetroAppTab.fareCalculator) {
-                FareCalculatorTabView(
-                    openSettings: { showingSettings = true },
-                    openPolicy: { showingPolicy = true }
-                )
-            }
-
-            Tab("线路图", systemImage: "map", value: MetroAppTab.metroMap) {
-                MetroMapTabView(
-                    openSettings: { showingSettings = true }
-                )
-            }
-
-            Tab("车辆", systemImage: "tram", value: MetroAppTab.fleet) {
-                TrainCheckInTabView(
-                    openSettings: { showingSettings = true }
-                )
-            }
-        }
-        #if canImport(UIKit)
-        .background(AppleTabBarScrubHapticsHook(tabCount: MetroAppTab.allCases.count))
-        #endif
-    }
-
-    // MARK: - Google Material 3 & Editorial Flat Tabs (Zero Liquid Glass)
+    // MARK: - Flat Relay Dispatch Tabs
 
     private func flatTabs(theme: AppTheme) -> some View {
         GeometryReader { rootProxy in
