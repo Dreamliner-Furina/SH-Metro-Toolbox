@@ -391,8 +391,8 @@ class AmieHybridRanker {
         ? AmieUtilityDecision(
             abstained: false,
             expectedUtility: rawUtility.expectedUtility,
-            threshold: rawUtility.threshold,
-            topProb: topProb,
+            abstainThreshold: rawUtility.abstainThreshold,
+            calibratedTopProb: topProb,
             reason: '冷启动探索期 (历史 ${recent.length} 笔 < 4)，保留通用基座排序候选',
           )
         : rawUtility;
