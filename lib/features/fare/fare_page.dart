@@ -343,7 +343,9 @@ class _FarePageState extends State<FarePage> {
                         ),
                         const SizedBox(height: Gap.x2),
                         Text(
-                          ctl.rankerReady ? '本机神经网络已参与排序。只学习已登记的行程，不上传记录。' : '目前使用规则排序。可在设置中管理个性化和本机学习。',
+                          (ctl.learningReport?.destinations.enabled ?? false)
+                              ? '本机 Transformer 可调整历史候选顺序。长按建议可在本次使用中隐藏。'
+                              : '当前使用规则排序。长按可暂时隐藏建议，在设置里可查看本机学习报告。',
                           style: AppText.footnote.copyWith(color: c.label2),
                         ),
                       ],
@@ -364,6 +366,14 @@ class _FarePageState extends State<FarePage> {
             children: [
               for (final s in smartDests)
                 Pressable(
+                  key: ValueKey((d.calcOriginName, s.stationName)),
+                  onLongPress: () {
+                    ctl.hideSuggestion(d.calcOriginName, s.stationName, true);
+                    context.toast(
+                      '已暂时隐藏 ${s.stationName}',
+                      action: ToastAction(label: '撤销', onTap: () => ctl.hideSuggestion(d.calcOriginName, s.stationName, false)),
+                    );
+                  },
                   onTap: () => ctl.setCalcRoute(d.calcOriginName, s.stationName),
                   scale: 0.95,
                   child: Container(

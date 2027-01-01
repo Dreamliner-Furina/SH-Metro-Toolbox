@@ -195,10 +195,10 @@ void main() {
     expect(ctl.trainCheckIn('18001', cityId: 'GZ')!.note, '广州');
   });
 
-  test('端侧排序有样本才启用，关闭释放，手动清空的足迹重载不回填', () {
+  test('端侧排序有样本才启用，关闭释放，手动清空的足迹重载不回填', () async {
     final ctl = _makeController();
     final now = DateTime.now();
-    for (var i = 15; i > 0; i--) {
+    for (var i = 36; i > 0; i--) {
       ctl.addRideRecord(
         originName: '人民广场',
         destName: i.isEven ? '张江高科' : '世纪大道',
@@ -210,6 +210,8 @@ void main() {
       );
     }
     ctl.predictDestinations(origin: '人民广场');
+    await ctl.learningSettled;
+    expect(ctl.learningReport?.destinations.enabled, isTrue);
     expect(ctl.rankerReady, isTrue);
     ctl.setRecommendations(personalized: false);
     ctl.predictDestinations(origin: '人民广场');
@@ -237,6 +239,12 @@ void main() {
 
     // 1) 进入设置 -> 自动记录行程（实验性），模拟出站通知
     await tester.tap(find.bySemanticsLabel('设置'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('本机学习'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.text('本机学习'));
+    await tester.pumpAndSettle();
+    expect(find.text('历史回放'), findsOneWidget);
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('自动记录行程（实验性）'), 200, scrollable: find.byType(Scrollable).last);
     await tester.tap(find.text('自动记录行程（实验性）'));

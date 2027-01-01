@@ -34,7 +34,16 @@ class RideLogPage extends StatelessWidget {
     final perRide = ctl.purchasedPassSummary().perRideNormalMetro;
     final hasPass = d.purchasedPass.isRegistered;
     final last = d.rideLogs
-        .where((r) => r.cityId == 'SH' && ctl.network.stationID(r.originName) != null && ctl.network.stationID(r.destName) != null)
+        .where(
+          (r) =>
+              d.preferences.personalized &&
+              !r.syntheticReturn &&
+              r.date > d.preferences.learnAfter &&
+              r.date <= nowMillis() &&
+              r.cityId == 'SH' &&
+              ctl.network.stationID(r.originName) != null &&
+              ctl.network.stationID(r.destName) != null,
+        )
         .firstOrNull;
     final origin = initialOrigin ?? ctl.nearestShanghaiStation ?? last?.originName ?? d.calcOriginName;
     final dest = initialDest ?? (last?.destName == origin ? last?.originName : last?.destName) ?? d.calcDestName;

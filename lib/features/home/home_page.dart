@@ -45,10 +45,15 @@ class HomePage extends StatelessWidget {
 
     final liveLoc = ctl.liveLocation;
     final nearby = (liveLoc?.distanceMeters ?? 9999) <= 1200 ? ctl.nearestShanghaiStation : null;
+    final previous = last != null && !last.syntheticReturn && last.date > prefs.learnAfter ? last : null;
     final nearSh =
         nearby ??
-        (liveLoc == null && last != null && last.cityId == 'SH' && nowMillis() - last.date >= 0 && nowMillis() - last.date < 10 * 3600000
-            ? last.destName
+        (liveLoc == null &&
+                previous != null &&
+                previous.cityId == 'SH' &&
+                nowMillis() - previous.date >= 0 &&
+                nowMillis() - previous.date < 10 * 3600000
+            ? previous.destName
             : null);
     final quickPred = prefs.personalized && nearSh != null
         ? ctl.predictDestinations(cityId: 'SH', origin: nearSh, limit: 1).firstOrNull

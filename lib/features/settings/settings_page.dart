@@ -16,6 +16,7 @@ import '../../widgets/core.dart';
 import '../../widgets/page.dart';
 import '../policy/policy_page.dart';
 import 'auto_record_page.dart';
+import 'learning_page.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -116,13 +117,23 @@ class _SettingsPageState extends State<SettingsPage> {
                     : ToggleRow(
                         title: '本地神经网络排序',
                         subtitle: prefs.neuralRanking
-                            ? (ctl.rankerReady ? '已启用 · 在上海目的地候选中微调排序，不会自动登记' : '根据最近 96 笔上海行程学习，样本不足时使用规则')
+                            ? (ctl.rankerReady ? '已启用 · 仅微调通过历史回放的选站建议' : '用最近 96 笔上海行程学习出发站和目的地，暂用规则')
                             : '仅按时间、频次、返程和同线规则排序',
                         value: prefs.neuralRanking,
                         onChanged: (v) => ctl.setRecommendations(neural: v),
                       ),
               ),
               Container(height: .5, color: c.separator),
+              if (prefs.personalized && prefs.neuralRanking) ...[
+                NavRow(
+                  glyph: G.chart,
+                  tint: c.accentText,
+                  title: '本机学习',
+                  subtitle: ctl.training ? '正在学习…' : '对比规则与模型的命中次数，管理学习记录',
+                  onTap: () => pushPage(context, (_) => const LearningPage()),
+                ),
+                Container(height: .5, color: c.separator),
+              ],
               Semantics(
                 expanded: _advancedOpen,
                 button: true,

@@ -60,13 +60,27 @@ class _StationPickerState extends State<_StationPicker> {
     final near = past ? null : ctl.nearestShanghaiStation;
     final suggestions = <String, String>{};
     if (widget.isOrigin && near != null) suggestions[near] = '附近车站';
+    if (widget.isOrigin && prefs.personalized) {
+      for (final e in ctl.predictOrigins(travelTime: past ? time : null).entries) {
+        suggestions.putIfAbsent(e.key, () => e.value);
+      }
+    }
     if (!widget.isOrigin && widget.origin != null) {
       for (final p in ctl.predictDestinations(origin: widget.origin, now: past ? time : null, limit: 5)) {
         suggestions[p.stationName] = p.reasonTag;
       }
     }
     if (prefs.personalized) {
-      for (final r in ctl.state.rideLogs.where((r) => r.cityId == 'SH' && (!past || r.date <= time.millisecondsSinceEpoch)).take(6)) {
+      for (final r
+          in ctl.state.rideLogs
+              .where(
+                (r) =>
+                    r.cityId == 'SH' &&
+                    !r.syntheticReturn &&
+                    r.date > prefs.learnAfter &&
+                    r.date <= (past ? time.millisecondsSinceEpoch : DateTime.now().millisecondsSinceEpoch),
+              )
+              .take(6)) {
         suggestions.putIfAbsent(widget.isOrigin ? r.originName : r.destName, () => '最近乘坐');
       }
       if (!past) {

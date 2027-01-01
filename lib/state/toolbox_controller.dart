@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
@@ -13,6 +14,7 @@ import '../data/auto_record/transit_notification_parser.dart';
 import '../data/engine/commute_engine.dart';
 import '../data/engine/commute_mental_model.dart';
 import '../data/engine/local_destination_ranker.dart';
+import '../data/engine/session_navigation.dart';
 import '../data/fleet/fleet_database.dart';
 import '../data/models/models.dart';
 import '../data/network/city_station_atlas.dart';
@@ -115,12 +117,80 @@ class ToolboxController extends ChangeNotifier {
     }
   }
 
-  List<PassRideRecord>? _trainedOn;
+  final navigation = SessionNavigation();
+  final _hiddenRoutes = <(String, String)>{};
+  String? fleetLine;
+  String? fleetCity;
+
+  void clearSession() {
+    navigation.clear();
+    _hiddenRoutes.clear();
+  }
+
+  void hideSuggestion(String from, String to, bool hide) {
+    if (hide) {
+      _hiddenRoutes.add((from, to));
+      if (_hiddenRoutes.length > 32) _hiddenRoutes.remove(_hiddenRoutes.first);
+    } else {
+      _hiddenRoutes.remove((from, to));
+    }
+    notifyListeners();
+  }
+
   LocalDestinationRanker? _ranker;
-  bool get rankerReady => identical(_trainedOn, _state.rideLogs) && (_ranker?.ready ?? false);
-  void setRecommendations({bool? personalized, bool? neural}) {
+  LocalDestinationRanker? get learningReport => _ranker;
+  int _revision = 0;
+  bool _training = false;
+  bool get training => _training;
+  bool trainingFailed = false;
+  bool get learningEnabled => _state.preferences.personalized && _state.preferences.neuralRanking;
+  bool get rankerReady => _ranker?.ready ?? false;
+  Future<void>? _worker;
+  Future<void> get learningSettled => _worker ?? Future.value();
+  List<Trip> get trainingTrips => CommuteMentalModel.history(_state, network, 'SH', nowMillis());
+
+  void _invalidateLearning() {
+    _revision++;
     _ranker = null;
-    _trainedOn = null;
+    trainingFailed = false;
+    _training = learningEnabled && _state.rideLogs.length >= 8;
+    if (_training) _worker ??= Future.microtask(_learn);
+  }
+
+  static Future<LocalDestinationRanker> _fit(List<Trip> trips, Map<String, int> mask) =>
+      Isolate.run(() => LocalDestinationRanker.train(trips, mask));
+
+  Future<void> _learn() async {
+    while (!_disposed && _training) {
+      final stamp = _revision;
+      final trips = trainingTrips;
+      if (trips.length < 8) break;
+      final mask = {for (final s in network.stations) s.name: s.lineIDs.fold<int>(0, (m, id) => m | (1 << id))};
+      try {
+        final next = await _fit(trips, mask);
+        if (stamp != _revision) continue;
+        if (!_disposed && learningEnabled) _ranker = next;
+      } catch (_) {
+        if (stamp != _revision) continue;
+        trainingFailed = true;
+      }
+      break;
+    }
+    _worker = null;
+    _training = false;
+    if (!_disposed) notifyListeners();
+  }
+
+  void restartLearning() => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(learnAfter: nowMillis())));
+
+  Map<String, String> predictOrigins({DateTime? travelTime}) {
+    final time = travelTime?.millisecondsSinceEpoch ?? nowMillis();
+    final history = CommuteMentalModel.history(_state, network, 'SH', time);
+    final scores = travelTime == null && _ranker != null ? _ranker!.rank(history, null, time) : historyPolicy(history, null, time);
+    return {for (final s in stationOrder(scores).take(4)) s: scores[s]!.reason};
+  }
+
+  void setRecommendations({bool? personalized, bool? neural}) {
     _commit(
       (d) => d.copyWith(
         preferences: d.preferences.copyWith(personalized: personalized, neuralRanking: neural),
@@ -133,18 +203,7 @@ class ToolboxController extends ChangeNotifier {
     final cid = cityId ?? 'SH';
     final orig = origin ?? (cid == 'SH' ? _state.calcOriginName : (liveLocation?.nearestStation?.name ?? ''));
     final useModel = _state.preferences.personalized && _state.preferences.neuralRanking && cid == 'SH' && now == null;
-    if (useModel && !identical(_trainedOn, _state.rideLogs)) {
-      final time = nowMillis();
-      _trainedOn = _state.rideLogs;
-      _ranker = LocalDestinationRanker.train(
-        _state.rideLogs
-            .where(
-              (r) => r.cityId == 'SH' && r.date <= time && network.stationID(r.originName) != null && network.stationID(r.destName) != null,
-            )
-            .take(96)
-            .toList(),
-      );
-    }
+    final hidden = cid == 'SH' && now == null ? _hiddenRoutes.where((e) => e.$1 == orig).map((e) => e.$2).toSet() : <String>{};
     return CommuteMentalModel.predictDestinations(
       ranker: useModel ? _ranker : null,
       data: _state,
@@ -154,8 +213,8 @@ class ToolboxController extends ChangeNotifier {
       cityId: cid,
       currentOrigin: orig,
       now: now,
-      limit: limit,
-    );
+      limit: limit + hidden.length,
+    ).where((s) => !hidden.contains(s.stationName)).take(limit).toList();
   }
 
   Future<void> _writeChain = Future.value();
@@ -1032,6 +1091,7 @@ class ToolboxController extends ChangeNotifier {
   (MetroBackup, MetroBackupSummary) inspectBackup(String raw) => engine.decodeBackup(raw);
 
   void restoreBackup(MetroBackup backup) {
+    clearSession();
     loadError = null;
     _commitDirect(engine.normalizeLoadedData(backup.data), ignoreLoadError: true);
     _syncNativeAutoRecordConfig();
@@ -1039,6 +1099,7 @@ class ToolboxController extends ChangeNotifier {
 
   /// 清空全部业务数据（次卡、乘车记录、留存卡、路网与车辆打卡、常用方案与快照），保留当前外观偏好。
   void clearAllData() {
+    clearSession();
     loadError = null;
     _commitDirect(MetroPersistedData(preferences: _state.preferences), ignoreLoadError: true);
   }
@@ -1057,6 +1118,7 @@ class ToolboxController extends ChangeNotifier {
       if (decoded is! Map<String, dynamic>) throw const FormatException('Expected a ledger');
       _lastBatch = decoded['_captureReceipt'] as String?;
       _state = engine.normalizeLoadedData(MetroPersistedData.fromJson(decoded));
+      _invalidateLearning();
       storageFileSizeBytes = utf8.encode(raw).length;
       loadError = null;
     } catch (_) {
@@ -1068,11 +1130,15 @@ class ToolboxController extends ChangeNotifier {
   void _commit(MetroPersistedData Function(MetroPersistedData) transform) => _commitDirect(transform(_state));
 
   void _commitDirect(MetroPersistedData next, {bool ignoreLoadError = false}) {
-    if (!identical(next.rideLogs, _state.rideLogs) || !next.preferences.personalized || !next.preferences.neuralRanking) {
-      _ranker = null;
-      _trainedOn = null;
-    }
+    final p = next.preferences, old = _state.preferences;
+    final rebuild =
+        !identical(next.rideLogs, _state.rideLogs) ||
+        p.neuralRanking != old.neuralRanking ||
+        p.personalized != old.personalized ||
+        p.learnAfter != old.learnAfter;
     _state = next.copyWith(lastSavedAt: nowMillis());
+    if (rebuild) _invalidateLearning();
+    if (p.personalized != old.personalized || p.neuralRanking != old.neuralRanking || p.learnAfter != old.learnAfter) clearSession();
     notifyListeners();
     if (!ignoreLoadError && loadError != null) return;
     final f = _file;

@@ -554,6 +554,7 @@ class CommuteEngine {
           ? fullMap.orderLinesForTrip(resolved.reversed.toList(), destName, originName, revVia)
           : resolved.reversed.toList();
       final inbound = PassRideRecord(
+        syntheticReturn: true,
         cityId: cityId,
         date: date + 60000,
         originName: destName,
@@ -714,7 +715,7 @@ class CommuteEngine {
       monthlyRides: raw.monthlyRides.clamp(1, 150),
       busMonthlyCount: raw.busMonthlyCount.clamp(0, 200),
       busFare: raw.busFare.clamp(1.0, 4.0),
-      rideLogs: fixed,
+      rideLogs: _byDateDesc(fixed),
       checkedInSegments: _sortedKeys(valid),
       trainCheckIns: sortTrainCheckIns(raw.trainCheckIns),
     );

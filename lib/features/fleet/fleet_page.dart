@@ -58,6 +58,8 @@ class _FleetPageState extends State<FleetPage> {
     });
     final lines = CityFleetDatabase.lineNamesForCity(activeCityId);
     final effectiveLine = lines.contains(_lineFilter) ? _lineFilter : (lines.isNotEmpty ? lines.first : '');
+    ctl.fleetCity = activeCityId;
+    ctl.fleetLine = effectiveLine;
     final (hit, matched) = CityFleetDatabase.search(activeCityId, _q);
     final otherCities = CityFleetDatabase.otherCities(activeCityId, _q);
     final number = MetroFleetDatabase.normalize(_q);

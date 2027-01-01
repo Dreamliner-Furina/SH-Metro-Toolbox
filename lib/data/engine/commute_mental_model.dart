@@ -2,8 +2,6 @@
 // 融合「当前位置 × 时段节律（早高峰/晚高峰/10小时返程意图）× 历史行程时间衰减频率 × 同线枢纽与城市核心枢纽冷启动」，
 // 自动预测用户此刻最可能想前往的目的地，消除「人在滴水湖却默认人民广场、翻半天找站」的摩擦。
 
-import 'dart:math' as math;
-
 import '../models/models.dart';
 import 'local_destination_ranker.dart';
 import '../network/city_station_atlas.dart';
@@ -42,12 +40,32 @@ class CommuteMentalModel {
     'CQ': ['较场口', '观音桥', '重庆北站南广场', '红旗河沟', '两路口', '沙坪坝'],
   };
 
-  static int _timeBucket(DateTime dt) {
-    final h = dt.hour;
-    if (h >= 6 && h <= 10) return 0; // 早高峰
-    if (h >= 11 && h <= 15) return 1; // 午间
-    if (h >= 16 && h <= 21) return 2; // 晚高峰
-    return 3; // 夜间
+  static List<Trip> history(MetroPersistedData data, MetroCompactNetwork net, String city, int now) {
+    if (!data.preferences.personalized) return const [];
+    final eligible = data.rideLogs
+        .where(
+          (r) =>
+              r.cityId == city &&
+              r.date <= now &&
+              r.date > data.preferences.learnAfter &&
+              !r.syntheticReturn &&
+              r.originName != r.destName &&
+              (city != 'SH' || (net.stationID(r.originName) != null && net.stationID(r.destName) != null)),
+        )
+        .map((r) => (from: r.originName, to: r.destName, time: r.date));
+    // Loaded and edited ledgers are newest first. Only walk the required prefix.
+    final result = <Trip>[];
+    Trip? newer;
+    for (final trip in eligible) {
+      // Older ledgers generated a reverse entry exactly one minute later.
+      if (newer != null && (newer.time - trip.time != 60000 || newer.from != trip.to || newer.to != trip.from)) {
+        result.add(newer);
+        if (result.length == LocalDestinationRanker.maxHistory) return result;
+      }
+      newer = trip;
+    }
+    if (newer != null) result.add(newer);
+    return result;
   }
 
   static List<SmartDestination> predictDestinations({
@@ -63,9 +81,6 @@ class CommuteMentalModel {
   }) {
     final current = now ?? DateTime.now();
     final nowMs = current.millisecondsSinceEpoch;
-    final bucket = _timeBucket(current);
-    final isWeekday = current.weekday >= 1 && current.weekday <= 5;
-
     final personal = data.preferences.personalized;
     final scores = <String, double>{};
     final tags = <String, String>{};
@@ -81,39 +96,10 @@ class CommuteMentalModel {
       }
     }
 
-    final cityLogs = personal
-        ? data.rideLogs.where((r) => r.cityId == cityId && r.date <= nowMs).take(256).toList()
-        : const <PassRideRecord>[];
-
-    // 1) 返程意图心智：10 小时内刚从 A 坐到当前站 B，此时强烈推荐返程 B → A
-    if (cityLogs.isNotEmpty) {
-      final latest = cityLogs.first;
-      final ageMs = nowMs - latest.date;
-      if (ageMs >= 0 && ageMs <= 10 * 3600 * 1000 && latest.destName == currentOrigin && latest.originName != currentOrigin) {
-        addScore(latest.originName, 26.0, '一键返程', 100);
-      }
-    }
-
-    // 2) 个人历史乘车节律 + 时间衰减权重（半衰期约 21 天）
-    for (final r in cityLogs) {
-      final daysAgo = math.max(0.0, (nowMs - r.date) / 86400000.0);
-      final decay = math.exp(-daysAgo * math.ln2 / 21.0);
-      final rDt = DateTime.fromMillisecondsSinceEpoch(r.date);
-      final sameBucket = _timeBucket(rDt) == bucket;
-      final sameWeekday = (rDt.weekday <= 5) == isWeekday;
-
-      final timeBoost = (sameBucket ? 1.85 : 1.0) * (sameWeekday ? 1.15 : 1.0);
-      if (r.originName == currentOrigin) {
-        final tag = sameBucket && isWeekday ? (bucket == 0 ? '早高峰常用' : (bucket == 2 ? '晚间常去' : '此时段常去')) : '从此站常去';
-        addScore(r.destName, 5.2 * decay * timeBoost, tag, sameBucket ? 80 : 65);
-      } else {
-        // 反向通勤：如果平时常从 D 出发到 currentOrigin，也提升 D 作为候选目的地
-        if (r.destName == currentOrigin) {
-          addScore(r.originName, 3.2 * decay * timeBoost, '往返常去', 60);
-        } else {
-          addScore(r.destName, 1.4 * decay * timeBoost, '曾经到过', 40);
-        }
-      }
+    final recent = history(data, network, cityId, nowMs);
+    final historic = ranker?.rank(recent, currentOrigin, nowMs) ?? historyPolicy(recent, currentOrigin, nowMs);
+    for (final e in historic.entries) {
+      addScore(e.key, e.value.score, e.value.reason, e.value.priority);
     }
 
     // 3) 常用通勤方案与最近查询（仅上海）
@@ -170,12 +156,6 @@ class CommuteMentalModel {
       return c != 0 ? c : a.key.compareTo(b.key);
     }
 
-    if (personal && data.preferences.neuralRanking && ranker != null && ranker.ready) {
-      final shortlist = scores.entries.toList()..sort(order);
-      for (final e in shortlist.take(24)) {
-        scores[e.key] = e.value * (1 + ranker.adjustment(currentOrigin, e.key, nowMs));
-      }
-    }
     final ranked = scores.entries.toList()..sort(order);
     final out = <SmartDestination>[];
     for (final e in ranked.take(limit)) {

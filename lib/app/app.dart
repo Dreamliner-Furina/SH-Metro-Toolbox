@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../data/models/models.dart';
+import '../data/fleet/city_fleets.dart';
+import '../data/fleet/fleet_database.dart';
 import '../design/glyphs.dart';
 import '../design/tokens.dart';
 import '../features/fare/fare_page.dart';
@@ -111,6 +113,10 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin, Wid
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+      _prefetchEpoch++;
+      ToolboxScope.read(context).clearSession();
+    }
     if (state == AppLifecycleState.resumed) {
       _syncAutoCaptures();
       if (mounted) {
@@ -159,8 +165,40 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin, Wid
     NavigationDockDestination(glyph: G.train, label: '车辆'),
   ];
 
+  int _prefetchEpoch = 0;
+  void _anticipate(int i) {
+    final ctl = ToolboxScope.read(context);
+    final epoch = ++_prefetchEpoch;
+    if (!ctl.learningEnabled) return;
+    final next = ctl.navigation.visit(_tab, i);
+    if (next != 1 && next != 3) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      bool valid() =>
+          mounted &&
+          epoch == _prefetchEpoch &&
+          ctl.learningEnabled &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+          (ModalRoute.of(context)?.isCurrent ?? true);
+      if (!valid()) return;
+      if (next == 1) {
+        final route = ctl.calcRoute();
+        if (route != null) ctl.network.fewestTransfersRoute(route.originID, route.destinationID);
+      } else {
+        final city = ctl.fleetCity ?? ctl.detectedCityId;
+        final line = ctl.fleetLine ?? CityFleetDatabase.lineNamesForCity(city).firstOrNull;
+        if (line == null) return;
+        for (final s in CityFleetDatabase.seriesByLine(city, line).take(2)) {
+          if (!mounted || !valid()) return;
+          final path = MetroFleetDatabase.headAssetPath(s.headAssetName);
+          if (path != null) await precacheImage(AssetImage(path), context, onError: (_, _) {});
+        }
+      }
+    });
+  }
+
   void _select(int i) {
     if (i == _tab) return;
+    _anticipate(i);
     FocusManager.instance.primaryFocus?.unfocus();
     _direction = i > _tab ? 1 : -1;
     if (context.reduceMotion || _visited.contains(i)) {

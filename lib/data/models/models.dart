@@ -122,6 +122,7 @@ class AppPreferences {
     this.reduceMotion = false,
     this.personalized = true,
     this.neuralRanking = true,
+    this.learnAfter = 0,
     this.autoPopAfterRideLog = true,
     this.autoRecordEnabled = false,
     this.autoRecordMode = AutoRecordMode.auto,
@@ -139,6 +140,7 @@ class AppPreferences {
   final bool reduceMotion;
   final bool personalized;
   final bool neuralRanking;
+  final int learnAfter;
   final bool autoPopAfterRideLog;
   final bool autoRecordEnabled;
   final AutoRecordMode autoRecordMode;
@@ -155,6 +157,7 @@ class AppPreferences {
     bool? reduceMotion,
     bool? personalized,
     bool? neuralRanking,
+    int? learnAfter,
     bool? autoPopAfterRideLog,
     bool? autoRecordEnabled,
     AutoRecordMode? autoRecordMode,
@@ -171,6 +174,7 @@ class AppPreferences {
     reduceMotion: reduceMotion ?? this.reduceMotion,
     personalized: personalized ?? this.personalized,
     neuralRanking: neuralRanking ?? this.neuralRanking,
+    learnAfter: learnAfter ?? this.learnAfter,
     autoPopAfterRideLog: autoPopAfterRideLog ?? this.autoPopAfterRideLog,
     autoRecordEnabled: autoRecordEnabled ?? this.autoRecordEnabled,
     autoRecordMode: autoRecordMode ?? this.autoRecordMode,
@@ -190,6 +194,7 @@ class AppPreferences {
     'reduceMotion': reduceMotion,
     'personalized': personalized,
     'neuralRanking': neuralRanking,
+    'learnAfter': learnAfter,
     'autoPopAfterRideLog': autoPopAfterRideLog,
     'autoRecordEnabled': autoRecordEnabled,
     'autoRecordMode': autoRecordMode.raw,
@@ -210,6 +215,7 @@ class AppPreferences {
       reduceMotion: _bool(j['reduceMotion'], false),
       personalized: _bool(j['personalized'], true),
       neuralRanking: _bool(j['neuralRanking'], true),
+      learnAfter: _int(j['learnAfter'], 0),
       autoPopAfterRideLog: _bool(j['autoPopAfterRideLog'], true),
       autoRecordEnabled: _bool(j['autoRecordEnabled'], false),
       autoRecordMode: _enumBy(AutoRecordMode.values, (e) => e.raw, j['autoRecordMode'], AutoRecordMode.auto),
@@ -503,6 +509,7 @@ class PassRideRecord {
     required this.originName,
     required this.destName,
     required this.singleFare,
+    this.syntheticReturn = false,
     this.hasBusBefore = false,
     this.hasBusAfter = false,
     this.busFare = 2.0,
@@ -517,6 +524,7 @@ class PassRideRecord {
   final String originName;
   final String destName;
   final int singleFare;
+  final bool syntheticReturn;
   final bool hasBusBefore;
   final bool hasBusAfter;
   final double busFare;
@@ -551,6 +559,7 @@ class PassRideRecord {
         originName: originName ?? this.originName,
         destName: destName ?? this.destName,
         singleFare: singleFare ?? this.singleFare,
+        syntheticReturn: syntheticReturn && (date == null || date == this.date),
         hasBusBefore: hasBusBefore ?? this.hasBusBefore,
         hasBusAfter: hasBusAfter ?? this.hasBusAfter,
         busFare: busFare ?? this.busFare,
@@ -565,6 +574,7 @@ class PassRideRecord {
         'originName': originName,
         'destName': destName,
         'singleFare': singleFare,
+        if (syntheticReturn) 'syntheticReturn': true,
         'hasBusBefore': hasBusBefore,
         'hasBusAfter': hasBusAfter,
         'busFare': busFare,
@@ -581,6 +591,7 @@ class PassRideRecord {
       originName: _str(j['originName'], ''),
       destName: _str(j['destName'], ''),
       singleFare: _int(j['singleFare'], 3),
+      syntheticReturn: _bool(j['syntheticReturn'], false),
       hasBusBefore: _bool(j['hasBusBefore'], false),
       hasBusAfter: _bool(j['hasBusAfter'], false),
       busFare: _dbl(j['busFare'], 2.0),
