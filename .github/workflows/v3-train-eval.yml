@@ -31,7 +31,6 @@ jobs:
         if: ${{ steps.cfg.outputs.mode != 'off' }}
         with:
           python-version: '3.11'
-          cache: 'pip'
       - name: Install PyTorch CPU & NumPy
         if: ${{ steps.cfg.outputs.mode != 'off' }}
         run: |
