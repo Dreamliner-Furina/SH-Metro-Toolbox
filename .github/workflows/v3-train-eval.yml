@@ -61,6 +61,11 @@ jobs:
         run: |
           mkdir -p ml/reports/amie_arena
           python ml/amie_arena.py --train-users 1200 --val-users 180 --eval-users 80 --epochs 8 --out-dir ml/reports/amie_arena
+      - name: Run AMIE Final Production Pretraining, Resume Check, Export & Locked Held-Out Eval
+        if: ${{ steps.cfg.outputs.mode == 'amie_final' }}
+        run: |
+          mkdir -p ml/reports/amie_final assets/models test/fixtures
+          python ml/train_amie_final.py --d-model 48 --n-heads 4 --ff-dim 96 --n-loops 2 --train-users 2400 --val-users 300 --stage1-epochs 8 --total-epochs 14
       - name: Run Full Pretraining, Resume Check, Export & Locked Held-Out Eval
         if: ${{ steps.cfg.outputs.mode == 'full' }}
         run: |
@@ -80,7 +85,7 @@ jobs:
           path: |
             ml/reports/
             ml/checkpoints/*/train_log.json
-            ml/checkpoints/v3_final/best.pt
-            assets/models/trip_transformer_v3.bin
-            test/fixtures/trip_transformer_v3_parity.json
+            ml/checkpoints/amie_final/best.pt
+            assets/models/amie_foundation.bin
+            test/fixtures/amie_parity.json
           if-no-files-found: ignore
