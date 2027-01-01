@@ -56,6 +56,11 @@ jobs:
           for m in v3_tiny v3_base v3_wide v3_base_loop1 v3_base_loop3 v3_base_nograph v3_base_noptr; do
             python ml/eval_ablation.py --ckpt "ml/checkpoints/${m}/best.pt" --n-users 60 --out-json "ml/reports/dev_${m}.json"
           done
+      - name: Run AMIE Multi-Paradigm Arena (Bayes vs GRU vs ANP vs JEPA vs Scale Pareto vs Hybrid)
+        if: ${{ steps.cfg.outputs.mode == 'arena' }}
+        run: |
+          mkdir -p ml/reports/amie_arena
+          python ml/amie_arena.py --train-users 1200 --val-users 180 --eval-users 80 --epochs 8 --out-dir ml/reports/amie_arena
       - name: Run Full Pretraining, Resume Check, Export & Locked Held-Out Eval
         if: ${{ steps.cfg.outputs.mode == 'full' }}
         run: |
