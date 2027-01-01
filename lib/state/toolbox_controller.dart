@@ -173,6 +173,10 @@ class ToolboxController extends ChangeNotifier {
 
   void deleteProfile(String id) => _commit((d) => d.copyWith(savedProfiles: d.savedProfiles.where((p) => p.id != id).toList()));
 
+  void restoreProfile(SavedCommuteProfile p) => _commit(
+    (d) => d.copyWith(savedProfiles: [p, ...d.savedProfiles.where((x) => x.id != p.id)].take(24).toList()),
+  );
+
   MonthlyPassSnapshot recordCurrentPassSnapshot([String note = '']) {
     final d = _state;
     final ev = engine.evaluate(d);
@@ -193,6 +197,10 @@ class ToolboxController extends ChangeNotifier {
   }
 
   void deletePassSnapshot(String id) => _commit((d) => d.copyWith(passSnapshots: d.passSnapshots.where((s) => s.id != id).toList()));
+
+  void restorePassSnapshot(MonthlyPassSnapshot s) => _commit(
+    (d) => d.copyWith(passSnapshots: [s, ...d.passSnapshots.where((x) => x.id != s.id)].take(36).toList()),
+  );
 
   // MARK: - 已购次卡与乘车登记
 
@@ -261,6 +269,10 @@ class ToolboxController extends ChangeNotifier {
 
   void updateRideRecord(PassRideRecord r) => _commit((d) => engine.updateRideRecord(d, r));
   void deleteRideRecord(String id) => _commit((d) => d.copyWith(rideLogs: d.rideLogs.where((r) => r.id != id).toList()));
+  void restoreRideRecord(PassRideRecord r) => _commit((d) {
+    final list = [r, ...d.rideLogs.where((x) => x.id != r.id)]..sort((a, b) => b.date.compareTo(a.date));
+    return d.copyWith(rideLogs: list);
+  });
   void clearRideLogs() => _commit((d) => d.copyWith(rideLogs: const []));
 
   // MARK: - 到期留存卡
@@ -353,6 +365,21 @@ class ToolboxController extends ChangeNotifier {
     _commit(
       (d) => d.copyWith(
         trainCheckIns: d.trainCheckIns.map((r) => r.trainNumber.toUpperCase() == clean ? r.copyWith(note: note.trim()) : r).toList(),
+      ),
+    );
+  }
+
+  void incrementTrainRideCount(String number, [int delta = 1]) {
+    final clean = number.trim().toUpperCase();
+    _commit(
+      (d) => d.copyWith(
+        trainCheckIns: d.trainCheckIns
+            .map(
+              (r) => r.trainNumber.toUpperCase() == clean
+                  ? r.copyWith(rideCount: (r.rideCount + delta).clamp(1, 999), lastRiddenAt: nowMillis())
+                  : r,
+            )
+            .toList(),
       ),
     );
   }

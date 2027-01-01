@@ -1,8 +1,9 @@
-// 页面骨架：大标题随滚动收拢进液态玻璃顶栏；右上角统一为「设置」玻璃按钮；子页左上统一返回。
-// 底部 Toast（Sonner 风格）：在底栏与安全区上方弹出、最多堆叠 3 条、可下滑关闭，永不遮挡顶部导航。
+// 页面骨架：大标题随滚动错峰收拢进毛玻璃顶栏；右上角统一为「设置」玻璃按钮；子页左上统一返回。
+// 紧凑确认弹窗（含向右滑动确认）与底部智能 Toast（自动避让抽屉与底栏，支持撤销动作）。
 
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
@@ -23,6 +24,8 @@ class AppPage extends StatefulWidget {
     this.showBack = false,
     this.bottomInset = 0,
     this.header,
+    this.floatingBottom,
+    this.maxWidth = LayoutToken.maxPage,
   });
 
   final String title;
@@ -32,6 +35,8 @@ class AppPage extends StatefulWidget {
   final bool showBack;
   final double bottomInset;
   final Widget? header; // 标题下方的固定区域（如线路选择条）
+  final Widget? floatingBottom; // 悬浮于底栏上方的操作条（如批量打卡状态条）
+  final double maxWidth;
 
   @override
   State<AppPage> createState() => _AppPageState();
@@ -60,7 +65,7 @@ class _AppPageState extends State<AppPage> {
     final top = MediaQuery.paddingOf(context).top;
     final bottom = MediaQuery.paddingOf(context).bottom + widget.bottomInset;
     final barH = top + 56;
-    final side = math.max(0.0, (MediaQuery.sizeOf(context).width - LayoutToken.maxPage) / 2);
+    final side = math.max(0.0, (MediaQuery.sizeOf(context).width - widget.maxWidth) / 2);
     return ColoredBox(
       color: c.canvas,
       child: Stack(
@@ -75,14 +80,18 @@ class _AppPageState extends State<AppPage> {
                 sliver: SliverToBoxAdapter(
                   child: ValueListenableBuilder<double>(
                     valueListenable: _collapse,
-                    builder: (_, t, child) => Opacity(
-                      opacity: 1 - t,
-                      child: Transform.scale(
-                        alignment: Alignment.centerLeft,
-                        scale: context.reduceMotion ? 1 : 1 - 0.06 * t,
-                        child: child,
-                      ),
-                    ),
+                    builder: (_, t, child) {
+                      // 大标题在前 55% 滚动内淡出，避免与居中收拢标题同时出现重影。
+                      final largeOpacity = (1 - t / 0.55).clamp(0.0, 1.0);
+                      return Opacity(
+                        opacity: largeOpacity,
+                        child: Transform.scale(
+                          alignment: Alignment.centerLeft,
+                          scale: context.reduceMotion ? 1 : 1 - 0.05 * t,
+                          child: child,
+                        ),
+                      );
+                    },
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -108,7 +117,7 @@ class _AppPageState extends State<AppPage> {
               ),
             ],
           ),
-          // 顶栏：滚动后浮现液态玻璃 + 收拢标题
+          // 顶栏：滚动后浮现毛玻璃遮罩 + 错峰收拢标题，防止下方文字与按钮撞字。
           Positioned(
             left: 0,
             right: 0,
@@ -116,68 +125,83 @@ class _AppPageState extends State<AppPage> {
             height: barH,
             child: ValueListenableBuilder<double>(
               valueListenable: _collapse,
-              builder: (_, t, _) => Stack(
-                children: [
-                  IgnorePointer(
-                    child: Opacity(
-                      opacity: t,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [c.canvas, c.canvas.withValues(alpha: 0.92), c.canvas.withValues(alpha: 0)],
-                            stops: const [0, 0.7, 1],
+              builder: (_, t, _) {
+                final smallOpacity = ((t - 0.50) / 0.50).clamp(0.0, 1.0);
+                final barAlpha = (t * 1.15).clamp(0.0, 1.0);
+                return Stack(
+                  children: [
+                    if (barAlpha > 0.01)
+                      IgnorePointer(
+                        child: ClipRect(
+                          child: BackdropFilter(
+                            filter: ui.ImageFilter.blur(
+                              sigmaX: context.reduceMotion ? 0 : 18 * barAlpha,
+                              sigmaY: context.reduceMotion ? 0 : 18 * barAlpha,
+                            ),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: c.canvas.withValues(alpha: (context.reduceMotion ? 0.98 : 0.84) * barAlpha),
+                                border: Border(
+                                  bottom: BorderSide(color: c.separator.withValues(alpha: 0.7 * smallOpacity), width: 0.5),
+                                ),
+                              ),
+                              child: const SizedBox.expand(),
+                            ),
                           ),
                         ),
-                        child: const SizedBox.expand(),
                       ),
-                    ),
-                  ),
-                  Positioned(
-                    left: side + Gap.x2,
-                    right: side + Gap.x2,
-                    bottom: 4,
-                    height: 48,
-                    child: Row(
-                      children: [
-                        if (widget.showBack)
-                          GlassIconButton(glyph: G.back, label: '返回', onTap: () => Navigator.of(context).maybePop())
-                        else
-                          const SizedBox(width: Gap.x2),
-                        Expanded(
-                          child: IgnorePointer(
-                            ignoring: t < .9,
-                            child: GestureDetector(
-                              onTap: () => context.reduceMotion
-                                  ? _scroll.jumpTo(0)
-                                  : _scroll.animateTo(0, duration: Motion.slow, curve: Motion.standard),
-                              child: Opacity(
-                                opacity: t,
-                                child: Transform.translate(
-                                  offset: Offset(0, context.reduceMotion ? 0 : 6 * (1 - t)),
-                                  child: Center(
-                                    child: Text(
-                                      widget.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppText.headline.copyWith(color: c.label),
+                    Positioned(
+                      left: side + Gap.x2,
+                      right: side + Gap.x2,
+                      bottom: 4,
+                      height: 48,
+                      child: Row(
+                        children: [
+                          if (widget.showBack)
+                            GlassIconButton(glyph: G.back, label: '返回', onTap: () => Navigator.of(context).maybePop())
+                          else
+                            const SizedBox(width: Gap.hit),
+                          Expanded(
+                            child: IgnorePointer(
+                              ignoring: smallOpacity < 0.8,
+                              child: GestureDetector(
+                                onTap: () => context.reduceMotion
+                                    ? _scroll.jumpTo(0)
+                                    : _scroll.animateTo(0, duration: Motion.slow, curve: Motion.standard),
+                                child: Opacity(
+                                  opacity: smallOpacity,
+                                  child: Transform.translate(
+                                    offset: Offset(0, context.reduceMotion ? 0 : 6 * (1 - smallOpacity)),
+                                    child: Center(
+                                      child: Text(
+                                        widget.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppText.headline.copyWith(color: c.label),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                        ...widget.actions,
-                        if (widget.actions.isEmpty) const SizedBox(width: Gap.hit),
-                      ],
+                          ...widget.actions,
+                          if (widget.actions.isEmpty) const SizedBox(width: Gap.hit),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                  ],
+                );
+              },
             ),
           ),
+          if (widget.floatingBottom != null)
+            Positioned(
+              left: side + Gap.page,
+              right: side + Gap.page,
+              bottom: bottom + Gap.x2,
+              child: widget.floatingBottom!,
+            ),
         ],
       ),
     );
@@ -185,77 +209,181 @@ class _AppPageState extends State<AppPage> {
 }
 
 /// 子页面推入：prism 的卡片路由（iOS 式视差推入 + 边缘手势返回）。
-Future<T?> pushPage<T>(BuildContext context, WidgetBuilder builder) => Navigator.of(context).push<T>(
-  context.reduceMotion
-      ? PageRouteBuilder<T>(
-          transitionDuration: Duration.zero,
-          reverseTransitionDuration: Duration.zero,
-          pageBuilder: (context, _, _) => builder(context),
-        )
-      : CardPageRoute<T>(builder: builder),
-);
+Future<T?> pushPage<T>(BuildContext context, WidgetBuilder builder) {
+  final toaster = Toaster.maybeOf(context);
+  toaster?.pushOverlay(isModal: false);
+  return Navigator.of(context)
+      .push<T>(
+        context.reduceMotion
+            ? PageRouteBuilder<T>(
+                transitionDuration: Duration.zero,
+                reverseTransitionDuration: Duration.zero,
+                pageBuilder: (context, _, _) => builder(context),
+              )
+            : CardPageRoute<T>(builder: builder),
+      )
+      .whenComplete(() => toaster?.popOverlay(isModal: false));
+}
 
-/// 底部抽屉（prism：吸附、拖拽跟手、速度阈值关闭）。
+/// 底部抽屉（prism：吸附、拖拽跟手、速度阈值关闭），自动收起旧 Toast 防止穿模遮挡。
 Future<T?> openSheet<T>(BuildContext context, WidgetBuilder builder) {
-  if (!context.reduceMotion) return showSheet<T>(context: context, builder: builder);
-  return showGeneralDialog<T>(
+  final toaster = Toaster.maybeOf(context);
+  toaster?.pushOverlay(isModal: true);
+  final Future<T?> fut;
+  if (!context.reduceMotion) {
+    fut = showSheet<T>(context: context, builder: builder);
+  } else {
+    fut = showGeneralDialog<T>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: '关闭',
+      transitionDuration: Duration.zero,
+      pageBuilder: (ctx, _, _) => SafeArea(
+        bottom: false,
+        child: Padding(
+          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: ClipRSuperellipse(
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
+              child: builder(ctx),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+  return fut.whenComplete(() => toaster?.popOverlay(isModal: true));
+}
+
+/// 紧凑悬浮确认弹窗：按内容自适应高度，不再撑满半屏；采用「向右滑动确认」防误触。
+Future<bool> confirmRemoval(
+  BuildContext context,
+  String action, {
+  String? message,
+  String confirmLabel = '滑动确认清除',
+}) async {
+  final toaster = Toaster.maybeOf(context);
+  toaster?.pushOverlay(isModal: true);
+  final reduce = context.reduceMotion;
+  final result = await showGeneralDialog<bool>(
     context: context,
     barrierDismissible: true,
     barrierLabel: '关闭',
-    transitionDuration: Duration.zero,
-    pageBuilder: (ctx, _, _) => SafeArea(
-      bottom: false,
-      child: Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+    barrierColor: const Color(0x73000000),
+    transitionDuration: reduce ? Duration.zero : const Duration(milliseconds: 260),
+    transitionBuilder: (ctx, anim, _, child) {
+      if (reduce) return child;
+      final curved = CurvedAnimation(parent: anim, curve: Motion.emphasized, reverseCurve: Motion.exit);
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(begin: const Offset(0, 0.14), end: Offset.zero).animate(curved),
+          child: child,
+        ),
+      );
+    },
+    pageBuilder: (ctx, _, _) {
+      final c = ctx.c;
+      return SafeArea(
         child: Align(
           alignment: Alignment.bottomCenter,
-          child: ClipRSuperellipse(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
-            child: builder(ctx),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.x3, Gap.x4, Gap.x3, Gap.x3),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: c.elev1,
+                  shape: squircle(Radii.sheet) as OutlinedBorder,
+                  shadows: [
+                    BoxShadow(
+                      color: c.isDark ? const Color(0x77000000) : const Color(0x220E2238),
+                      blurRadius: 28,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: ClipRSuperellipse(
+                  borderRadius: BorderRadius.circular(Radii.sheet),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(Gap.x5, Gap.x4, Gap.x4, Gap.x4),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            Container(
+                              width: 34,
+                              height: 34,
+                              decoration: ShapeDecoration(
+                                color: c.danger.withValues(alpha: c.isDark ? 0.20 : 0.11),
+                                shape: squircle(11) as OutlinedBorder,
+                              ),
+                              child: Center(child: GlyphIcon(G.trash, size: 18, color: c.danger)),
+                            ),
+                            const SizedBox(width: Gap.x3),
+                            Expanded(
+                              child: Text(
+                                '$action？',
+                                style: AppText.headline.copyWith(color: c.label),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            Pressable(
+                              onTap: () => Navigator.of(ctx).pop(false),
+                              semanticLabel: '关闭',
+                              child: SizedBox.square(
+                                dimension: Gap.hit,
+                                child: Center(
+                                  child: Container(
+                                    width: 30,
+                                    height: 30,
+                                    decoration: BoxDecoration(color: c.elev2, shape: BoxShape.circle),
+                                    child: Center(child: GlyphIcon(G.close, size: 14, color: c.label2)),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (message != null && message.isNotEmpty) ...[
+                          const SizedBox(height: Gap.x1),
+                          Padding(
+                            padding: const EdgeInsets.only(right: Gap.x2),
+                            child: Text(message, style: AppText.footnote.copyWith(color: c.label2, height: 1.45)),
+                          ),
+                        ],
+                        const SizedBox(height: Gap.x4),
+                        SlideToConfirm(
+                          label: confirmLabel,
+                          onConfirmed: () => Navigator.of(ctx).pop(true),
+                        ),
+                        const SizedBox(height: Gap.x2),
+                        MorphButton(
+                          label: '取消',
+                          tone: ButtonTone.secondary,
+                          onPressed: () {
+                            Navigator.of(ctx).pop(false);
+                            return false;
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
-      ),
-    ),
-  );
+      );
+    },
+  ).whenComplete(() => toaster?.popOverlay(isModal: true));
+  return result ?? false;
 }
-
-Future<bool> confirmRemoval(BuildContext context, String action) async =>
-    await openSheet<bool>(
-      context,
-      (ctx) => SheetBody(
-        title: '$action？',
-        child: Padding(
-          padding: const EdgeInsets.all(Gap.x4),
-          child: Row(
-            children: [
-              Expanded(
-                child: MorphButton(
-                  label: '取消',
-                  tone: ButtonTone.secondary,
-                  onPressed: () {
-                    Navigator.of(ctx).pop(false);
-                    return false;
-                  },
-                ),
-              ),
-              const SizedBox(width: Gap.x3),
-              Expanded(
-                child: MorphButton(
-                  label: '确认清除',
-                  glyph: G.trash,
-                  tone: ButtonTone.danger,
-                  onPressed: () {
-                    Navigator.of(ctx).pop(true);
-                    return false;
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ) ??
-    false;
 
 /// 抽屉内容的统一外框：标题 + 关闭 + 内容。
 class SheetBody extends StatelessWidget {
@@ -313,11 +441,18 @@ class SheetBody extends StatelessWidget {
 
 enum ToastKind { success, info, error }
 
+class ToastAction {
+  const ToastAction({required this.label, required this.onTap});
+  final String label;
+  final VoidCallback onTap;
+}
+
 class _Toast {
-  _Toast(this.id, this.text, this.kind);
+  _Toast(this.id, this.text, this.kind, this.action);
   final int id;
   final String text;
   final ToastKind kind;
+  final ToastAction? action;
 }
 
 class Toaster extends StatefulWidget {
@@ -326,6 +461,7 @@ class Toaster extends StatefulWidget {
   final double bottomOffset; // 底栏高度，Toast 在其上方 12dp 弹出
 
   static ToasterState of(BuildContext context) => context.findAncestorStateOfType<ToasterState>()!;
+  static ToasterState? maybeOf(BuildContext context) => context.findAncestorStateOfType<ToasterState>();
 
   @override
   State<Toaster> createState() => ToasterState();
@@ -336,11 +472,44 @@ class ToasterState extends State<Toaster> {
   final _leaving = <int>{};
   final _timers = <int, Timer>{};
   var _seq = 0;
+  int _modalDepth = 0;
+  int _subpageDepth = 0;
 
-  void show(String text, {ToastKind kind = ToastKind.success}) {
+  void pushOverlay({required bool isModal}) {
+    if (!mounted) return;
+    if (isModal) {
+      dismissAll();
+      setState(() => _modalDepth++);
+    } else {
+      setState(() => _subpageDepth++);
+    }
+  }
+
+  void popOverlay({required bool isModal}) {
+    if (!mounted) return;
+    setState(() {
+      if (isModal) {
+        _modalDepth = math.max(0, _modalDepth - 1);
+      } else {
+        _subpageDepth = math.max(0, _subpageDepth - 1);
+      }
+    });
+  }
+
+  void dismissAll() {
+    if (!mounted || _toasts.isEmpty) return;
+    for (final t in _timers.values) {
+      t.cancel();
+    }
+    _timers.clear();
+    _leaving.clear();
+    setState(_toasts.clear);
+  }
+
+  void show(String text, {ToastKind kind = ToastKind.success, ToastAction? action, Duration? duration}) {
     if (text.isEmpty) return;
     kind == ToastKind.error ? Haptic.reject() : Haptic.light();
-    final t = _Toast(_seq++, text, kind);
+    final t = _Toast(_seq++, text, kind, action);
     setState(() {
       _toasts.insert(0, t);
       while (_toasts.length > 3) {
@@ -349,7 +518,8 @@ class ToasterState extends State<Toaster> {
         _timers.remove(id)?.cancel();
       }
     });
-    _timers[t.id] = Timer(const Duration(milliseconds: 2600), () => dismiss(t.id));
+    final ms = duration ?? (action != null ? const Duration(milliseconds: 4000) : const Duration(milliseconds: 2600));
+    _timers[t.id] = Timer(ms, () => dismiss(t.id));
   }
 
   void dismiss(int id) {
@@ -380,33 +550,44 @@ class ToasterState extends State<Toaster> {
 
   @override
   Widget build(BuildContext context) {
-    final bottom =
-        math.max(MediaQuery.viewInsetsOf(context).bottom, MediaQuery.paddingOf(context).bottom + widget.bottomOffset) + Gap.x3;
+    final media = MediaQuery.of(context);
+    final side = math.max(Gap.page, (media.size.width - LayoutToken.maxPage) / 2 + Gap.page);
+    final useTop = _modalDepth > 0;
+    final effectiveDock = _subpageDepth > 0 ? 0.0 : widget.bottomOffset;
+    final bottom = math.max(media.viewInsets.bottom, media.padding.bottom + effectiveDock) + Gap.x3;
+    final top = media.padding.top + Gap.x2;
+
     return Stack(
       children: [
         widget.child,
         Positioned(
-          left: Gap.page,
-          right: Gap.page,
-          bottom: bottom,
+          left: side,
+          right: side,
+          top: useTop ? top : null,
+          bottom: useTop ? null : bottom,
           child: IgnorePointer(
             ignoring: _toasts.isEmpty,
             child: SizedBox(
               height: 64 + 2 * 10,
               child: Stack(
                 clipBehavior: Clip.none,
-                alignment: Alignment.bottomCenter,
+                alignment: useTop ? Alignment.topCenter : Alignment.bottomCenter,
                 children: [
                   for (var i = _toasts.length - 1; i >= 0; i--)
                     AnimatedSlide(
                       key: ValueKey(_toasts[i].id),
                       duration: Motion.base,
                       curve: Motion.exit,
-                      offset: _leaving.contains(_toasts[i].id) ? const Offset(0, .45) : Offset.zero,
+                      offset: _leaving.contains(_toasts[i].id) ? Offset(0, useTop ? -.45 : .45) : Offset.zero,
                       child: AnimatedOpacity(
                         opacity: _leaving.contains(_toasts[i].id) ? 0 : 1,
                         duration: Motion.fast,
-                        child: _ToastCard(toast: _toasts[i], depth: i, onDismiss: () => dismiss(_toasts[i].id)),
+                        child: _ToastCard(
+                          toast: _toasts[i],
+                          depth: i,
+                          fromTop: useTop,
+                          onDismiss: () => dismiss(_toasts[i].id),
+                        ),
                       ),
                     ),
                 ],
@@ -420,9 +601,10 @@ class ToasterState extends State<Toaster> {
 }
 
 class _ToastCard extends StatefulWidget {
-  const _ToastCard({required this.toast, required this.depth, required this.onDismiss});
+  const _ToastCard({required this.toast, required this.depth, required this.fromTop, required this.onDismiss});
   final _Toast toast;
   final int depth;
+  final bool fromTop;
   final VoidCallback onDismiss;
   @override
   State<_ToastCard> createState() => _ToastCardState();
@@ -473,16 +655,19 @@ class _ToastCardState extends State<_ToastCard> with TickerProviderStateMixin {
       ToastKind.info => (G.info, c.accentText),
       ToastKind.error => (G.close, c.danger),
     };
+    final action = widget.toast.action;
+    final dir = widget.fromTop ? -1.0 : 1.0;
     return AnimatedBuilder(
       animation: Listenable.merge([_in, _depth]),
       builder: (_, child) {
         final d = _depth.value;
         final appear = _in.value;
+        final dragDelta = widget.fromTop ? math.min(0.0, _drag) : math.max(0.0, _drag);
         return Transform.translate(
-          offset: Offset(0, (1 - appear) * 80 - d * 10 + math.max(0, _drag)),
+          offset: Offset(0, dir * ((1 - appear) * 72 - d * 10) + dragDelta),
           child: Transform.scale(
             scale: (1 - d * 0.05) * (0.92 + 0.08 * appear.clamp(0.0, 1.2)),
-            alignment: Alignment.topCenter,
+            alignment: widget.fromTop ? Alignment.bottomCenter : Alignment.topCenter,
             child: Opacity(opacity: (appear.clamp(0.0, 1.0) * (1 - d * 0.28)).clamp(0.0, 1.0), child: child),
           ),
         );
@@ -492,7 +677,9 @@ class _ToastCardState extends State<_ToastCard> with TickerProviderStateMixin {
         child: GestureDetector(
           onVerticalDragUpdate: (e) => setState(() => _drag += e.delta.dy),
           onVerticalDragEnd: (e) {
-            if (_drag > 36 || (e.primaryVelocity ?? 0) > 400) {
+            final v = e.primaryVelocity ?? 0;
+            final dismissed = widget.fromTop ? (_drag < -32 || v < -360) : (_drag > 36 || v > 400);
+            if (dismissed) {
               widget.onDismiss();
             } else {
               setState(() => _drag = 0);
@@ -502,7 +689,7 @@ class _ToastCardState extends State<_ToastCard> with TickerProviderStateMixin {
             radius: 22,
             child: Container(
               constraints: const BoxConstraints(minHeight: 52),
-              padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x3),
+              padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x2),
               child: Row(
                 children: [
                   Container(
@@ -520,6 +707,23 @@ class _ToastCardState extends State<_ToastCard> with TickerProviderStateMixin {
                       style: AppText.subhead.copyWith(color: c.label),
                     ),
                   ),
+                  if (action != null) ...[
+                    const SizedBox(width: Gap.x2),
+                    Pressable(
+                      onTap: () {
+                        action.onTap();
+                        widget.onDismiss();
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                        decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(14) as OutlinedBorder),
+                        child: Text(
+                          action.label,
+                          style: AppText.subhead.copyWith(color: c.accentText, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -531,7 +735,8 @@ class _ToastCardState extends State<_ToastCard> with TickerProviderStateMixin {
 }
 
 extension ToastX on BuildContext {
-  void toast(String text, {ToastKind kind = ToastKind.success}) => Toaster.of(this).show(text, kind: kind);
+  void toast(String text, {ToastKind kind = ToastKind.success, ToastAction? action, Duration? duration}) =>
+      Toaster.of(this).show(text, kind: kind, action: action, duration: duration);
 }
 
 /// 设置齿轮：四个根页同一位置、同一图标、同一语义。

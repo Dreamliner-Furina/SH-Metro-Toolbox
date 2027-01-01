@@ -22,8 +22,11 @@ class FleetPage extends StatefulWidget {
 
 enum _FleetMode { catalog, mine }
 
+enum _CatalogFilter { all, uncollected, collected }
+
 class _FleetPageState extends State<FleetPage> {
   _FleetMode _mode = _FleetMode.catalog;
+  _CatalogFilter _filter = _CatalogFilter.all;
   String _lineFilter = '1号线';
   final _search = TextEditingController();
   String _q = '';
@@ -144,7 +147,41 @@ class _FleetPageState extends State<FleetPage> {
               onTap: (i) => setState(() => _lineFilter = lines[i]),
             ),
             const SizedBox(height: Gap.x2),
-            _Gallery(key: ValueKey(_lineFilter), models: MetroFleetDatabase.seriesByLine[_lineFilter]!, checked: checkedNums),
+            Row(
+              children: [
+                for (final (f, label) in const [
+                  (_CatalogFilter.all, '全部'),
+                  (_CatalogFilter.uncollected, '未集齐'),
+                  (_CatalogFilter.collected, '已打卡'),
+                ]) ...[
+                  PillButton(
+                    label: label,
+                    tone: _filter == f ? ButtonTone.primary : ButtonTone.secondary,
+                    onTap: () => setState(() => _filter = f),
+                  ),
+                  const SizedBox(width: Gap.x2),
+                ],
+              ],
+            ),
+            const SizedBox(height: Gap.x2),
+            () {
+              final raw = MetroFleetDatabase.seriesByLine[_lineFilter]!;
+              final filtered = switch (_filter) {
+                _CatalogFilter.all => raw,
+                _CatalogFilter.uncollected => raw.where((s) => s.trainNumbers.any((n) => !checkedNums.contains(n.toUpperCase()))).toList(),
+                _CatalogFilter.collected => raw.where((s) => s.trainNumbers.any((n) => checkedNums.contains(n.toUpperCase()))).toList(),
+              };
+              if (filtered.isEmpty) {
+                return AppCard(
+                  child: EmptyHint(
+                    glyph: G.train,
+                    title: _filter == _CatalogFilter.collected ? '本线还没有打卡车型' : '本线车型已全部集齐',
+                    message: _filter == _CatalogFilter.collected ? '点选任意车型下的车号即可完成首次打卡' : '太强了，切换到「全部」查看完整车号库',
+                  ),
+                );
+              }
+              return _Gallery(key: ValueKey((_lineFilter, _filter)), models: filtered, checked: checkedNums);
+            }(),
           ] else if (records.isEmpty)
             const AppCard(
               child: EmptyHint(glyph: G.train, title: '还没有打卡的列车', message: '在车型总览里点按车号，或直接搜索车号'),
@@ -323,18 +360,8 @@ class _Gallery extends StatelessWidget {
   int count(MetroTrainSeries s) => s.trainNumbers.where((n) => checked.contains(n.toUpperCase())).length;
 
   void _inspect(BuildContext context, MetroTrainSeries series) {
-    final duration = context.reduceMotion ? Duration.zero : const Duration(milliseconds: 360);
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        transitionDuration: duration,
-        reverseTransitionDuration: duration,
-        transitionsBuilder: (_, a, _, child) => FadeTransition(
-          opacity: a.drive(CurveTween(curve: Motion.standard)),
-          child: child,
-        ),
-        pageBuilder: (_, _, _) => _ModelPage(series),
-      ),
-    );
+    // 统一使用 CardPageRoute，避免半透明淡出时两页文字重影，同时恢复 iOS/Android 边缘侧滑返回与 Hero 飞跃。
+    pushPage<void>(context, (_) => _ModelPage(series));
   }
 }
 
@@ -766,6 +793,30 @@ class _TrainDetailState extends State<_TrainDetail> {
                       '首次打卡',
                       '${first.year}.${first.month.toString().padLeft(2, '0')}.${first.day.toString().padLeft(2, '0')}',
                     ),
+                  if (rec != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '累计乘坐',
+                              style: AppText.subhead.copyWith(color: c.label2, fontWeight: FontWeight.w400),
+                            ),
+                          ),
+                          RollingNumber('${rec.rideCount}', style: AppText.num(17), color: c.label),
+                          Text(' 次', style: AppText.footnote.copyWith(color: c.label2)),
+                          const SizedBox(width: Gap.x2),
+                          PillButton(
+                            label: '+1 再遇',
+                            onTap: () {
+                              ctl.incrementTrainRideCount(widget.number);
+                              context.toast('${widget.number} 乘坐次数 +1');
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -783,7 +834,14 @@ class _TrainDetailState extends State<_TrainDetail> {
                 label: '取消打卡',
                 tone: ButtonTone.danger,
                 onPressed: () async {
-                  if (!await confirmRemoval(context, '清除 ${widget.number} 的打卡及备注') || !context.mounted) return false;
+                  if (!await confirmRemoval(
+                        context,
+                        '清除 ${widget.number} 的打卡及备注',
+                        message: '将移除该列车的累计乘坐记录与个人备注。',
+                      ) ||
+                      !context.mounted) {
+                    return false;
+                  }
                   ctl.removeTrainCheckIn(widget.number);
                   Navigator.of(context).pop();
                   context.toast('已取消 ${widget.number} 的打卡', kind: ToastKind.info);

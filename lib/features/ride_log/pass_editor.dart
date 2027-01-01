@@ -83,6 +83,38 @@ class _PassEditorState extends State<_PassEditor> {
                     canDec: true,
                     canInc: true,
                   ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: Gap.x1),
+                    child: Row(
+                      children: [
+                        for (final (i, item) in [
+                          ('今天', DateTime.now()),
+                          ('昨天', DateTime.now().subtract(const Duration(days: 1))),
+                          ('本月1日', DateTime(DateTime.now().year, DateTime.now().month, 1)),
+                          ('-7天', _act.subtract(const Duration(days: 7))),
+                        ].indexed) ...[
+                          if (i > 0) const SizedBox(width: 6),
+                          Expanded(
+                            child: Pressable(
+                              onTap: () => setState(() => _act = DateTime(item.$2.year, item.$2.month, item.$2.day)),
+                              child: Container(
+                                height: 30,
+                                alignment: Alignment.center,
+                                decoration: ShapeDecoration(color: c.elev1, shape: squircle(10) as OutlinedBorder),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                                    child: Text(item.$1, style: AppText.caption.copyWith(color: c.label2)),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                   _Row(
                     label: '有效天数',
                     value: '$_days 天',
@@ -127,7 +159,14 @@ class _PassEditorState extends State<_PassEditor> {
                 label: '清除当前次卡与乘车记录',
                 tone: ButtonTone.danger,
                 onPressed: () async {
-                  if (!await confirmRemoval(context, '清除次卡及乘车记录') || !context.mounted) return false;
+                  if (!await confirmRemoval(
+                        context,
+                        '清除次卡及乘车记录',
+                        message: '当前次卡与未归档的乘车日志将被清空，建议先在「次卡留存」保存纪念卡。',
+                      ) ||
+                      !context.mounted) {
+                    return false;
+                  }
                   ctl.resetPurchasedPass();
                   Navigator.of(context).pop();
                   return false;

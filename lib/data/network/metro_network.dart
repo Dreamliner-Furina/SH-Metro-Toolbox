@@ -75,12 +75,14 @@ class MetroTrackSegment {
     required this.fromID,
     required this.toID,
     required this.distanceKm,
+    this.waypoints = const [],
   });
   final String key;
   final int lineID;
   final int fromID;
   final int toID;
   final double distanceKm;
+  final List<(double, double)> waypoints;
 }
 
 class MetroLineTrackSection {
@@ -482,6 +484,8 @@ class _PermScore implements Comparable<_PermScore> {
 class MetroFullMapNetwork {
   MetroFullMapNetwork(String jsonText) {
     final root = jsonDecode(jsonText) as Map<String, dynamic>;
+    canvasWidth = ((root['width'] as num?) ?? 2400).toDouble();
+    canvasHeight = ((root['height'] as num?) ?? 1920).toDouble();
     final rawLines = (root['lines'] as List?) ?? const [];
     final rawStations = (root['stations'] as List?) ?? const [];
     final rawEdges = (root['edges'] as List?) ?? const [];
@@ -535,8 +539,13 @@ class MetroFullMapNetwork {
       if (u < 0 || v < 0 || u >= stations.length || v >= stations.length) continue;
       final lineName = lineID < lines.length ? lines[lineID].name : 'L$lineID';
       final key = canonicalSegmentKey(lineName, stations[u].name, stations[v].name);
+      final rawWaypoints = e is List && e.length > 4 && e[4] is List ? e[4] as List : const [];
+      final waypoints = <(double, double)>[
+        for (final pt in rawWaypoints)
+          if (pt is List && pt.length >= 2) ((pt[0] as num).toDouble(), (pt[1] as num).toDouble()),
+      ];
       if (!segMap.containsKey(key)) {
-        final seg = MetroTrackSegment(key: key, lineID: lineID, fromID: u, toID: v, distanceKm: dist);
+        final seg = MetroTrackSegment(key: key, lineID: lineID, fromID: u, toID: v, distanceKm: dist, waypoints: waypoints);
         segs.add(seg);
         segMap[key] = seg;
         byLine.putIfAbsent(lineID, () => []).add(seg);
@@ -556,6 +565,8 @@ class MetroFullMapNetwork {
     sectionsByLine = {for (final l in lines) l.id: _buildTrackSections(l, byLine[l.id] ?? const [], stations)};
   }
 
+  late final double canvasWidth;
+  late final double canvasHeight;
   late final List<FullMapLineInfo> lines;
   late final List<FullMapStation> stations;
   late final List<MetroTrackSegment> allSegments;

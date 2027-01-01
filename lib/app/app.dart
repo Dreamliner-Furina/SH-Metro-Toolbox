@@ -13,6 +13,7 @@ import '../features/fleet/fleet_page.dart';
 import '../features/home/home_page.dart';
 import '../features/map/map_page.dart';
 import '../state/toolbox_controller.dart';
+import '../widgets/core.dart';
 import '../widgets/page.dart';
 import 'l10n.dart';
 
@@ -58,6 +59,7 @@ class ToolboxApp extends StatelessWidget {
                 AppColorSchemeMode.dark => true,
                 AppColorSchemeMode.system => platformDark,
               };
+              final wide = size.width >= 840;
               return ViewScope(
                 size: size,
                 isMobile: size.width < 600,
@@ -70,7 +72,7 @@ class ToolboxApp extends StatelessWidget {
                       decoration: TextDecoration.none,
                     ),
                     child: Toaster(
-                      bottomOffset: NavigationDock.insetOf(context) - MediaQuery.paddingOf(context).bottom,
+                      bottomOffset: wide ? 0 : NavigationDock.insetOf(context) - MediaQuery.paddingOf(context).bottom,
                       child: child!,
                     ),
                   ),
@@ -128,7 +130,9 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final dockInset = NavigationDock.insetOf(context) - MediaQuery.paddingOf(context).bottom;
+    final size = MediaQuery.sizeOf(context);
+    final wide = size.width >= 840;
+    final dockInset = wide ? 0.0 : NavigationDock.insetOf(context) - MediaQuery.paddingOf(context).bottom;
     Widget page(int i) => switch (i) {
       0 => HomePage(bottomInset: dockInset, onJumpToMap: () => _select(2)),
       1 => FarePage(bottomInset: dockInset),
@@ -136,6 +140,32 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
       _ => FleetPage(bottomInset: dockInset),
     };
     final reduce = context.reduceMotion;
+    final content = AnimatedBuilder(
+      animation: _arrival,
+      builder: (_, child) {
+        final t = reduce ? 1.0 : Motion.standard.transform(_arrival.value);
+        return Opacity(
+          opacity: 0.55 + 0.45 * t,
+          child: Transform.translate(offset: Offset(16 * _direction * (1 - t), 0), child: child),
+        );
+      },
+      child: IndexedStack(
+        index: _tab,
+        sizing: StackFit.expand,
+        children: [
+          for (var i = 0; i < 4; i++)
+            TickerMode(
+              enabled: i == _tab,
+              child: ExcludeFocus(
+                excluding: i != _tab,
+                child: _visited.contains(i)
+                    ? ToolboxScope(controller: ToolboxScope.read(context), active: i == _tab, child: page(i))
+                    : const SizedBox.shrink(),
+              ),
+            ),
+        ],
+      ),
+    );
     return SafeArea(
       top: false,
       bottom: false,
@@ -143,81 +173,124 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
         color: context.c.canvas,
         child: LiquidGlassHost(
           enabled: !reduce,
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: AnimatedBuilder(
-                  animation: _arrival,
-                  builder: (_, child) {
-                    final t = reduce ? 1.0 : Motion.standard.transform(_arrival.value);
-                    return Opacity(
-                      opacity: 0.55 + 0.45 * t,
-                      child: Transform.translate(offset: Offset(16 * _direction * (1 - t), 0), child: child),
-                    );
-                  },
-                  child: IndexedStack(
-                    index: _tab,
-                    sizing: StackFit.expand,
-                    children: [
-                      for (var i = 0; i < 4; i++)
-                        TickerMode(
-                          enabled: i == _tab,
-                          child: ExcludeFocus(
-                            excluding: i != _tab,
-                            child: _visited.contains(i)
-                                ? ToolboxScope(controller: ToolboxScope.read(context), active: i == _tab, child: page(i))
-                                : const SizedBox.shrink(),
+          child: wide
+              ? Row(
+                  children: [
+                    _SideNavRail(destinations: _tabs, selectedIndex: _tab, onSelected: _select),
+                    Expanded(child: content),
+                  ],
+                )
+              : Stack(
+                  children: [
+                    Positioned.fill(child: content),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: reduce
+                          ? ColoredBox(
+                              color: context.c.elev1,
+                              child: SafeArea(
+                                top: false,
+                                child: SizedBox(
+                                  height: NavigationDock.heightOf(context),
+                                  child: Row(
+                                    children: [
+                                      for (final (i, d) in _tabs.indexed)
+                                        Expanded(
+                                          child: Semantics(
+                                            selected: _tab == i,
+                                            button: true,
+                                            child: GestureDetector(
+                                              behavior: HitTestBehavior.opaque,
+                                              onTap: () => _select(i),
+                                              child: Column(
+                                                mainAxisAlignment: MainAxisAlignment.center,
+                                                children: [
+                                                  GlyphIcon(d.glyph, size: 24, color: _tab == i ? context.c.accentText : context.c.label2),
+                                                  Text(
+                                                    d.label,
+                                                    style: AppText.footnote.copyWith(
+                                                      color: _tab == i ? context.c.accentText : context.c.label2,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            )
+                          : NavigationDock(destinations: _tabs, selectedIndex: _tab, onSelected: _select),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 平板 / 折叠屏展开 / 桌面端左侧玻璃导航轨，与手机底部 NavigationDock 共享同一套语义与状态。
+class _SideNavRail extends StatelessWidget {
+  const _SideNavRail({required this.destinations, required this.selectedIndex, required this.onSelected});
+  final List<NavigationDockDestination> destinations;
+  final int selectedIndex;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Container(
+      width: 92,
+      decoration: BoxDecoration(
+        color: c.elev1,
+        border: Border(right: BorderSide(color: c.separator, width: 0.5)),
+      ),
+      child: SafeArea(
+        right: false,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            for (final (i, d) in destinations.indexed)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 10),
+                child: Semantics(
+                  selected: selectedIndex == i,
+                  button: true,
+                  child: Pressable(
+                    onTap: () => onSelected(i),
+                    scale: 0.94,
+                    child: AnimatedContainer(
+                      duration: context.reduceMotion ? Duration.zero : Motion.base,
+                      width: 72,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      decoration: ShapeDecoration(
+                        color: selectedIndex == i ? c.accentSoft : const Color(0x00000000),
+                        shape: squircle(16) as OutlinedBorder,
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          GlyphIcon(d.glyph, size: 22, color: selectedIndex == i ? c.accentText : c.label2),
+                          const SizedBox(height: 4),
+                          Text(
+                            d.label,
+                            style: AppText.footnote.copyWith(
+                              color: selectedIndex == i ? c.accentText : c.label2,
+                              fontWeight: selectedIndex == i ? FontWeight.w600 : FontWeight.w400,
+                            ),
                           ),
-                        ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: reduce
-                    ? ColoredBox(
-                        color: context.c.elev1,
-                        child: SafeArea(
-                          top: false,
-                          child: SizedBox(
-                            height: NavigationDock.heightOf(context),
-                            child: Row(
-                              children: [
-                                for (final (i, d) in _tabs.indexed)
-                                  Expanded(
-                                    child: Semantics(
-                                      selected: _tab == i,
-                                      button: true,
-                                      child: GestureDetector(
-                                        behavior: HitTestBehavior.opaque,
-                                        onTap: () => _select(i),
-                                        child: Column(
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            GlyphIcon(d.glyph, size: 24, color: _tab == i ? context.c.accentText : context.c.label2),
-                                            Text(
-                                              d.label,
-                                              style: AppText.footnote.copyWith(
-                                                color: _tab == i ? context.c.accentText : context.c.label2,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      )
-                    : NavigationDock(destinations: _tabs, selectedIndex: _tab, onSelected: _select),
-              ),
-            ],
-          ),
+          ],
         ),
       ),
     );

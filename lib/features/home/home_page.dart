@@ -51,9 +51,18 @@ class HomePage extends StatelessWidget {
                   children: [
                     GlyphIcon(G.fare, size: 24, color: c.accentText),
                     const SizedBox(width: Gap.x2),
-                    Text('我的次卡', style: AppText.station.copyWith(color: c.label)),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('我的次卡', style: AppText.station.copyWith(color: c.label)),
+                          Text('追踪剩余次数、到期倒计时与实时回本进度', style: AppText.footnote.copyWith(color: c.label2)),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
+                const SizedBox(height: Gap.x3),
                 const MetroScene(),
                 const SizedBox(height: Gap.x4),
                 MorphButton(
@@ -144,7 +153,9 @@ class HomePage extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: Gap.x4),
+                const SizedBox(height: Gap.x3),
+                MiniMetroRail(progress: s.ridesProgress, color: c.accent),
+                const SizedBox(height: Gap.x2),
                 _ProgressLine(
                   label: '次数消耗',
                   value: s.ridesProgress,

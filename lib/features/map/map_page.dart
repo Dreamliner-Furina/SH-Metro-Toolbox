@@ -14,6 +14,7 @@ import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
 import '../settings/settings_page.dart';
+import 'metro_map_canvas.dart';
 
 class MapPage extends StatefulWidget {
   const MapPage({super.key, required this.bottomInset});
@@ -22,7 +23,7 @@ class MapPage extends StatefulWidget {
   State<MapPage> createState() => _MapPageState();
 }
 
-enum _MapMode { line, overview }
+enum _MapMode { line, networkMap, overview }
 
 class _MapPageState extends State<MapPage> {
   int _line = 1; // 默认 2 号线
@@ -95,6 +96,33 @@ class _MapPageState extends State<MapPage> {
       title: '线路',
       bottomInset: widget.bottomInset,
       actions: [SettingsAction(onTap: () => pushPage(context, (_) => const SettingsPage()))],
+      floatingBottom: _mode == _MapMode.line && _rangeStart != null
+          ? Glass(
+              radius: 20,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.x4, Gap.x2, Gap.x2, Gap.x2),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 10,
+                      height: 10,
+                      decoration: BoxDecoration(color: lineColor, shape: BoxShape.circle),
+                    ),
+                    const SizedBox(width: Gap.x2),
+                    Expanded(
+                      child: Text(
+                        '起点：${fm.station(_rangeStart!)!.name} · 请再选终点站',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    PillButton(label: '取消', onTap: () => setState(() => _rangeStart = null)),
+                  ],
+                ),
+              ),
+            )
+          : null,
       children: [
         AppCard(
           child: Column(
@@ -205,7 +233,7 @@ class _MapPageState extends State<MapPage> {
           ),
         const SizedBox(height: Gap.x2),
         Segmented<_MapMode>(
-          segments: const [(_MapMode.line, '线路打卡'), (_MapMode.overview, '全网总览')],
+          segments: const [(_MapMode.line, '线路打卡'), (_MapMode.networkMap, '路网图'), (_MapMode.overview, '全网总览')],
           value: _mode,
           onChanged: (m) => setState(() {
             _mode = m;
@@ -215,7 +243,12 @@ class _MapPageState extends State<MapPage> {
           }),
         ),
         const SizedBox(height: Gap.x2),
-        if (_mode == _MapMode.overview)
+        if (_mode == _MapMode.networkMap)
+          Entrance(
+            index: 0,
+            child: MetroMapCanvas(checked: checked, onJumpToStation: _showLine),
+          )
+        else if (_mode == _MapMode.overview)
           Entrance(
             index: 0,
             child: _Overview(checked: checked, onPick: _showLine),
@@ -276,7 +309,14 @@ class _MapPageState extends State<MapPage> {
                           label: pct == 100 ? '清空本线' : '全选本线',
                           tone: pct == 100 ? ButtonTone.danger : ButtonTone.secondary,
                           onTap: () async {
-                            if (pct == 100 && !await confirmRemoval(context, '清空${line.name}打卡')) return;
+                            if (pct == 100 &&
+                                !await confirmRemoval(
+                                  context,
+                                  '清空${line.name}打卡',
+                                  message: '将取消 ${line.name} 全部区间的点亮状态，不影响已登记的乘车日志。',
+                                )) {
+                              return;
+                            }
                             if (!context.mounted || _line != line.id) return;
                             setState(() => _rangeStart = null);
                             ctl.setEntireLineCheckIn(_line, pct != 100);
@@ -334,7 +374,14 @@ class _MapPageState extends State<MapPage> {
                 onPressed: checked.isEmpty
                     ? null
                     : () async {
-                        if (!await confirmRemoval(context, '清空全部路网打卡') || !context.mounted) return false;
+                        if (!await confirmRemoval(
+                              context,
+                              '清空全部路网打卡',
+                              message: '将重置全部 24 条线路的 ${checked.length} 个已点亮区间，此操作不可撤销。',
+                            ) ||
+                            !context.mounted) {
+                          return false;
+                        }
                         setState(() => _rangeStart = null);
                         ctl.clearAllMapCheckIns();
                         context.toast('已清空全部路网打卡', kind: ToastKind.info);

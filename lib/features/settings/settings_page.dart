@@ -2,9 +2,9 @@
 // 旧版顶部的「假电路原理图」与「方格底纹浓度」已移除。
 
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../data/models/models.dart';
@@ -18,6 +18,32 @@ import '../policy/policy_page.dart';
 
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
+
+  Future<void> _importFromClipboard() async {
+    final ctl = ToolboxScope.read(context);
+    try {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = clip?.text?.trim();
+      if (text == null || text.isEmpty) {
+        if (mounted) context.toast('剪贴板为空，请先复制备份 JSON', kind: ToastKind.info);
+        return;
+      }
+      final parsed = ctl.inspectBackup(text);
+      setState(() => _pending = parsed);
+    } on FormatException catch (e) {
+      if (mounted) context.toast(e.message, kind: ToastKind.error);
+    } catch (e) {
+      if (mounted) context.toast('读取失败：$e', kind: ToastKind.error);
+    }
+  }
+
+  Future<bool> _copyBackup() async {
+    final ctl = ToolboxScope.read(context);
+    final (json, summary) = ctl.encodeBackup();
+    await Clipboard.setData(ClipboardData(text: json));
+    if (mounted) context.toast('已复制备份 JSON · ${summary.overviewText}');
+    return true;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,13 +67,22 @@ class SettingsPage extends StatelessWidget {
               const SizedBox(height: Gap.x4),
               Text('强调色', style: AppText.subhead.copyWith(color: c.label2)),
               const SizedBox(height: Gap.x2),
-              Wrap(
-                spacing: Gap.x2,
-                runSpacing: Gap.x2,
-                children: [
-                  for (final p in RelayAccentPalette.values)
-                    _Swatch(palette: p, selected: p == prefs.relayPalette, onTap: () => ctl.setPalette(p)),
-                ],
+              LayoutBuilder(
+                builder: (context, box) {
+                  const cols = 3;
+                  final cellW = (box.maxWidth - Gap.x2 * (cols - 1)) / cols;
+                  return Wrap(
+                    spacing: Gap.x2,
+                    runSpacing: Gap.x3,
+                    children: [
+                      for (final p in RelayAccentPalette.values)
+                        SizedBox(
+                          width: cellW,
+                          child: _Swatch(palette: p, selected: p == prefs.relayPalette, onTap: () => ctl.setPalette(p)),
+                        ),
+                    ],
+                  );
+                },
               ),
             ],
           ),
@@ -79,7 +114,7 @@ class SettingsPage extends StatelessWidget {
         const SizedBox(height: Gap.x6),
         Center(
           child: Text(
-            '申通工具箱 2.1 · 24 线全路网 · 57 种在役车型 · 100% 离线',
+            '申通工具箱 2.2 · 24 线全路网 · 57 种在役车型 · 100% 离线',
             textAlign: TextAlign.center,
             style: AppText.footnote.copyWith(color: c.label3),
           ),
@@ -94,6 +129,32 @@ class _Swatch extends StatelessWidget {
   final RelayAccentPalette palette;
   final bool selected;
   final VoidCallback onTap;
+  Future<void> _importFromClipboard() async {
+    final ctl = ToolboxScope.read(context);
+    try {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = clip?.text?.trim();
+      if (text == null || text.isEmpty) {
+        if (mounted) context.toast('剪贴板为空，请先复制备份 JSON', kind: ToastKind.info);
+        return;
+      }
+      final parsed = ctl.inspectBackup(text);
+      setState(() => _pending = parsed);
+    } on FormatException catch (e) {
+      if (mounted) context.toast(e.message, kind: ToastKind.error);
+    } catch (e) {
+      if (mounted) context.toast('读取失败：$e', kind: ToastKind.error);
+    }
+  }
+
+  Future<bool> _copyBackup() async {
+    final ctl = ToolboxScope.read(context);
+    final (json, summary) = ctl.encodeBackup();
+    await Clipboard.setData(ClipboardData(text: json));
+    if (mounted) context.toast('已复制备份 JSON · ${summary.overviewText}');
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.c;
@@ -117,7 +178,11 @@ class _Swatch extends StatelessWidget {
                 border: Border.all(color: selected ? col : const Color(0x00000000), width: 2),
               ),
               child: Container(
-                decoration: BoxDecoration(color: col, shape: BoxShape.circle),
+                decoration: BoxDecoration(
+                  color: col,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: c.isDark ? const Color(0x38FFFFFF) : const Color(0x1A000000), width: 1),
+                ),
                 child: AnimatedOpacity(
                   opacity: selected ? 1 : 0,
                   duration: context.reduceMotion ? Duration.zero : Motion.base,
@@ -179,6 +244,32 @@ class _BackupPageState extends State<BackupPage> {
     } catch (e) {
       if (mounted) context.toast('读取失败：$e', kind: ToastKind.error);
     }
+  }
+
+  Future<void> _importFromClipboard() async {
+    final ctl = ToolboxScope.read(context);
+    try {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = clip?.text?.trim();
+      if (text == null || text.isEmpty) {
+        if (mounted) context.toast('剪贴板为空，请先复制备份 JSON', kind: ToastKind.info);
+        return;
+      }
+      final parsed = ctl.inspectBackup(text);
+      setState(() => _pending = parsed);
+    } on FormatException catch (e) {
+      if (mounted) context.toast(e.message, kind: ToastKind.error);
+    } catch (e) {
+      if (mounted) context.toast('读取失败：$e', kind: ToastKind.error);
+    }
+  }
+
+  Future<bool> _copyBackup() async {
+    final ctl = ToolboxScope.read(context);
+    final (json, summary) = ctl.encodeBackup();
+    await Clipboard.setData(ClipboardData(text: json));
+    if (mounted) context.toast('已复制备份 JSON · ${summary.overviewText}');
+    return true;
   }
 
   @override
@@ -248,6 +339,31 @@ class _BackupPageState extends State<BackupPage> {
                   return false;
                 },
               ),
+              const SizedBox(height: Gap.x2),
+              Row(
+                children: [
+                  Expanded(
+                    child: MorphButton(
+                      label: '复制备份',
+                      glyph: G.copy,
+                      tone: ButtonTone.secondary,
+                      successLabel: '已复制',
+                      onPressed: _copyBackup,
+                    ),
+                  ),
+                  const SizedBox(width: Gap.x2),
+                  Expanded(
+                    child: MorphButton(
+                      label: '从剪贴板恢复',
+                      tone: ButtonTone.secondary,
+                      onPressed: () async {
+                        await _importFromClipboard();
+                        return false;
+                      },
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -269,32 +385,23 @@ class _BackupPageState extends State<BackupPage> {
                         KeyValue('通勤路线', _pending!.$2.commuteRouteText),
                         Text(_pending!.$2.overviewText, style: AppText.footnote.copyWith(color: c.label2)),
                         const SizedBox(height: Gap.x3),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: MorphButton(
-                                label: '取消',
-                                tone: ButtonTone.secondary,
-                                onPressed: () {
-                                  setState(() => _pending = null);
-                                  return false;
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: Gap.x2),
-                            Expanded(
-                              child: MorphButton(
-                                label: '覆盖恢复',
-                                tone: ButtonTone.danger,
-                                onPressed: () {
-                                  ctl.restoreBackup(_pending!.$1);
-                                  setState(() => _pending = null);
-                                  context.toast('已从备份恢复');
-                                  return false;
-                                },
-                              ),
-                            ),
-                          ],
+                        SlideToConfirm(
+                          label: '向右滑动确认覆盖恢复',
+                          glyph: G.import_,
+                          onConfirmed: () {
+                            ctl.restoreBackup(_pending!.$1);
+                            setState(() => _pending = null);
+                            context.toast('已从备份恢复');
+                          },
+                        ),
+                        const SizedBox(height: Gap.x2),
+                        MorphButton(
+                          label: '取消',
+                          tone: ButtonTone.secondary,
+                          onPressed: () {
+                            setState(() => _pending = null);
+                            return false;
+                          },
                         ),
                       ],
                     ),

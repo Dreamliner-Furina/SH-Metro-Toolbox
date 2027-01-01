@@ -93,4 +93,13 @@ abstract final class G {
   static const flag = Glyph([GlyphPath('M6 20.5 V4 M6 4.5 H17 L14.5 8.5 L17 12.5 H6', role: GlyphRole.line)]);
   static const circle = Glyph([GlyphCircle(12, 12, 7)]);
   static const dot = Glyph([GlyphCircle(12, 12, 4, solid: true)]);
+  static const expand = Glyph([
+    GlyphPath('M15 4.5 H19.5 V9 M9 19.5 H4.5 V15', role: GlyphRole.line),
+    GlyphPath('M19.5 4.5 L14 10 M4.5 19.5 L10 14', role: GlyphRole.line),
+  ]);
+  static const arrowRight = Glyph([GlyphPath('M5 12 H19 M13.5 6.5 L19 12 L13.5 17.5', role: GlyphRole.line)], matchTextDirection: true);
+  static const copy = Glyph([
+    GlyphBox(8.5, 8.5, 19.5, 19.5, 2.5),
+    GlyphPath('M15.5 8.5 V6.5 a2 2 0 0 0 -2 -2 H6.5 a2 2 0 0 0 -2 2 V13.5 a2 2 0 0 0 2 2 H8.5', role: GlyphRole.detail),
+  ]);
 }

@@ -69,32 +69,37 @@ class AppColors {
     shadow: const Color(0x080E2238),
   );
 
-  static AppColors dark(Color seed) => AppColors(
-    isDark: true,
-    canvas: const Color(0xFF0B0F15),
-    elev1: const Color(0xFF161C25),
-    elev2: const Color(0xFF222B37),
-    elev3: const Color(0xFF303A47),
-    separator: const Color(0x1AFFFFFF),
-    label: const Color(0xFFF5F5F7),
-    label2: const Color(0xFFA1A1A8),
-    label3: const Color(0xFF909CAF),
-    accent: _toneFor(seed, 0.50),
-    accentText: _toneFor(seed, 0.74),
-    onAccent: const Color(0xFFFFFFFF),
-    accentSoft: _toneFor(seed, 0.60).withValues(alpha: 0.18),
-    success: const Color(0xFF4ED189),
-    warning: const Color(0xFFFFB054),
-    danger: const Color(0xFFFF6B6B),
-    shadow: const Color(0x00000000),
-  );
+  static AppColors dark(Color seed) {
+    final accent = _toneFor(seed, 0.50, isDark: true);
+    final accentText = _toneFor(seed, 0.74, isDark: true);
+    final accentSoftBase = _toneFor(seed, 0.60, isDark: true);
+    return AppColors(
+      isDark: true,
+      canvas: const Color(0xFF0B0F15),
+      elev1: const Color(0xFF161C25),
+      elev2: const Color(0xFF222B37),
+      elev3: const Color(0xFF303A47),
+      separator: const Color(0x1AFFFFFF),
+      label: const Color(0xFFF5F5F7),
+      label2: const Color(0xFFA1A1A8),
+      label3: const Color(0xFF909CAF),
+      accent: accent,
+      accentText: accentText,
+      onAccent: onLineColor(accent),
+      accentSoft: accentSoftBase.withValues(alpha: 0.18),
+      success: const Color(0xFF4ED189),
+      warning: const Color(0xFFFFB054),
+      danger: const Color(0xFFFF6B6B),
+      shadow: const Color(0x00000000),
+    );
+  }
 
   /// 把种子色调到指定 HSL 明度，用于在两种模式下得到对比度合格的强调色。
-  static Color _toneFor(Color seed, double lightness) {
+  static Color _toneFor(Color seed, double lightness, {bool isDark = false}) {
     final hsl = HSLColor.fromColor(seed);
     if (hsl.saturation < 0.08) {
-      // 石墨色：深色模式下不能用灰色大块做主按钮，改用中性的亮灰描边风格
-      return HSLColor.fromAHSL(1, hsl.hue, 0.04, lightness < 0.6 ? 0.28 : 0.82).toColor();
+      // 石墨色：浅色为沉稳深墨，深色为高对比银白（搭配深色字），避免在深色卡片上像禁用态。
+      return HSLColor.fromAHSL(1, hsl.hue, 0.04, isDark ? 0.86 : 0.24).toColor();
     }
     final darkBackground = lightness > .6;
     final bg = darkBackground ? const Color(0xFF26262A) : const Color(0xFFF0F0F3);

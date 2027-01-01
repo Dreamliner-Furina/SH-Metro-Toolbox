@@ -99,6 +99,7 @@ class PlannerPage extends StatelessWidget {
                         key: const ValueKey('st'),
                         children: [
                           StationPair(
+                            embedded: true,
                             origin: d.passOriginName,
                             dest: d.passDestName,
                             onPickOrigin: () async {
@@ -111,6 +112,7 @@ class PlannerPage extends StatelessWidget {
                             },
                             onSwap: ctl.swapPassStations,
                           ),
+                          const SizedBox(height: Gap.x2),
                           _StepRow(
                             label: '单程票价',
                             value: '¥${formatYuan(fare)}',
@@ -136,15 +138,37 @@ class PlannerPage extends StatelessWidget {
                 canDec: d.monthlyRides > 1,
                 canInc: d.monthlyRides < 150,
               ),
-              Wrap(
-                spacing: 6,
+              Row(
                 children: [
-                  for (final n in const [22, 30, 44, 60, 90])
-                    PillButton(
-                      label: '$n 次',
-                      tone: d.monthlyRides == n ? ButtonTone.primary : ButtonTone.secondary,
-                      onTap: () => ctl.setMonthlyRides(n),
+                  for (final (i, n) in const [22, 30, 44, 60, 90].indexed) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    Expanded(
+                      child: Pressable(
+                        onTap: () => ctl.setMonthlyRides(n),
+                        child: Container(
+                          height: 36,
+                          alignment: Alignment.center,
+                          decoration: ShapeDecoration(
+                            color: d.monthlyRides == n ? c.accent : c.accentSoft,
+                            shape: squircle(18) as OutlinedBorder,
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 6),
+                              child: Text(
+                                '$n 次',
+                                style: AppText.subhead.copyWith(
+                                  color: d.monthlyRides == n ? c.onAccent : c.accentText,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
+                  ],
                 ],
               ),
               const SizedBox(height: Gap.x3),
@@ -286,7 +310,14 @@ class PlannerPage extends StatelessWidget {
                       ctl.applyProfile(p);
                       context.toast('已应用方案「${p.name}」');
                     },
-                    onDelete: () => ctl.deleteProfile(p.id),
+                    onDelete: () {
+                      ctl.deleteProfile(p.id);
+                      context.toast(
+                        '已删除方案「${p.name}」',
+                        kind: ToastKind.info,
+                        action: ToastAction(label: '撤销', onTap: () => ctl.restoreProfile(p)),
+                      );
+                    },
                   ),
               ],
             ),
@@ -302,7 +333,14 @@ class PlannerPage extends StatelessWidget {
                   _ListItem(
                     title: s.title,
                     subtitle: '${s.routeSummary} · ${s.bestPlanTitle} ¥${formatYuan(s.bestCost)} · 省 ¥${formatYuan(s.savings)}',
-                    onDelete: () => ctl.deletePassSnapshot(s.id),
+                    onDelete: () {
+                      ctl.deletePassSnapshot(s.id);
+                      context.toast(
+                        '已删除快照「${s.title}」',
+                        kind: ToastKind.info,
+                        action: ToastAction(label: '撤销', onTap: () => ctl.restorePassSnapshot(s)),
+                      );
+                    },
                   ),
               ],
             ),
@@ -386,7 +424,11 @@ class _PlanRow extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          ProgressTrack(value: max <= 0 ? 0 : plan.total / max, color: best ? c.success : tint.withValues(alpha: 0.75), height: 8),
+          ProgressTrack(
+            value: max <= 0 ? 0 : plan.total / max,
+            color: best ? c.success : Color.lerp(c.label3, tint, 0.35)!.withValues(alpha: c.isDark ? 0.55 : 0.45),
+            height: best ? 9 : 7,
+          ),
           const SizedBox(height: 4),
           Text(
             '${plan.subtitle} · ${plan.detailNote}${plan.breakEvenRides != null ? ' · 第 ${plan.breakEvenRides} 次起回本' : ''}',
@@ -427,9 +469,7 @@ class _ListItem extends StatelessWidget {
             ),
           ),
           Pressable(
-            onTap: () async {
-              if (await confirmRemoval(context, '删除「$title」') && context.mounted) onDelete();
-            },
+            onTap: onDelete,
             semanticLabel: '删除',
             child: SizedBox.square(
               dimension: Gap.hit,
@@ -439,6 +479,9 @@ class _ListItem extends StatelessWidget {
         ],
       ),
     );
-    return onTap == null ? content : Pressable(onTap: onTap, scale: .985, elastic: false, child: content);
+    return SwipeDeleteRow(
+      onDelete: onDelete,
+      child: onTap == null ? content : Pressable(onTap: onTap, scale: .985, elastic: false, child: content),
+    );
   }
 }

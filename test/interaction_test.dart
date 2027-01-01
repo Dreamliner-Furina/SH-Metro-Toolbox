@@ -153,4 +153,22 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await frames(tester, 2);
   });
+
+  testWidgets('2D 路网图、平板左侧导航轨与列车再遇计数正常工作', (tester) async {
+    final ctl = controller();
+    ctl.checkInTrain('0141', '01A05', '1号线');
+    ctl.incrementTrainRideCount('0141');
+    expect(ctl.trainCheckIn('0141')!.rideCount, 2);
+    await start(tester, ctl, width: 1024);
+    for (final label in ['票价', '线路', '车辆', '首页']) {
+      await tap(tester, label);
+      expect(tester.takeException(), isNull);
+    }
+    await tap(tester, '线路');
+    await tap(tester, '路网图');
+    expect(find.text('仅已点亮'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await frames(tester, 2);
+  });
 }

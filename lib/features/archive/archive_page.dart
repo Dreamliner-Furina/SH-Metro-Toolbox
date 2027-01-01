@@ -169,7 +169,14 @@ class _KeepsakeDetail extends StatelessWidget {
           label: '删除这张留存卡',
           tone: ButtonTone.danger,
           onPressed: () async {
-            if (!await confirmRemoval(context, '删除这张留存卡') || !context.mounted) return false;
+            if (!await confirmRemoval(
+                  context,
+                  '删除这张留存卡',
+                  message: '删除后将无法找回该次卡的纪念汇总与附带行程记录。',
+                ) ||
+                !context.mounted) {
+              return false;
+            }
             ctl.deleteArchivedPass(p.id);
             Navigator.of(context).pop();
             context.toast('已删除留存卡', kind: ToastKind.info);

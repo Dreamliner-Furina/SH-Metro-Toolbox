@@ -55,7 +55,14 @@ class RideLogPage extends StatelessWidget {
               ? null
               : Pressable(
                   onTap: () async {
-                    if (!await confirmRemoval(context, '清空 ${d.rideLogs.length} 条乘车记录') || !context.mounted) return;
+                    if (!await confirmRemoval(
+                          context,
+                          '清空 ${d.rideLogs.length} 条乘车记录',
+                          message: '将清空本张次卡下的所有乘车日志，已点亮的全路网足迹仍会保留。',
+                        ) ||
+                        !context.mounted) {
+                      return;
+                    }
                     ctl.clearRideLogs();
                     context.toast('已清空乘车记录', kind: ToastKind.info);
                   },
@@ -101,7 +108,16 @@ class RideRow extends StatelessWidget {
     final c = context.c;
     final dt = DateTime.fromMillisecondsSinceEpoch(ride.date);
     String two(int v) => v.toString().padLeft(2, '0');
-    return Padding(
+    void deleteWithUndo() {
+      ctl.deleteRideRecord(ride.id);
+      context.toast(
+        '已删除 ${ride.originName} → ${ride.destName}',
+        kind: ToastKind.info,
+        action: ToastAction(label: '撤销', onTap: () => ctl.restoreRideRecord(ride)),
+      );
+    }
+
+    final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: Gap.x2),
       child: Row(
         children: [
@@ -154,11 +170,7 @@ class RideRow extends StatelessWidget {
               ),
             ),
             Pressable(
-              onTap: () async {
-                if (!await confirmRemoval(context, '删除这条乘车记录') || !context.mounted) return;
-                ctl.deleteRideRecord(ride.id);
-                context.toast('已删除该记录', kind: ToastKind.info);
-              },
+              onTap: deleteWithUndo,
               semanticLabel: '删除',
               child: SizedBox(
                 width: Gap.hit,
@@ -170,6 +182,7 @@ class RideRow extends StatelessWidget {
         ],
       ),
     );
+    return SwipeDeleteRow(enabled: !readOnly, onDelete: deleteWithUndo, child: row);
   }
 }
 
@@ -421,6 +434,43 @@ class _RideFormState extends State<RideForm> {
                     canInc: _date.isBefore(localDate(nowMillis())),
                   ),
                 ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: Gap.x2),
+                child: Row(
+                  children: [
+                    for (final (i, item) in [
+                      ('今天', DateTime.now()),
+                      ('昨天', DateTime.now().subtract(const Duration(days: 1))),
+                      ('前天', DateTime.now().subtract(const Duration(days: 2))),
+                    ].indexed) ...[
+                      if (i > 0) const SizedBox(width: 6),
+                      Expanded(
+                        child: Pressable(
+                          onTap: () => setState(() => _date = item.$2),
+                          child: Container(
+                            height: 32,
+                            alignment: Alignment.center,
+                            decoration: ShapeDecoration(
+                              color: localDate(_date.millisecondsSinceEpoch) == localDate(item.$2.millisecondsSinceEpoch)
+                                  ? c.accentSoft
+                                  : c.elev2,
+                              shape: squircle(12) as OutlinedBorder,
+                            ),
+                            child: Text(
+                              item.$1,
+                              style: AppText.caption.copyWith(
+                                color: localDate(_date.millisecondsSinceEpoch) == localDate(item.$2.millisecondsSinceEpoch)
+                                    ? c.accentText
+                                    : c.label2,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ],
           ),

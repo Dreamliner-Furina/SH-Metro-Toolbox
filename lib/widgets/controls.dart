@@ -640,12 +640,14 @@ class StationPair extends StatelessWidget {
     required this.onPickOrigin,
     required this.onPickDest,
     required this.onSwap,
+    this.embedded = false,
   });
   final String origin;
   final String dest;
   final VoidCallback onPickOrigin;
   final VoidCallback onPickDest;
   final VoidCallback onSwap;
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
@@ -696,29 +698,29 @@ class StationPair extends StatelessWidget {
         ),
       ),
     );
-    return AppCard(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Stack(
-        alignment: Alignment.centerRight,
-        children: [
-          Positioned(left: 15, top: 26, bottom: 26, width: 2, child: ColoredBox(color: c.separator)),
-          Column(
-            children: [
-              field('出发站', origin, onPickOrigin, c.success),
-              Padding(
-                padding: const EdgeInsets.only(left: 32, right: 64),
-                child: Container(height: 0.5, color: c.separator),
-              ),
-              field('到达站', dest, onPickDest, c.danger),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: Gap.x2),
-            child: _SwapButton(onTap: onSwap),
-          ),
-        ],
-      ),
+    final body = Stack(
+      alignment: Alignment.centerRight,
+      children: [
+        Positioned(left: 15, top: 26, bottom: 26, width: 2, child: ColoredBox(color: c.separator)),
+        Column(
+          children: [
+            field('出发站', origin, onPickOrigin, c.success),
+            Padding(
+              padding: const EdgeInsets.only(left: 32, right: 64),
+              child: Container(height: 0.5, color: c.separator),
+            ),
+            field('到达站', dest, onPickDest, c.danger),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.only(right: Gap.x2),
+          child: _SwapButton(onTap: onSwap),
+        ),
+      ],
     );
+    return embedded
+        ? Inset(padding: const EdgeInsets.symmetric(horizontal: 8), radius: 18, child: body)
+        : AppCard(padding: const EdgeInsets.symmetric(horizontal: 8), child: body);
   }
 }
 
@@ -803,4 +805,288 @@ class InputBox extends StatelessWidget {
       ),
     ),
   );
+}
+
+// MARK: - 滑动确认轨道（高危删除二次确认，防误触；减弱动态效果时降级为按钮）
+
+class SlideToConfirm extends StatefulWidget {
+  const SlideToConfirm({super.key, required this.label, required this.onConfirmed, this.glyph = G.trash});
+  final String label;
+  final VoidCallback onConfirmed;
+  final Glyph glyph;
+
+  @override
+  State<SlideToConfirm> createState() => _SlideToConfirmState();
+}
+
+class _SlideToConfirmState extends State<SlideToConfirm> with SingleTickerProviderStateMixin {
+  late final AnimationController _pos = AnimationController.unbounded(vsync: this, value: 0);
+  bool _confirmed = false;
+  bool _halfHaptic = false;
+
+  @override
+  void dispose() {
+    _pos.dispose();
+    super.dispose();
+  }
+
+  void _snapBack() {
+    _halfHaptic = false;
+    _pos.animateWith(SpringSimulation(Motion.snappy, _pos.value, 0, 0));
+  }
+
+  void _complete() {
+    if (_confirmed) return;
+    _confirmed = true;
+    Haptic.confirm();
+    _pos.animateWith(SpringSimulation(Motion.snappy, _pos.value, 1, 0));
+    Future<void>.delayed(const Duration(milliseconds: 140), () {
+      if (mounted) widget.onConfirmed();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    if (context.reduceMotion) {
+      return MorphButton(
+        label: widget.label,
+        glyph: widget.glyph,
+        tone: ButtonTone.danger,
+        onPressed: () {
+          widget.onConfirmed();
+          return false;
+        },
+      );
+    }
+    const trackH = 54.0;
+    const pad = 4.0;
+    const thumb = trackH - pad * 2;
+    return Semantics(
+      button: true,
+      label: widget.label,
+      hint: '向右滑动以确认',
+      onTap: _complete,
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final travel = (box.maxWidth - pad * 2 - thumb).clamp(1.0, double.infinity);
+          return GestureDetector(
+            onHorizontalDragStart: (_) {
+              if (_confirmed) return;
+              _pos.stop();
+            },
+            onHorizontalDragUpdate: (d) {
+              if (_confirmed) return;
+              final next = (_pos.value + d.delta.dx / travel).clamp(0.0, 1.0);
+              _pos.value = next;
+              if (!_halfHaptic && next >= 0.5) {
+                _halfHaptic = true;
+                Haptic.tap();
+              } else if (_halfHaptic && next < 0.42) {
+                _halfHaptic = false;
+              }
+            },
+            onHorizontalDragCancel: () {
+              if (!_confirmed) _snapBack();
+            },
+            onHorizontalDragEnd: (d) {
+              if (_confirmed) return;
+              final vx = d.primaryVelocity ?? 0;
+              if (_pos.value >= 0.82 || (_pos.value >= 0.58 && vx > 420)) {
+                _complete();
+              } else {
+                _snapBack();
+              }
+            },
+            child: AnimatedBuilder(
+              animation: _pos,
+              builder: (_, _) {
+                final t = _pos.value.clamp(0.0, 1.0);
+                final fillBg = c.danger.withValues(alpha: c.isDark ? 0.16 : 0.09);
+                final activeBg = c.danger.withValues(alpha: (c.isDark ? 0.24 : 0.14) + 0.72 * t);
+                return ClipRSuperellipse(
+                  borderRadius: BorderRadius.circular(27),
+                  child: Container(
+                    height: trackH,
+                    decoration: BoxDecoration(
+                      color: fillBg,
+                      borderRadius: BorderRadius.circular(27),
+                      border: Border.all(color: c.danger.withValues(alpha: 0.24), width: 1),
+                    ),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Positioned(
+                          left: 0,
+                          top: 0,
+                          bottom: 0,
+                          width: pad * 2 + thumb + travel * t,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(color: activeBg, borderRadius: BorderRadius.circular(27)),
+                          ),
+                        ),
+                        Opacity(
+                          opacity: (1 - t * 1.45).clamp(0.0, 1.0),
+                          child: Padding(
+                            padding: const EdgeInsets.only(left: thumb * 0.65),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(widget.label, style: AppText.bodyStrong.copyWith(color: c.danger)),
+                                const SizedBox(width: 6),
+                                GlyphIcon(G.arrowRight, size: 16, color: c.danger.withValues(alpha: 0.72)),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (t > 0.75)
+                          Opacity(
+                            opacity: ((t - 0.75) / 0.25).clamp(0.0, 1.0),
+                            child: Text(
+                              '松手确认',
+                              style: AppText.bodyStrong.copyWith(color: onLineColor(c.danger)),
+                            ),
+                          ),
+                        Positioned(
+                          left: pad + travel * t,
+                          top: pad,
+                          child: Container(
+                            width: thumb,
+                            height: thumb,
+                            decoration: BoxDecoration(
+                              color: c.danger,
+                              shape: BoxShape.circle,
+                              boxShadow: [BoxShadow(color: c.danger.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 3))],
+                            ),
+                            child: Center(
+                              child: GlyphIcon(_confirmed ? G.check : widget.glyph, size: 20, color: onLineColor(c.danger)),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// MARK: - 左滑删除行（列表单条记录快速删除，配合撤销 Toast）
+
+class SwipeDeleteRow extends StatefulWidget {
+  const SwipeDeleteRow({super.key, required this.child, required this.onDelete, this.enabled = true, this.deleteLabel = '删除'});
+  final Widget child;
+  final VoidCallback onDelete;
+  final bool enabled;
+  final String deleteLabel;
+
+  @override
+  State<SwipeDeleteRow> createState() => _SwipeDeleteRowState();
+}
+
+class _SwipeDeleteRowState extends State<SwipeDeleteRow> with SingleTickerProviderStateMixin {
+  static const _actionWidth = 82.0;
+  late final AnimationController _offset = AnimationController.unbounded(vsync: this, value: 0);
+  bool _open = false;
+
+  @override
+  void dispose() {
+    _offset.dispose();
+    super.dispose();
+  }
+
+  void _to(double target) {
+    _open = target > _actionWidth * 0.5;
+    if (context.reduceMotion) {
+      _offset.value = target;
+      return;
+    }
+    _offset.animateWith(SpringSimulation(Motion.snappy, _offset.value, target, 0));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.enabled) return widget.child;
+    final c = context.c;
+    return ClipRect(
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragStart: (_) => _offset.stop(),
+        onHorizontalDragUpdate: (d) {
+          final next = (_offset.value - d.delta.dx).clamp(0.0, _actionWidth * 1.28);
+          _offset.value = next;
+        },
+        onHorizontalDragEnd: (d) {
+          final vx = d.primaryVelocity ?? 0;
+          if (_offset.value > _actionWidth * 0.45 || vx < -320) {
+            Haptic.tap();
+            _to(_actionWidth);
+          } else {
+            _to(0);
+          }
+        },
+        onHorizontalDragCancel: () => _to(_open ? _actionWidth : 0),
+        child: AnimatedBuilder(
+          animation: _offset,
+          builder: (_, child) {
+            final reveal = _offset.value.clamp(0.0, _actionWidth * 1.3);
+            return Stack(
+              alignment: Alignment.centerRight,
+              children: [
+                if (reveal > 1)
+                  Positioned(
+                    right: 0,
+                    top: 6,
+                    bottom: 6,
+                    width: reveal.clamp(0.0, _actionWidth),
+                    child: Pressable(
+                      onTap: () {
+                        Haptic.confirm();
+                        _to(0);
+                        widget.onDelete();
+                      },
+                      semanticLabel: widget.deleteLabel,
+                      scale: 0.94,
+                      child: Container(
+                        margin: const EdgeInsets.only(left: 8),
+                        decoration: ShapeDecoration(color: c.danger, shape: squircle(14) as OutlinedBorder),
+                        alignment: Alignment.center,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                GlyphIcon(G.trash, size: 17, color: onLineColor(c.danger)),
+                                const SizedBox(height: 2),
+                                Text(widget.deleteLabel, style: AppText.caption.copyWith(color: onLineColor(c.danger))),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                Transform.translate(
+                  offset: Offset(-reveal, 0),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: _open ? () => _to(0) : null,
+                    child: child,
+                  ),
+                ),
+              ],
+            );
+          },
+          child: widget.child,
+        ),
+      ),
+    );
+  }
 }

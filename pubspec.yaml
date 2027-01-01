@@ -1,7 +1,7 @@
 name: sh_metro_toolbox
 description: 申通工具箱 — 上海轨道交通离线通勤与轨交迷工具箱（Flutter 双端）。
 publish_to: none
-version: 2.1.0+21
+version: 2.2.0+22
 
 environment:
   sdk: '>=3.10.0 <4.0.0'
@@ -25,6 +25,7 @@ flutter:
   uses-material-design: false
   assets:
     - assets/data/
+    - assets/scenes/
     - assets/train_heads/
   fonts:
     - family: DIN
