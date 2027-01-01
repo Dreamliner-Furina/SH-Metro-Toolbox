@@ -354,6 +354,7 @@ class _MetroRadarPainter extends CustomPainter {
             text: '${cand.stationName} ${(cand.pFinal * 100).toStringAsFixed(0)}%',
             style: TextStyle(
               fontFamily: AppFonts.din,
+              fontFamilyFallback: AppFonts.fallback,
               fontSize: 9.5,
               color: const Color(0xFFF1F5F9),
               backgroundColor: const Color(0xAA070E1A),

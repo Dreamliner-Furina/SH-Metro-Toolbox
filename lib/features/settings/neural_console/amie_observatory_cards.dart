@@ -370,7 +370,13 @@ class _SciFiDualGaugePainter extends CustomPainter {
         final tp = TextPainter(
           text: TextSpan(
             text: txt,
-            style: TextStyle(fontFamily: 'DIN', fontSize: sz, color: col, fontWeight: fw),
+            style: TextStyle(
+              fontFamily: 'DIN',
+              fontFamilyFallback: AppFonts.fallback,
+              fontSize: sz,
+              color: col,
+              fontWeight: fw,
+            ),
           ),
           textDirection: TextDirection.ltr,
         )..layout();
@@ -417,7 +423,7 @@ class _SciFiDualGaugePainter extends CustomPainter {
       highCol: const Color(0xFF10B981),
       title: 'UTILITY E[U]',
       valueStr: uVal >= 0 ? '+${uVal.toStringAsFixed(2)}' : uVal.toStringAsFixed(2),
-      subStr: '置信度 ${(calibratedProb * 100).toStringAsFixed(0)}% · τ*=60%',
+      subStr: '置信度 ${(calibratedProb * 100).toStringAsFixed(0)}% · t*=60%',
       valueCol: uCol,
     );
   }

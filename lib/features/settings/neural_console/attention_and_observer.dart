@@ -319,6 +319,7 @@ class _AttentionRayBeamPainter extends CustomPainter {
         text: TextSpan(
           text: shortName,
           style: TextStyle(
+            fontFamilyFallback: AppFonts.fallback,
             fontSize: 8.2,
             color: norm > 0.5 ? const Color(0xFFE0F2FE) : const Color(0xFF7D93B2),
             fontWeight: norm > 0.5 ? FontWeight.w700 : FontWeight.w500,

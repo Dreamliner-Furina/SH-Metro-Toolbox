@@ -321,38 +321,40 @@ def chart_04_risk_coverage(rep: dict, dark: bool) -> None:
 def chart_05_pareto(dark: bool) -> None:
     t = theme(dark)
     # Verified E2 AMIE Multi-Paradigm Arena results (Run 53116151564, 80 unseen Dev users)
+    # (label, params_k, top1, ece, color, dx_pt, dy_pt, ha)
     pts = [
-        ("Rule\n(0p)", 1.0, 63.15, 0.3145, t["rule"]),
-        ("Bayes-Ep\n(0p)", 1.5, 70.83, 0.0482, t["bayes"]),
-        ("GRU-FB\n(52K)", 52.0, 75.08, 0.0124, t["v2"]),
-        ("ANP No-JEPA\n(66K)", 64.0, 75.15, 0.0108, t["hybrid"]),
-        ("AMIE-ANP+JEPA\n66K · 125 KiB ★", 66.0, 75.46, 0.0084, t["amie"]),
-        ("AMIE 200K\n(214K)", 214.0, 75.42, 0.0140, t["warn"]),
-        ("AMIE 450K\n(446K, Overfit)", 446.0, 74.90, 0.0208, "#EF4444"),
+        ("Rule (0p)", 1.0, 63.15, 0.3145, t["rule"], 10, 12, "left"),
+        ("Bayes-Episodic (0p)", 1.5, 70.83, 0.0482, t["bayes"], 10, 10, "left"),
+        ("GRU-Flashback (52K)", 52.0, 75.08, 0.0124, t["v2"], -14, -26, "right"),
+        ("ANP No-JEPA (66K)", 64.0, 75.15, 0.0108, t["hybrid"], 14, -30, "left"),
+        ("AMIE-ANP+JEPA (66K · 125 KiB) ★", 66.0, 75.46, 0.0084, t["amie"], 0, 16, "center"),
+        ("AMIE 200K (214K)", 214.0, 75.42, 0.0140, t["warn"], 0, -32, "center"),
+        ("AMIE 450K (446K, Overfit)", 446.0, 74.90, 0.0208, "#EF4444", -12, 16, "right"),
     ]
 
-    fig, ax = plt.subplots(figsize=(9.5, 4.3), facecolor=t["bg"])
+    fig, ax = plt.subplots(figsize=(10.2, 4.6), facecolor=t["bg"])
     style_ax(ax, t, "both")
 
-    for name, px, py, ece, col in pts:
-        sz = 190 if "★" in name else 95
-        ax.scatter([px], [py], s=sz, color=col, zorder=4, edgecolors=t["bg"], linewidth=1.2)
-        dy = 0.55 if "200K" not in name and "No-JEPA" not in name else -1.35
-        dx = 0 if px < 300 else -35
+    for name, px, py, ece, col, dx, dy, ha in pts:
+        star = "★" in name
+        sz = 200 if star else 95
+        ax.scatter([px], [py], s=sz, color=col, zorder=5, edgecolors=t["bg"], linewidth=1.3)
         ax.annotate(
             f"{name}\nECE={ece:.4f}",
             (px, py),
-            xytext=(dx, dy * 14),
+            xytext=(dx, dy),
             textcoords="offset points",
-            ha="center",
-            fontsize=8.0,
-            fontweight="bold" if "★" in name else "normal",
-            color=col if "★" in name else t["fg"],
+            ha=ha,
+            va="center",
+            fontsize=8.2,
+            fontweight="bold" if star else "normal",
+            color=col if star else t["fg"],
+            arrowprops=dict(arrowstyle="-", color=t["muted"], lw=0.7, alpha=0.65),
         )
 
     ax.set_xscale("log")
-    ax.set_xlim(0.7, 720)
-    ax.set_ylim(61.5, 78.2)
+    ax.set_xlim(0.7, 780)
+    ax.set_ylim(61.5, 78.6)
     ax.set_xticks([1, 10, 50, 66, 200, 450])
     ax.set_xticklabels(["0p", "10K", "50K", "66K", "200K", "450K"])
     ax.set_xlabel("Deployed Parameter Count (Log Scale)")
@@ -385,13 +387,13 @@ def chart_06_aot(aot: dict, dark: bool) -> None:
     for i, v in enumerate(p95):
         ax1.text(v * 1.12, y[i] + 0.12, f"{v:.0f} µs", va="center", fontsize=8.2, fontweight="bold", color=t["fg"])
     ax1.set_xscale("log")
-    ax1.set_xlim(8, 3000)
+    ax1.set_xlim(8, 5000)
     ax1.set_yticks(y)
     ax1.set_yticklabels(ops, fontsize=8.8)
     ax1.invert_yaxis()
     ax1.set_xlabel("Latency (µs, Log Scale · Linux x86-64 Dart AOT)")
     ax1.set_title("On-Device Dart AOT Latency vs 1 ms Target", fontsize=10.5, fontweight="bold", pad=8)
-    ax1.legend(frameon=False, fontsize=8.2, labelcolor=t["fg"], loc="lower right")
+    ax1.legend(frameon=False, fontsize=8.2, labelcolor=t["fg"], loc="upper right")
 
     groups = ["Cold Start\n(0..19)", "Steady State\n(96..123)"]
     gx = np.arange(2)

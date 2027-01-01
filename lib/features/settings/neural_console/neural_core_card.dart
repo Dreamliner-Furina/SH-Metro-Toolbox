@@ -828,7 +828,14 @@ class _AmieInferenceTheatrePainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: txt,
-          style: TextStyle(fontFamily: 'DIN', fontSize: size, color: col, letterSpacing: 0.4, fontWeight: FontWeight.w600),
+          style: TextStyle(
+            fontFamily: 'DIN',
+            fontFamilyFallback: AppFonts.fallback,
+            fontSize: size,
+            color: col,
+            letterSpacing: 0.4,
+            fontWeight: FontWeight.w600,
+          ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
