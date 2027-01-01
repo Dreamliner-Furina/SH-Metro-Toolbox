@@ -542,11 +542,16 @@ class _SeriesCard extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            [series.manufacturer, ?series.legacyCode].join(' · '),
-                            style: AppText.footnote.copyWith(color: c.label2),
-                          ),
-                          const SizedBox(height: Gap.x2),
+                          if (onToggle != null) ...[
+                            _ModelDetailAccordion(series: series, lineColor: col),
+                            const SizedBox(height: Gap.x2),
+                          ] else ...[
+                            Text(
+                              [series.manufacturer, ?series.legacyCode].join(' · '),
+                              style: AppText.footnote.copyWith(color: c.label2),
+                            ),
+                            const SizedBox(height: Gap.x2),
+                          ],
                           LayoutBuilder(
                             builder: (context, box) {
                               final cols = (box.maxWidth / 64).floor().clamp(2, 8);

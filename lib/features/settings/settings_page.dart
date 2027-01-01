@@ -328,6 +328,7 @@ class _BackupPageState extends State<BackupPage> {
       final bytes = r?.files.single.bytes;
       if (bytes == null) return;
       final parsed = ctl.inspectBackup(utf8.decode(bytes));
+      if (!mounted) return;
       setState(() => _pending = parsed);
     } on FormatException catch (e) {
       if (mounted) context.toast(e.message, kind: ToastKind.error);
@@ -346,6 +347,7 @@ class _BackupPageState extends State<BackupPage> {
         return;
       }
       final parsed = ctl.inspectBackup(text);
+      if (!mounted) return;
       setState(() => _pending = parsed);
     } on FormatException catch (e) {
       if (mounted) context.toast(e.message, kind: ToastKind.error);

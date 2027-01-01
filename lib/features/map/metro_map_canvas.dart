@@ -7,6 +7,7 @@
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
@@ -456,6 +457,22 @@ class _MapRenderCache {
   late final List<(TextPainter, Offset)> areaLabelPainters;
   late final Map<int, TextPainter> selectedFill;
   late final Map<int, TextPainter> selectedHalo;
+
+  void dispose() {
+    for (final lb in labels) {
+      lb.fillPainter.dispose();
+      lb.haloPainter.dispose();
+    }
+    for (final item in areaLabelPainters) {
+      item.$1.dispose();
+    }
+    for (final tp in selectedFill.values) {
+      tp.dispose();
+    }
+    for (final tp in selectedHalo.values) {
+      tp.dispose();
+    }
+  }
 }
 
 class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProviderStateMixin {
@@ -496,6 +513,8 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
     _anim.removeListener(_onAnimTick);
     _anim.dispose();
     _camera.dispose();
+    _cache?.dispose();
+    _cache = null;
     super.dispose();
   }
 
@@ -675,6 +694,7 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
       return cur;
     }
     final next = _MapRenderCache(fm: fm, isDark: c.isDark, labelColor: c.label, label2Color: c.label2, accentText: c.accentText);
+    cur?.dispose();
     _cache = next;
     return next;
   }
@@ -687,7 +707,9 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
     final cache = _ensureCache(fm, c);
     final fp = ctl.footprintSummary();
     final visited = _visitedStationIds(fm);
-    final selected = _selectedStationId == null ? null : fm.station(_selectedStationId!);
+    final effectiveSelectedId =
+        (_litOnly && _selectedStationId != null && !visited.contains(_selectedStationId)) ? null : _selectedStationId;
+    final selected = effectiveSelectedId == null ? null : fm.station(effectiveSelectedId);
 
     final mapSurface = LayoutBuilder(
       builder: (context, box) {
@@ -732,7 +754,7 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
                     colors: c,
                     litOnly: _litOnly,
                     showBasemap: _showBasemap,
-                    selectedStationId: _selectedStationId,
+                    selectedStationId: effectiveSelectedId,
                     fitScale: _fitScale,
                   ),
                 ),
@@ -930,11 +952,13 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
                                         scale: 0.94,
                                         child: LineBadge(label: l.shortName, color: Color(l.colorArgb)),
                                       ),
-                                  const SizedBox(width: 4),
-                                  PillButton(
-                                    label: '去打卡 ›',
-                                    onTap: () => widget.onJumpToStation(selected.lineIDs.first, selected.id),
-                                  ),
+                                  if (selected.lineIDs.isNotEmpty) ...[
+                                    const SizedBox(width: 4),
+                                    PillButton(
+                                      label: '去打卡 ›',
+                                      onTap: () => widget.onJumpToStation(selected.lineIDs.first, selected.id),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ],
@@ -1345,7 +1369,7 @@ class _ViewportMetroPainter extends CustomPainter {
   @override
   bool shouldRepaint(_ViewportMetroPainter old) =>
       !identical(old.cache, cache) ||
-      old.checked != checked ||
+      !setEquals(old.checked, checked) ||
       old.colors != colors ||
       old.litOnly != litOnly ||
       old.showBasemap != showBasemap ||

@@ -465,7 +465,9 @@ class _RideFormState extends State<RideForm> {
                             Pressable(
                               onTap: () async {
                                 final s = await pickStation(context, title: '添加换乘 / 途经站');
-                                if (s != null && !_via.contains(s) && s != _o && s != _t) setState(() => _via.add(s));
+                                if (s != null && mounted && !_via.contains(s) && s != _o && s != _t) {
+                                  setState(() => _via.add(s));
+                                }
                               },
                               child: SizedBox(
                                 height: Gap.hit,
