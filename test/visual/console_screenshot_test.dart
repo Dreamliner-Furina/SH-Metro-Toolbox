@@ -39,6 +39,7 @@ void main() {
 
     for (final dark in [true, false]) {
       final ctl = ToolboxController.inMemory(compact, full, amieWeightsBytes: amieBytes);
+      addTearDown(ctl.dispose);
       ctl.setColorScheme(dark ? AppColorSchemeMode.dark : AppColorSchemeMode.light);
       ctl.setReduceMotion(true); // Deterministic frame capture
       final now = DateTime.now().millisecondsSinceEpoch;
@@ -48,19 +49,21 @@ void main() {
         ('莘庄', '人民广场'),
         ('人民广场', '徐家汇'),
       ];
-      for (var i = 14; i >= 1; i--) {
-        final pair = pairs[i % pairs.length];
-        ctl.addRideRecord(
-          originName: pair.$1,
-          destName: pair.$2,
-          singleFare: 5,
-          hasBusBefore: false,
-          hasBusAfter: false,
-          busFare: 2,
-          dateMillis: now - i * 86400000,
-        );
-      }
-      await tester.runAsync(() => ctl.learningSettled);
+      await tester.runAsync(() async {
+        for (var i = 14; i >= 1; i--) {
+          final pair = pairs[i % pairs.length];
+          ctl.addRideRecord(
+            originName: pair.$1,
+            destName: pair.$2,
+            singleFare: 5,
+            hasBusBefore: false,
+            hasBusAfter: false,
+            busFare: 2,
+            dateMillis: now - i * 86400000,
+          );
+        }
+        await ctl.learningSettled;
+      });
       ctl.runTestInference(originName: '莘庄');
 
       await tester.pumpWidget(ToolboxApp(controller: ctl));
@@ -79,14 +82,25 @@ void main() {
         );
       }
 
-      // Scroll down to Attention Explorer, Prediction Observer & Metro Network Radar
-      await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -1080));
+      // Scroll to middle: Telemetry, Personal Latent / Bayes / Episodic & Learning Curves
+      await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -1180));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       if (enabled) {
         await expectLater(
           find.byType(ToolboxApp),
           matchesGoldenFile('goldens/console_mid_${dark ? 'dark' : 'light'}.png'),
+        );
+      }
+
+      // Scroll to lower section: Attention Explorer, Prediction Observer, Metro Radar & Events
+      await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -1380));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      if (enabled) {
+        await expectLater(
+          find.byType(ToolboxApp),
+          matchesGoldenFile('goldens/console_bot_${dark ? 'dark' : 'light'}.png'),
         );
       }
 
