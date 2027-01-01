@@ -16,14 +16,21 @@ import '../../widgets/core.dart';
 import '../../widgets/page.dart';
 import '../policy/policy_page.dart';
 
-class SettingsPage extends StatelessWidget {
+class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  bool _advancedOpen = false;
 
   @override
   Widget build(BuildContext context) {
     final ctl = ToolboxScope.of(context);
     final prefs = ctl.state.preferences;
     final c = context.c;
+    final dur = context.reduceMotion ? Duration.zero : Motion.slow;
     return AppPage(
       title: '设置',
       showBack: true,
@@ -58,66 +65,115 @@ class SettingsPage extends StatelessWidget {
                   );
                 },
               ),
-              const SizedBox(height: Gap.x4),
-              Text('首页列车默认涂装', style: AppText.subhead.copyWith(color: c.label2)),
-              const SizedBox(height: Gap.x2),
-              Segmented<TrainLiveryPreference>(
-                segments: [for (final l in TrainLiveryPreference.values) (l, l.title)],
-                value: prefs.trainLivery,
-                onChanged: ctl.setTrainLivery,
-              ),
-              const SizedBox(height: Gap.x2),
-              ToggleRow(
-                title: '首页展示轨交小百科',
-                subtitle: '在首页底部显示上海轨交冷知识卡片',
-                value: prefs.showHomeTrivia,
-                onChanged: ctl.setShowHomeTrivia,
-              ),
             ],
           ),
         ),
-        const SectionLabel('交互与通勤习惯'),
+        const SectionLabel('个性与习惯'),
         AppCard(
           padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x2),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ToggleRow(
                 title: '触感反馈',
-                subtitle: '按钮、滑块与打卡时的震动反馈',
+                subtitle: '按钮、滑块与打卡时的即时震动反馈',
                 value: prefs.hapticEnabled,
                 onChanged: ctl.setHapticEnabled,
               ),
               Container(height: 0.5, color: c.separator),
               ToggleRow(
                 title: '登记乘车后自动返回',
-                subtitle: '提交乘车记录后自动回到首页或票价页',
+                subtitle: '提交乘车记录后自动跳回首页或票价页',
                 value: prefs.autoPopAfterRideLog,
                 onChanged: ctl.setAutoPopAfterRideLog,
               ),
               Container(height: 0.5, color: c.separator),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+              Semantics(
+                expanded: _advancedOpen,
+                button: true,
+                child: Pressable(
+                  onTap: () => setState(() => _advancedOpen = !_advancedOpen),
+                  scale: 0.99,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 52),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('更多个性化选项', style: AppText.body.copyWith(color: c.label)),
+                              Text(
+                                '${prefs.trainLivery.title} · 百科${prefs.showHomeTrivia ? '开' : '关'} · 月参考 ${ctl.state.monthlyRides} 次',
+                                style: AppText.footnote.copyWith(color: c.label2),
+                              ),
+                            ],
+                          ),
+                        ),
+                        AnimatedRotation(
+                          turns: _advancedOpen ? 0.5 : 0.0,
+                          duration: dur,
+                          curve: Motion.standard,
+                          child: GlyphIcon(G.chevronDown, size: 17, color: c.label2),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              AnimatedSize(
+                duration: dur,
+                curve: Motion.emphasized,
+                alignment: Alignment.topCenter,
+                child: !_advancedOpen
+                    ? const SizedBox(width: double.infinity)
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text('月度参考乘车次数', style: AppText.body.copyWith(color: c.label)),
-                          Text('同步用于票价页月度估算与次卡精算', style: AppText.footnote.copyWith(color: c.label2)),
+                          Container(height: 0.5, color: c.separator),
+                          const SizedBox(height: Gap.x3),
+                          Text('首页列车默认涂装', style: AppText.subhead.copyWith(color: c.label2)),
+                          const SizedBox(height: Gap.x2),
+                          Segmented<TrainLiveryPreference>(
+                            segments: [for (final l in TrainLiveryPreference.values) (l, l.title)],
+                            value: prefs.trainLivery,
+                            onChanged: ctl.setTrainLivery,
+                          ),
+                          const SizedBox(height: Gap.x2),
+                          ToggleRow(
+                            title: '首页展示轨交小百科',
+                            subtitle: '在首页底部展示上海轨交冷知识卡片',
+                            value: prefs.showHomeTrivia,
+                            onChanged: ctl.setShowHomeTrivia,
+                          ),
+                          Container(height: 0.5, color: c.separator),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text('月度参考乘车次数', style: AppText.body.copyWith(color: c.label)),
+                                      Text('同步用于票价页估算与次卡精算', style: AppText.footnote.copyWith(color: c.label2)),
+                                    ],
+                                  ),
+                                ),
+                                RollingNumber('${ctl.state.monthlyRides}', style: AppText.num(17), color: c.label),
+                                Text(' 次', style: AppText.footnote.copyWith(color: c.label2)),
+                                const SizedBox(width: Gap.x1),
+                                Stepper(
+                                  onChanged: (d) => ctl.setMonthlyRides(ctl.state.monthlyRides + d * 2),
+                                  canDec: ctl.state.monthlyRides > 2,
+                                  canInc: ctl.state.monthlyRides < 148,
+                                ),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
-                    ),
-                    RollingNumber('${ctl.state.monthlyRides}', style: AppText.num(17), color: c.label),
-                    Text(' 次', style: AppText.footnote.copyWith(color: c.label2)),
-                    const SizedBox(width: Gap.x1),
-                    Stepper(
-                      onChanged: (d) => ctl.setMonthlyRides(ctl.state.monthlyRides + d * 2),
-                      canDec: ctl.state.monthlyRides > 2,
-                      canInc: ctl.state.monthlyRides < 148,
-                    ),
-                  ],
-                ),
               ),
             ],
           ),

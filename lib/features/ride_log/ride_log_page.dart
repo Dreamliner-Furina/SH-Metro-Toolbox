@@ -253,6 +253,9 @@ class _RideFormState extends State<RideForm> {
   late bool _busBefore = widget.initial?.hasBusBefore ?? false;
   late bool _busAfter = widget.initial?.hasBusAfter ?? false;
   bool _roundTrip = false;
+  late bool _moreOpen =
+      widget.initial != null &&
+      (widget.initial!.hasBusBefore || widget.initial!.hasBusAfter || widget.initial!.viaStationNames.isNotEmpty);
   late DateTime _date = widget.initial == null ? DateTime.now() : DateTime.fromMillisecondsSinceEpoch(widget.initial!.date);
 
   int _baseFare(ToolboxController ctl) {
@@ -395,105 +398,153 @@ class _RideFormState extends State<RideForm> {
                 ),
         ),
         const SizedBox(height: Gap.x2),
-        AppCard(
-          padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x1),
-          child: Column(
-            children: [
-              for (final v in _via)
-                Row(
-                  children: [
-                    GlyphIcon(G.flag, size: 16, color: c.label2),
-                    const SizedBox(width: Gap.x2),
-                    Expanded(
-                      child: Text('经 $v', style: AppText.body.copyWith(color: c.label)),
-                    ),
-                    Pressable(
-                      onTap: () => setState(() => _via.remove(v)),
-                      child: SizedBox.square(
-                        dimension: Gap.hit,
-                        child: Center(child: GlyphIcon(G.close, size: 14, color: c.label3)),
+        () {
+          final dur = context.reduceMotion ? Duration.zero : Motion.slow;
+          final tags = <String>[
+            if (_via.isNotEmpty) '经 ${_via.length} 站',
+            if (_busBefore || _busAfter) '含公交',
+            if (_roundTrip) '往返',
+            '${_date.month}月${_date.day}日',
+          ];
+          return AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x1),
+            child: Column(
+              children: [
+                Semantics(
+                  expanded: _moreOpen,
+                  button: true,
+                  child: Pressable(
+                    onTap: () => setState(() => _moreOpen = !_moreOpen),
+                    scale: 0.99,
+                    child: SizedBox(
+                      height: 50,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text('更多行程选项', style: AppText.bodyStrong.copyWith(color: c.label)),
+                          ),
+                          Text(tags.join(' · '), style: AppText.footnote.copyWith(color: c.label2)),
+                          const SizedBox(width: 6),
+                          AnimatedRotation(
+                            turns: _moreOpen ? 0.5 : 0.0,
+                            duration: dur,
+                            curve: Motion.standard,
+                            child: GlyphIcon(G.chevronDown, size: 16, color: c.label2),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
-              Pressable(
-                onTap: () async {
-                  final s = await pickStation(context, title: '添加换乘 / 途经站');
-                  if (s != null && !_via.contains(s) && s != _o && s != _t) setState(() => _via.add(s));
-                },
-                child: SizedBox(
-                  height: Gap.hit,
-                  child: Row(
-                    children: [
-                      GlyphIcon(G.plus, size: 16, color: c.accentText),
-                      const SizedBox(width: Gap.x2),
-                      Text('添加换乘站', style: AppText.subhead.copyWith(color: c.accentText)),
-                    ],
                   ),
                 ),
-              ),
-              Container(height: 0.5, color: c.separator),
-              CheckRow(label: '进站前公交 · −¥1', value: _busBefore, onChanged: (v) => setState(() => _busBefore = v)),
-              CheckRow(label: '出站后公交 · −¥1', value: _busAfter, onChanged: (v) => setState(() => _busAfter = v)),
-              if (widget.allowRoundTrip)
-                CheckRow(label: '同时记一笔返程（$_t → $_o）', value: _roundTrip, onChanged: (v) => setState(() => _roundTrip = v)),
-              Container(height: 0.5, color: c.separator),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text('乘车日期', style: AppText.body.copyWith(color: c.label2)),
-                  ),
-                  Text(
-                    '${_date.month}月${_date.day}日',
-                    style: AppText.num(16, weight: FontWeight.w600).copyWith(color: c.label),
-                  ),
-                  Stepper(
-                    onChanged: (d) => setState(() => _date = _date.add(Duration(days: d))),
-                    canDec: true,
-                    canInc: _date.isBefore(localDate(nowMillis())),
-                  ),
-                ],
-              ),
-              Padding(
-                padding: const EdgeInsets.only(bottom: Gap.x2),
-                child: Row(
-                  children: [
-                    for (final (i, item) in [
-                      ('今天', DateTime.now()),
-                      ('昨天', DateTime.now().subtract(const Duration(days: 1))),
-                      ('前天', DateTime.now().subtract(const Duration(days: 2))),
-                    ].indexed) ...[
-                      if (i > 0) const SizedBox(width: 6),
-                      Expanded(
-                        child: Pressable(
-                          onTap: () => setState(() => _date = item.$2),
-                          child: Container(
-                            height: 32,
-                            alignment: Alignment.center,
-                            decoration: ShapeDecoration(
-                              color: localDate(_date.millisecondsSinceEpoch) == localDate(item.$2.millisecondsSinceEpoch)
-                                  ? c.accentSoft
-                                  : c.elev2,
-                              shape: squircle(12) as OutlinedBorder,
-                            ),
-                            child: Text(
-                              item.$1,
-                              style: AppText.caption.copyWith(
-                                color: localDate(_date.millisecondsSinceEpoch) == localDate(item.$2.millisecondsSinceEpoch)
-                                    ? c.accentText
-                                    : c.label2,
+                AnimatedSize(
+                  duration: dur,
+                  curve: Motion.emphasized,
+                  alignment: Alignment.topCenter,
+                  child: !_moreOpen
+                      ? const SizedBox(width: double.infinity)
+                      : Column(
+                          children: [
+                            Container(height: 0.5, color: c.separator),
+                            for (final v in _via)
+                              Row(
+                                children: [
+                                  GlyphIcon(G.flag, size: 16, color: c.label2),
+                                  const SizedBox(width: Gap.x2),
+                                  Expanded(
+                                    child: Text('经 $v', style: AppText.body.copyWith(color: c.label)),
+                                  ),
+                                  Pressable(
+                                    onTap: () => setState(() => _via.remove(v)),
+                                    child: SizedBox.square(
+                                      dimension: Gap.hit,
+                                      child: Center(child: GlyphIcon(G.close, size: 14, color: c.label3)),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            Pressable(
+                              onTap: () async {
+                                final s = await pickStation(context, title: '添加换乘 / 途经站');
+                                if (s != null && !_via.contains(s) && s != _o && s != _t) setState(() => _via.add(s));
+                              },
+                              child: SizedBox(
+                                height: Gap.hit,
+                                child: Row(
+                                  children: [
+                                    GlyphIcon(G.plus, size: 16, color: c.accentText),
+                                    const SizedBox(width: Gap.x2),
+                                    Text('添加换乘站', style: AppText.subhead.copyWith(color: c.accentText)),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
+                            Container(height: 0.5, color: c.separator),
+                            CheckRow(label: '进站前公交 · −¥1', value: _busBefore, onChanged: (v) => setState(() => _busBefore = v)),
+                            CheckRow(label: '出站后公交 · −¥1', value: _busAfter, onChanged: (v) => setState(() => _busAfter = v)),
+                            if (widget.allowRoundTrip)
+                              CheckRow(label: '同时记返程（$_t → $_o）', value: _roundTrip, onChanged: (v) => setState(() => _roundTrip = v)),
+                            Container(height: 0.5, color: c.separator),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text('乘车日期', style: AppText.body.copyWith(color: c.label2)),
+                                ),
+                                Text(
+                                  '${_date.month}月${_date.day}日',
+                                  style: AppText.num(16, weight: FontWeight.w600).copyWith(color: c.label),
+                                ),
+                                Stepper(
+                                  onChanged: (d) => setState(() => _date = _date.add(Duration(days: d))),
+                                  canDec: true,
+                                  canInc: _date.isBefore(localDate(nowMillis())),
+                                ),
+                              ],
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: Gap.x2),
+                              child: Row(
+                                children: [
+                                  for (final (i, item) in [
+                                    ('今天', DateTime.now()),
+                                    ('昨天', DateTime.now().subtract(const Duration(days: 1))),
+                                    ('前天', DateTime.now().subtract(const Duration(days: 2))),
+                                  ].indexed) ...[
+                                    if (i > 0) const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Pressable(
+                                        onTap: () => setState(() => _date = item.$2),
+                                        child: Container(
+                                          height: 32,
+                                          alignment: Alignment.center,
+                                          decoration: ShapeDecoration(
+                                            color: localDate(_date.millisecondsSinceEpoch) == localDate(item.$2.millisecondsSinceEpoch)
+                                                ? c.accentSoft
+                                                : c.elev2,
+                                            shape: squircle(12) as OutlinedBorder,
+                                          ),
+                                          child: Text(
+                                            item.$1,
+                                            style: AppText.caption.copyWith(
+                                              color:
+                                                  localDate(_date.millisecondsSinceEpoch) == localDate(item.$2.millisecondsSinceEpoch)
+                                                      ? c.accentText
+                                                      : c.label2,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                    ],
-                  ],
                 ),
-              ),
-            ],
-          ),
-        ),
+              ],
+            ),
+          );
+        }(),
         const SizedBox(height: Gap.x3),
         MorphButton(
           label: '${widget.submitLabel}（+${_roundTrip ? 2 : 1} 次）',

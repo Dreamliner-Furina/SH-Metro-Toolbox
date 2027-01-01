@@ -94,7 +94,7 @@ class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
         child: Semantics(
           label: '上海地铁${livery.$1}列车驶过陆家嘴高架插画，轻点发车并切换涂装',
           child: ClipRSuperellipse(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(14),
             child: AspectRatio(
               aspectRatio: 960 / 430,
               child: LayoutBuilder(

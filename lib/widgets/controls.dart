@@ -425,7 +425,13 @@ class ToggleRow extends StatelessWidget {
                 ],
               ),
             ),
-            prism.Switch(value: value, onChanged: onChanged),
+            prism.Switch(
+              value: value,
+              onChanged: (v) {
+                Haptic.tap();
+                onChanged(v);
+              },
+            ),
           ],
         ),
       ),
@@ -505,10 +511,21 @@ class CheckRow extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: Gap.hit),
       child: Row(
         children: [
-          prism.Checkbox(value: value, onChanged: (v) => onChanged(v ?? false)),
+          prism.Checkbox(
+            value: value,
+            onChanged: (v) {
+              Haptic.tap();
+              onChanged(v ?? false);
+            },
+          ),
           const SizedBox(width: Gap.x2),
           Expanded(
-            child: Text(label, style: AppText.body.copyWith(color: context.c.label)),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.body.copyWith(color: context.c.label),
+            ),
           ),
         ],
       ),
