@@ -439,28 +439,35 @@ class ToggleRow extends StatelessWidget {
       scale: 0.99,
       elastic: false,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 52),
-        child: Row(
-          children: [
-            if (glyph != null) ...[GlyphIcon(glyph!, size: 20, color: c.label2), const SizedBox(width: Gap.x3)],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(title, style: AppText.body.copyWith(color: c.label)),
-                  if (subtitle != null) Text(subtitle!, style: AppText.footnote.copyWith(color: c.label2)),
-                ],
+        constraints: const BoxConstraints(minHeight: 54),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(
+            children: [
+              if (glyph != null) ...[GlyphIcon(glyph!, size: 20, color: c.label2), const SizedBox(width: Gap.x3)],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(title, style: AppText.body.copyWith(color: c.label)),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      Text(subtitle!, style: AppText.footnote.copyWith(color: c.label2, height: 1.35)),
+                    ],
+                  ],
+                ),
               ),
-            ),
-            prism.Switch(
-              value: value,
-              onChanged: (v) {
-                Haptic.tap();
-                onChanged(v);
-              },
-            ),
-          ],
+              const SizedBox(width: Gap.x3),
+              prism.Switch(
+                value: value,
+                onChanged: (v) {
+                  Haptic.tap();
+                  onChanged(v);
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -484,40 +491,45 @@ class NavRow extends StatelessWidget {
       scale: 0.985,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 56),
-        child: Row(
-          children: [
-            if (glyph != null) ...[
-              Container(
-                width: 32,
-                height: 32,
-                decoration: ShapeDecoration(
-                  color: (tint ?? c.accent).withValues(alpha: c.isDark ? 0.22 : 0.12),
-                  shape: squircle(9) as OutlinedBorder,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(
+            children: [
+              if (glyph != null) ...[
+                Container(
+                  width: 32,
+                  height: 32,
+                  decoration: ShapeDecoration(
+                    color: (tint ?? c.accent).withValues(alpha: c.isDark ? 0.22 : 0.12),
+                    shape: squircle(9) as OutlinedBorder,
+                  ),
+                  child: Center(child: GlyphIcon(glyph!, size: 18, color: tint ?? c.accentText)),
                 ),
-                child: Center(child: GlyphIcon(glyph!, size: 18, color: tint ?? c.accentText)),
+                const SizedBox(width: Gap.x3),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(title, style: AppText.body.copyWith(color: c.label)),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.footnote.copyWith(color: c.label2, height: 1.35),
+                      ),
+                    ],
+                  ],
+                ),
               ),
-              const SizedBox(width: Gap.x3),
+              ?trailing,
+              const SizedBox(width: Gap.x1),
+              GlyphIcon(G.chevron, size: 16, color: c.label3),
             ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(title, style: AppText.body.copyWith(color: c.label)),
-                  if (subtitle != null)
-                    Text(
-                      subtitle!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.footnote.copyWith(color: c.label2),
-                    ),
-                ],
-              ),
-            ),
-            ?trailing,
-            const SizedBox(width: Gap.x1),
-            GlyphIcon(G.chevron, size: 16, color: c.label3),
-          ],
+          ),
         ),
       ),
     );

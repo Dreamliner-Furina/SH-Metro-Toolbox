@@ -131,7 +131,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
               const SizedBox(height: Gap.x2),
               ToggleRow(
                 title: '开启自动统计记录',
-                subtitle: isIOS ? '配合 iPhone 快捷指令「交易」自动化静默入库' : '捕获手机 NFC / 焦点通知及微信支付宝乘车码，不唤醒界面引擎',
+                subtitle: isIOS ? '配合快捷指令交易自动化静默入库' : '捕获 NFC / 钱包与乘车码通知，不锁后台',
                 value: prefs.autoRecordEnabled,
                 onChanged: ctl.setAutoRecordEnabled,
               ),
@@ -147,15 +147,15 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
               const SizedBox(height: Gap.x2),
               Text(
                 prefs.autoRecordMode == AutoRecordMode.auto
-                    ? '捕获到完整起讫站时直接记账并点亮路网（进 App 弹带「撤销」提示）；跨城行程不误扣上海次卡；缺站名时自动降级进待确认栏。'
-                    : '所有捕获行程先进入首页顶部「待确认栏」，点一下即可确认入账或微调站点。',
-                style: AppText.footnote.copyWith(color: c.label2, height: 1.45),
+                    ? '完整起讫站直接入账并点亮路网（支持撤销），缺站名自动降级待确认。'
+                    : '捕获行程先汇总到首页待确认卡，点一下再入账。',
+                style: AppText.footnote.copyWith(color: c.label2, height: 1.4),
               ),
               const SizedBox(height: Gap.x2),
               Container(height: 0.5, color: c.separator),
               ToggleRow(
-                title: '自动联动公交换乘优惠（−¥1）',
-                subtitle: '捕获「公交车 1/2 元」通知后，自动关联前后 120 分钟内的地铁行程',
+                title: '自动联动公交换乘（−¥1）',
+                subtitle: '前后 120 分钟公交刷卡自动关联',
                 value: prefs.autoRecordBusTransfer,
                 onChanged: ctl.setAutoRecordBusTransfer,
               ),
@@ -211,8 +211,8 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
               const SizedBox(height: Gap.x2),
               Container(height: 0.5, color: c.separator),
               ToggleRow(
-                title: '刷卡瞬间自动单次定位补站',
-                subtitle: '仅在进站「行程进行中」或微信/支付宝无站名扣款瞬间做 1 次 3 秒网络定位，几乎零耗电',
+                title: '刷卡瞬间单次定位补站',
+                subtitle: '缺站名时触发 3 秒网络定位，几乎零耗电',
                 value: prefs.autoLocationAssist,
                 onChanged: (v) async {
                   if (v && !_locStatus.foregroundGranted) {
@@ -224,10 +224,8 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
               ),
               Container(height: 0.5, color: c.separator),
               ToggleRow(
-                title: '后台低频 / 被动定位感知（防隧道失星）',
-                subtitle: isIOS
-                    ? '采用 iOS 系统显著位置变化（零常驻耗电），隧道失星复星后生成「定位推测」待确认卡'
-                    : '蹭系统 PASSIVE 定位 + 6 分钟/380m 低频网络点，隧道失星复星后仅生成待确认卡（需在系统设置开「始终允许」）',
+                title: '后台低频定位感知（防隧道失星）',
+                subtitle: isIOS ? '系统显著位置变化，仅生成待确认卡' : '蹭系统被动定位，仅生成待确认卡（需始终允许）',
                 value: prefs.passiveLocationSensing,
                 onChanged: (v) async {
                   ctl.setPassiveLocationSensing(v);
@@ -265,8 +263,8 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
                 ),
                 const SizedBox(height: Gap.x2),
                 Text(
-                  '原生监听运行在独立的 `:capture` 轻量进程，绝不唤醒 Flutter 引擎，不锁后台；对微信/支付宝仅放行含明确「乘车码/地铁/公交」词的支付凭证，绝不读取聊天与普通购物。',
-                  style: AppText.footnote.copyWith(color: c.label2, height: 1.45),
+                  '独立 :capture 轻量进程运行，不唤醒界面引擎；微信/支付宝仅放行乘车码凭证。',
+                  style: AppText.footnote.copyWith(color: c.label2, height: 1.4),
                 ),
                 const SizedBox(height: Gap.x2),
                 Container(height: 0.5, color: c.separator),

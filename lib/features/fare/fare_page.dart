@@ -383,12 +383,12 @@ class _FarePageState extends State<FarePage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          !d.preferences.personalized ? '个性化已关闭，只推荐同线换乘站和常用枢纽。' : '根据出发站、时段、乘车记录、固定路线和近期查询推荐。到达一站后的 10 小时内，也会考虑返程。',
+                          !d.preferences.personalized ? '已关闭个性化，仅推荐同线枢纽与热门站。' : '结合出发站、时段、历史行程与 10 小时返程意图排序。',
                           style: AppText.body.copyWith(color: c.label),
                         ),
                         const SizedBox(height: Gap.x2),
                         Text(
-                          _canAdjust ? '作息、衔接或行程序列通过回放后可参与排序。长按建议可暂时隐藏。' : '当前使用规则排序。长按可暂时隐藏建议，在设置里可查看本机学习报告。',
+                          _canAdjust ? '本机神经学习已生效 · 长按建议可隐藏' : '当前使用规则排序 · 长按建议可隐藏',
                           style: AppText.footnote.copyWith(color: c.label2),
                         ),
                       ],

@@ -70,68 +70,60 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
         ),
-        const SectionLabel('个性与习惯'),
+        const SectionLabel('智能与自动记录'),
         AppCard(
-          padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x2),
+          padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x1),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              ToggleRow(title: '触感反馈', subtitle: '按钮、滑块与打卡时的即时震动反馈', value: prefs.hapticEnabled, onChanged: ctl.setHapticEnabled),
-              Container(height: 0.5, color: c.separator),
-              ToggleRow(
-                title: '减少动态效果',
-                subtitle: MediaQuery.disableAnimationsOf(context) ? '系统已要求减少动效' : '停用位移、滚动数字和连续动画，保留操作反馈',
-                value: prefs.reduceMotion,
-                onChanged: ctl.setReduceMotion,
-              ),
-              Container(height: 0.5, color: c.separator),
-              ToggleRow(
-                title: '登记乘车后自动返回',
-                subtitle: '提交乘车记录后自动跳回首页或票价页',
-                value: prefs.autoPopAfterRideLog,
-                onChanged: ctl.setAutoPopAfterRideLog,
-              ),
-              Container(height: 0.5, color: c.separator),
               NavRow(
                 glyph: G.sparkle,
                 tint: prefs.autoRecordEnabled ? c.success : c.warning,
                 title: '自动记录行程（实验性）',
                 subtitle: prefs.autoRecordEnabled
-                    ? '已开启 · ${prefs.autoRecordMode.title}模式${prefs.autoRecordBusTransfer ? ' · 含公交换乘' : ''}'
-                    : '从钱包通知或 iOS 快捷指令整理行程',
+                    ? '已开启 · ${prefs.autoRecordMode.title}${prefs.autoRecordBusTransfer ? ' · 含公交换乘' : ''}'
+                    : 'NFC / 钱包通知与复合定位',
                 onTap: () => pushPage(context, (_) => const AutoRecordPage()),
               ),
-              Container(height: 0.5, color: c.separator),
-              ToggleRow(
-                title: '个性化选站',
-                subtitle: '按本机行程、常用方案与近期查询调整建议。关闭后只推荐同线与热门站。',
-                value: prefs.personalized,
-                onChanged: (v) => ctl.setRecommendations(personalized: v),
+              Padding(
+                padding: const EdgeInsets.only(left: 44),
+                child: Container(height: 0.5, color: c.separator),
               ),
-              AnimatedSize(
-                duration: dur,
-                curve: Motion.standard,
-                alignment: Alignment.topCenter,
-                child: !prefs.personalized
-                    ? const SizedBox(width: double.infinity)
-                    : ToggleRow(
-                        title: '本机学习与预加载',
-                        subtitle: prefs.neuralRanking
-                            ? (ctl.rankerReady ? '已启用 · 仅微调通过历史回放的选站建议' : '用最近 96 笔上海行程学习出发站和目的地，暂用规则')
-                            : '仅按时间、频次、返程和同线规则排序',
-                        value: prefs.neuralRanking,
-                        onChanged: (v) => ctl.setRecommendations(neural: v),
-                      ),
-              ),
-              Container(height: .5, color: c.separator),
               NavRow(
                 glyph: G.chart,
                 tint: c.accentText,
                 title: '本机学习',
-                subtitle: ctl.training ? '正在学习…' : '查看回放、重置偏好或删除学习数据',
+                subtitle: ctl.training
+                    ? '正在端侧训练…'
+                    : (!prefs.personalized
+                        ? '已关闭个性化选站'
+                        : (ctl.rankerReady ? '双头 Transformer · 回放已生效' : '端侧神经选站引擎与遥测图')),
                 onTap: () => pushPage(context, (_) => const LearningPage()),
               ),
-              Container(height: .5, color: c.separator),
+            ],
+          ),
+        ),
+        const SectionLabel('交互与偏好'),
+        AppCard(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x1),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ToggleRow(title: '触感反馈', subtitle: '按键、滑块与打卡即时震动', value: prefs.hapticEnabled, onChanged: ctl.setHapticEnabled),
+              Container(height: 0.5, color: c.separator),
+              ToggleRow(
+                title: '减少动态效果',
+                subtitle: MediaQuery.disableAnimationsOf(context) ? '系统已开启减弱动效' : '停用位移、滚动数字与连续动画',
+                value: prefs.reduceMotion,
+                onChanged: ctl.setReduceMotion,
+              ),
+              Container(height: 0.5, color: c.separator),
+              ToggleRow(
+                title: '登记后自动返回',
+                subtitle: '提交乘车记录后跳回上一页',
+                value: prefs.autoPopAfterRideLog,
+                onChanged: ctl.setAutoPopAfterRideLog,
+              ),
+              Container(height: 0.5, color: c.separator),
               Semantics(
                 expanded: _advancedOpen,
                 button: true,
@@ -139,29 +131,33 @@ class _SettingsPageState extends State<SettingsPage> {
                   onTap: () => setState(() => _advancedOpen = !_advancedOpen),
                   scale: 0.99,
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 52),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text('更多个性化选项', style: AppText.body.copyWith(color: c.label)),
-                              Text(
-                                '${prefs.trainLivery.title} · 百科${prefs.showHomeTrivia ? '开' : '关'} · 月参考 ${ctl.state.monthlyRides} 次',
-                                style: AppText.footnote.copyWith(color: c.label2),
-                              ),
-                            ],
+                    constraints: const BoxConstraints(minHeight: 54),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text('更多个性化选项', style: AppText.body.copyWith(color: c.label)),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${prefs.trainLivery.title} · 百科${prefs.showHomeTrivia ? '开' : '关'} · 月参考 ${ctl.state.monthlyRides} 次',
+                                  style: AppText.footnote.copyWith(color: c.label2),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        AnimatedRotation(
-                          turns: _advancedOpen ? 0.5 : 0.0,
-                          duration: dur,
-                          curve: Motion.standard,
-                          child: GlyphIcon(G.chevronDown, size: 17, color: c.label2),
-                        ),
-                      ],
+                          AnimatedRotation(
+                            turns: _advancedOpen ? 0.5 : 0.0,
+                            duration: dur,
+                            curve: Motion.standard,
+                            child: GlyphIcon(G.chevronDown, size: 17, color: c.label2),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -230,7 +226,7 @@ class _SettingsPageState extends State<SettingsPage> {
               NavRow(
                 glyph: G.sync,
                 title: '本机备份与跨设备同步',
-                subtitle: '单文件导出导入，与旧版 iOS / Android 互通',
+                subtitle: '单文件 JSON 互导，兼容 1.x',
                 onTap: () => pushPage(context, (_) => const BackupPage()),
               ),
               Padding(
@@ -246,12 +242,12 @@ class _SettingsPageState extends State<SettingsPage> {
                 glyph: G.trash,
                 tint: c.danger,
                 title: '清除全部数据',
-                subtitle: '清空次卡、乘车、留存卡、路网与车辆打卡记录',
+                subtitle: '清空次卡、行程与打卡（保留外观）',
                 onTap: () async {
                   if (!await confirmRemoval(
                         context,
                         '清除全部本机数据',
-                        message: '将永久清空已购次卡、乘车日志、留存卡、全路网及车辆打卡、常用方案与查询记录（外观偏好保留），建议先导出备份。',
+                        message: '将永久清空次卡、乘车记录、留存卡、路网与车辆打卡（外观偏好保留），建议先导出备份。',
                         confirmLabel: '滑动清除全部数据',
                       ) ||
                       !context.mounted) {
@@ -267,7 +263,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: Gap.x6),
         Center(
           child: Text(
-            '申通工具箱 2.3 · 全国 26 城离线定位 · 24 线上海全路网 · 100% 离线',
+            '申通工具箱 2.4 · 端侧神经引擎 · 26 城离线',
             textAlign: TextAlign.center,
             style: AppText.footnote.copyWith(color: c.label3),
           ),
