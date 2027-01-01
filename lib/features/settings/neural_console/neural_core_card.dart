@@ -604,7 +604,7 @@ class ModelSpecDeckCard extends StatelessWidget {
         : [
             ('模型版本', w != null ? 'V3.${w.version} (${w.modelName})' : 'V2 Baseline'),
             ('总参数量', '${_fmtInt(totalParams)} (冻结基座)'),
-            ('可训练个人参数', '${_fmtInt(ranker?.adapter.trainableParamCount ?? TripTransformer.parameters)}'),
+            ('可训练个人参数', _fmtInt(ranker?.adapter.trainableParamCount ?? TripTransformer.parameters)),
             ('权重文件体积', '$kbStr (< 20 MB)'),
             ('存储/计算精度', w != null ? '${w.dtype.toUpperCase()} → FP32' : 'FP32'),
             ('推理与训练后端', 'Pure Dart AOT · Isolate'),

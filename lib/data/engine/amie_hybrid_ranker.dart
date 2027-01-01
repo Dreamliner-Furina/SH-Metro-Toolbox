@@ -161,7 +161,7 @@ class AmieHybridRanker {
         final ruleHit = ruleOrd.isNotEmpty && ruleOrd.first == trip.to;
         final loss = tId == null ? 0.0 : -math.log(math.max(1e-6, finalProbs[tId].toDouble()));
 
-        if (past.length >= 1) {
+        if (past.isNotEmpty) {
           amieEndVsRule.updates++;
           amieEndVsRule.observe(ruleOrd, topNames, trip.to);
         }

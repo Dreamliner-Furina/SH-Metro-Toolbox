@@ -235,7 +235,7 @@ class TripTransformerV3Weights {
         ),
         LayerParamSpec(
           name: 'Looped Attention Q/K/V/O (T=$nLoops)',
-          shapeLabel: '4×$dModel×$dModel + ${nHeads}×6',
+          shapeLabel: '4×$dModel×$dModel + $nHeads×6',
           params: wq.length + wk.length + wv.length + wo.length + relBias.length + stepEmb.length + loopInputAlpha.length + loopResGain.length,
           trainable: false,
           l2Norm: math.sqrt(_l2(wq) * _l2(wq) + _l2(wk) * _l2(wk) + _l2(wv) * _l2(wv) + _l2(wo) * _l2(wo)),
@@ -428,7 +428,7 @@ class V3PersonalAdapter {
       ),
       LayerParamSpec(
         name: 'Personal Rel-Bias & Copy-Gate Δ',
-        shapeLabel: '${nHeads}×6 + 1',
+        shapeLabel: '$nHeads×6 + 1',
         params: dRelBias.length + 1,
         trainable: true,
         l2Norm: math.sqrt(norm(dRelBias) * norm(dRelBias) + dGateBias * dGateBias),

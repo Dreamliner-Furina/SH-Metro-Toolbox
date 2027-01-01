@@ -459,7 +459,7 @@ class _CurvePlotPainter extends CustomPainter {
           : [for (final p in points) p.latencyMicros.toDouble()];
       final maxLat = lats.isEmpty ? 500.0 : math.max(100.0, lats.reduce(math.max) * 1.15);
       drawYLabel('${maxLat.toStringAsFixed(0)}µs', padT);
-      drawYLabel('${(maxLat / 2).toStringAsFixed(0)}', padT + plotH * 0.5);
+      drawYLabel((maxLat / 2).toStringAsFixed(0), padT + plotH * 0.5);
       drawYLabel('0', padT + plotH);
       if (lats.length >= 2) {
         drawSeries(lats, 0.0, maxLat, const Color(0xFF38BDF8), stroke: 2.0, fill: true);

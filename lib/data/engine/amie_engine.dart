@@ -234,7 +234,7 @@ class AmieFoundationWeights {
         ),
         LayerParamSpec(
           name: '单查询 Cross-Attention (T=$nLoops, H=$nHeads)',
-          shapeLabel: '4×$dModel² + ${nHeads}×6 + FFN $ffDim',
+          shapeLabel: '4×$dModel² + $nHeads×6 + FFN $ffDim',
           params: wq.length + wk.length + wv.length + wo.length + wUp.length + wDown.length + relBias.length + stepEmb.length + normQW.length + normFfW.length + loopInputAlpha.length + loopResGain.length,
           trainable: false,
           l2Norm: math.sqrt(_l2(wq) * _l2(wq) + _l2(wk) * _l2(wk) + _l2(wo) * _l2(wo)),

@@ -118,7 +118,7 @@ class TripTransformerV3Ranker {
           final policy = isOrigin ? startPolicy : endPolicy;
           final mix = _mergeWithHistory(base, res.probs, res.copyGate, includeUnseen: past.length < 16);
 
-          if (past.length >= 1) {
+          if (past.isNotEmpty) {
             final v3RuleScore = isOrigin ? v3StartVsRule : v3EndVsRule;
             v3RuleScore.updates++;
             v3RuleScore.observe(ruleOrder, v3Order, actual);
@@ -226,7 +226,6 @@ class TripTransformerV3Ranker {
     final visited = <String>{
       for (final t in recent) ...[t.from, t.to],
     };
-    final policy = originName == null ? startPolicy : endPolicy;
 
     // Statistical 6-cue memory competitor
     final statMass = <String, double>{};
