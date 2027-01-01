@@ -533,6 +533,7 @@ class _TransformerTopologyPainter extends CustomPainter {
             Offset(scanX - 36, 0),
             Offset(scanX + 36, 0),
             [const Color(0x0038BDF8), accent.withValues(alpha: 0.10), const Color(0x0038BDF8)],
+            const [0.0, 0.5, 1.0],
           ),
       );
     }
