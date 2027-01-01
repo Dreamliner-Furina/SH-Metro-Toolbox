@@ -164,8 +164,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('AMIE 动态计算路由与效用决策'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('模型规格与后端'), 250, scrollable: find.byType(Scrollable).last);
     expect(find.text('模型规格与后端'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('实时遥测'), 250, scrollable: find.byType(Scrollable).last);
     expect(find.text('实时遥测'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('上海轨交路网神经投影'), 300, scrollable: find.byType(Scrollable).last);
+    expect(find.text('上海轨交路网神经投影'), findsOneWidget);
 
     final obs = c.runTestInference(originName: '滴水湖');
     await tester.pumpAndSettle();
