@@ -50,44 +50,44 @@ class AppColors {
   final Color shadow;
 
   static AppColors light(Color seed) => AppColors(
-        isDark: false,
-        canvas: const Color(0xFFF4F4F6),
-        elev1: const Color(0xFFFFFFFF),
-        elev2: const Color(0xFFF0F0F3),
-        elev3: const Color(0xFFFFFFFF),
-        separator: const Color(0x1F3C3C43),
-        label: const Color(0xFF111114),
-        label2: const Color(0xFF6B6B73),
-        label3: const Color(0xFF9A9AA1),
-        accent: _toneFor(seed, 0.47),
-        accentText: _toneFor(seed, 0.45),
-        onAccent: const Color(0xFFFFFFFF),
-        accentSoft: _toneFor(seed, 0.47).withValues(alpha: 0.10),
-        success: const Color(0xFF1A7F45),
-        warning: const Color(0xFFA75400),
-        danger: const Color(0xFFC9262E),
-        shadow: const Color(0x14000000),
-      );
+    isDark: false,
+    canvas: const Color(0xFFF4F4F6),
+    elev1: const Color(0xFFFFFFFF),
+    elev2: const Color(0xFFF0F0F3),
+    elev3: const Color(0xFFFFFFFF),
+    separator: const Color(0x1F3C3C43),
+    label: const Color(0xFF111114),
+    label2: const Color(0xFF6B6B73),
+    label3: const Color(0xFF9A9AA1),
+    accent: _toneFor(seed, 0.47),
+    accentText: _toneFor(seed, 0.45),
+    onAccent: const Color(0xFFFFFFFF),
+    accentSoft: _toneFor(seed, 0.47).withValues(alpha: 0.10),
+    success: const Color(0xFF1A7F45),
+    warning: const Color(0xFFA75400),
+    danger: const Color(0xFFC9262E),
+    shadow: const Color(0x14000000),
+  );
 
   static AppColors dark(Color seed) => AppColors(
-        isDark: true,
-        canvas: const Color(0xFF0E0E10),
-        elev1: const Color(0xFF1C1C1F),
-        elev2: const Color(0xFF26262A),
-        elev3: const Color(0xFF2E2E33),
-        separator: const Color(0x1AFFFFFF),
-        label: const Color(0xFFF5F5F7),
-        label2: const Color(0xFFA1A1A8),
-        label3: const Color(0xFF6E6E76),
-        accent: _toneFor(seed, 0.50),
-        accentText: _toneFor(seed, 0.74),
-        onAccent: const Color(0xFFFFFFFF),
-        accentSoft: _toneFor(seed, 0.60).withValues(alpha: 0.18),
-        success: const Color(0xFF4ED189),
-        warning: const Color(0xFFFFB054),
-        danger: const Color(0xFFFF6B6B),
-        shadow: const Color(0x00000000),
-      );
+    isDark: true,
+    canvas: const Color(0xFF0E0E10),
+    elev1: const Color(0xFF1C1C1F),
+    elev2: const Color(0xFF26262A),
+    elev3: const Color(0xFF2E2E33),
+    separator: const Color(0x1AFFFFFF),
+    label: const Color(0xFFF5F5F7),
+    label2: const Color(0xFFA1A1A8),
+    label3: const Color(0xFF6E6E76),
+    accent: _toneFor(seed, 0.50),
+    accentText: _toneFor(seed, 0.74),
+    onAccent: const Color(0xFFFFFFFF),
+    accentSoft: _toneFor(seed, 0.60).withValues(alpha: 0.18),
+    success: const Color(0xFF4ED189),
+    warning: const Color(0xFFFFB054),
+    danger: const Color(0xFFFF6B6B),
+    shadow: const Color(0x00000000),
+  );
 
   /// 把种子色调到指定 HSL 明度，用于在两种模式下得到对比度合格的强调色。
   static Color _toneFor(Color seed, double lightness) {
@@ -96,7 +96,13 @@ class AppColors {
       // 石墨色：深色模式下不能用灰色大块做主按钮，改用中性的亮灰描边风格
       return HSLColor.fromAHSL(1, hsl.hue, 0.04, lightness < 0.6 ? 0.28 : 0.82).toColor();
     }
-    return hsl.withLightness(lightness.clamp(0.0, 1.0)).toColor();
+    final darkBackground = lightness > .6;
+    final bg = darkBackground ? const Color(0xFF26262A) : const Color(0xFFF0F0F3);
+    var l = lightness;
+    while (l > 0 && l < 1 && contrastRatio(hsl.withLightness(l).toColor(), bg) < 4.5) {
+      l += darkBackground ? .015 : -.015;
+    }
+    return hsl.withLightness(l.clamp(0.0, 1.0)).toColor();
   }
 }
 
@@ -147,18 +153,19 @@ Color lineTextTone(Color line, AppColors c) {
 abstract final class AppFonts {
   static const din = 'DIN';
   // 中文回归系统无衬线：HyperOS 为 MiSans，iOS 为苹方，其它为 Noto Sans CJK。
-  static const fallback = <String>['PingFang SC', 'Noto Sans SC', 'MiSans', 'HarmonyOS Sans SC', 'Noto Sans CJK SC', 'Noto Sans SC'];
+  static const fallback = <String>['PingFang SC', 'MiSans', 'HarmonyOS Sans SC', 'Noto Sans CJK SC', 'Noto Sans SC'];
 }
 
 abstract final class AppText {
   static TextStyle _s(double size, double height, FontWeight w, {double ls = 0}) => TextStyle(
-        fontSize: size,
-        height: height / size,
-        fontWeight: w,
-        letterSpacing: ls,
-        fontFamilyFallback: AppFonts.fallback,
-        leadingDistribution: TextLeadingDistribution.even,
-      );
+    fontFamily: AppFonts.fallback.first,
+    fontSize: size,
+    height: height / size,
+    fontWeight: w,
+    letterSpacing: ls,
+    fontFamilyFallback: AppFonts.fallback,
+    leadingDistribution: TextLeadingDistribution.even,
+  );
 
   static final largeTitle = _s(30, 36, FontWeight.w700, ls: -0.4);
   static final title = _s(22, 28, FontWeight.w600, ls: -0.2);
@@ -171,13 +178,13 @@ abstract final class AppText {
 
   /// 数字：D-DIN Tabular（等宽数字衍生版），仅用于票价 / 里程 / 车号。
   static TextStyle num(double size, {FontWeight weight = FontWeight.w700}) => TextStyle(
-        fontFamily: AppFonts.din,
-        fontFamilyFallback: AppFonts.fallback,
-        fontSize: size,
-        height: 1.0,
-        fontWeight: weight,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      );
+    fontFamily: AppFonts.din,
+    fontFamilyFallback: AppFonts.fallback,
+    fontSize: size,
+    height: 1.0,
+    fontWeight: weight,
+    fontFeatures: const [FontFeature.tabularFigures()],
+  );
 }
 
 // MARK: - 间距与圆角（4pt 网格）

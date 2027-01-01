@@ -21,12 +21,11 @@ class ArchivePage extends StatelessWidget {
     final canArchive = d.purchasedPass.isRegistered || d.rideLogs.isNotEmpty;
     return AppPage(
       title: '留存卡',
-      subtitle: '每一张用完的次卡，都是一段通勤记忆',
       showBack: true,
       children: [
         if (canArchive)
           MorphButton(
-            label: '把当前次卡生成留存卡',
+            label: '生成留存卡',
             glyph: G.archive,
             onPressed: () async {
               await openSheet<void>(context, (_) => const _ArchiveSheet());
@@ -35,10 +34,15 @@ class ArchivePage extends StatelessWidget {
           ),
         const SizedBox(height: Gap.x3),
         if (d.archivedPasses.isEmpty)
-          const AppCard(child: EmptyHint(glyph: G.archive, title: '还没有留存卡', message: '次卡到期或用完后，在这里生成一张纪念卡'))
+          const AppCard(
+            child: EmptyHint(glyph: G.archive, title: '还没有留存卡', message: '次卡到期或用完后，在这里生成一张纪念卡'),
+          )
         else
           for (final p in d.archivedPasses)
-            Padding(padding: const EdgeInsets.only(bottom: Gap.x3), child: _PassKeepsake(pass: p)),
+            Padding(
+              padding: const EdgeInsets.only(bottom: Gap.x3),
+              child: _PassKeepsake(pass: p),
+            ),
       ],
     );
   }
@@ -54,31 +58,50 @@ class _PassKeepsake extends StatelessWidget {
     final fm = ctl.fullMap;
     return AppCard(
       onTap: () => pushPage(context, (_) => _KeepsakeDetail(id: pass.id)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Expanded(child: Text(pass.title, style: AppText.headline.copyWith(color: c.label))),
-          Text(pass.periodText, style: AppText.num(12, weight: FontWeight.w400).copyWith(color: c.label2)),
-        ]),
-        const SizedBox(height: Gap.x3),
-        Row(children: [
-          Expanded(child: Metric(label: '使用', value: '${pass.usedRides}', unit: '/ ${pass.totalRides} 次')),
-          const SizedBox(width: Gap.x2),
-          Expanded(
-            child: Metric(
-              label: pass.isBrokenEven ? '已回本，净省' : '未回本，差',
-              value: formatYuan(pass.netSavingsVsPass.abs()),
-              unit: '元',
-              color: pass.isBrokenEven ? c.success : c.warning,
-            ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(pass.title, style: AppText.headline.copyWith(color: c.label)),
+              ),
+              Text(
+                pass.periodText,
+                style: AppText.num(12, weight: FontWeight.w400).copyWith(color: c.label2),
+              ),
+            ],
           ),
-        ]),
-        const SizedBox(height: Gap.x3),
-        Wrap(spacing: 4, runSpacing: 4, children: [
-          for (final n in pass.riddenLineNames)
-            if (fm.lineID(n) case final int id) LineBadge(label: fm.line(id)!.shortName, color: Color(fm.line(id)!.colorArgb), size: LineBadgeSize.small),
-          Text('  到达 ${pass.visitedStationNames.length} 站', style: AppText.footnote.copyWith(color: c.label2)),
-        ]),
-      ]),
+          const SizedBox(height: Gap.x3),
+          Row(
+            children: [
+              Expanded(
+                child: Metric(label: '使用', value: '${pass.usedRides}', unit: '/ ${pass.totalRides} 次'),
+              ),
+              const SizedBox(width: Gap.x2),
+              Expanded(
+                child: Metric(
+                  label: pass.isBrokenEven ? '已回本，净省' : '未回本，差',
+                  value: formatYuan(pass.netSavingsVsPass.abs()),
+                  unit: '元',
+                  color: pass.isBrokenEven ? c.success : c.warning,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: Gap.x3),
+          Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              for (final n in pass.riddenLineNames)
+                if (fm.lineID(n) case final int id)
+                  LineBadge(label: fm.line(id)!.shortName, color: Color(fm.line(id)!.colorArgb), size: LineBadgeSize.small),
+              Text('  到达 ${pass.visitedStationNames.length} 站', style: AppText.footnote.copyWith(color: c.label2)),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -98,17 +121,34 @@ class _KeepsakeDetail extends StatelessWidget {
       showBack: true,
       children: [
         AppCard(
-          child: Column(children: [
-            KeyValue('次卡价格', '¥${formatYuan(p.price)}'),
-            KeyValue('公交现金支出', '¥${formatYuan(p.passBusCashCost)}'),
-            KeyValue('次卡总花费', '¥${formatYuan(p.passTotalWithBus)}', strong: true),
-            KeyValue('同等常规刷卡', '¥${formatYuan(p.normalTotalWithBus)}'),
-            KeyValue(p.isBrokenEven ? '净省' : '多花', '¥${formatYuan(p.netSavingsVsPass.abs())}', vColor: p.isBrokenEven ? c.success : c.warning, strong: true),
-          ]),
+          child: Column(
+            children: [
+              KeyValue('次卡价格', '¥${formatYuan(p.price)}'),
+              KeyValue('公交现金支出', '¥${formatYuan(p.passBusCashCost)}'),
+              KeyValue('次卡总花费', '¥${formatYuan(p.passTotalWithBus)}', strong: true),
+              KeyValue('同等常规刷卡', '¥${formatYuan(p.normalTotalWithBus)}'),
+              KeyValue(
+                p.isBrokenEven ? '净省' : '多花',
+                '¥${formatYuan(p.netSavingsVsPass.abs())}',
+                vColor: p.isBrokenEven ? c.success : c.warning,
+                strong: true,
+              ),
+            ],
+          ),
         ),
-        if (p.note.isNotEmpty) ...[const SectionLabel('备注'), AppCard(child: Text(p.note, style: AppText.body.copyWith(color: c.label)))],
+        if (p.note.isNotEmpty) ...[
+          const SectionLabel('备注'),
+          AppCard(
+            child: Text(p.note, style: AppText.body.copyWith(color: c.label)),
+          ),
+        ],
         SectionLabel('到达站点 ${p.visitedStationNames.length} 站'),
-        AppCard(child: Text(p.visitedStationNames.join('、'), style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w400, height: 1.6))),
+        AppCard(
+          child: Text(
+            p.visitedStationNames.join('、'),
+            style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w400, height: 1.6),
+          ),
+        ),
         SectionLabel('乘车记录 ${p.rideLogs.length} 次'),
         AppCard(
           padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x1),
@@ -128,7 +168,8 @@ class _KeepsakeDetail extends StatelessWidget {
         MorphButton(
           label: '删除这张留存卡',
           tone: ButtonTone.danger,
-          onPressed: () {
+          onPressed: () async {
+            if (!await confirmRemoval(context, '删除这张留存卡') || !context.mounted) return false;
             ctl.deleteArchivedPass(p.id);
             Navigator.of(context).pop();
             context.toast('已删除留存卡', kind: ToastKind.info);
@@ -168,35 +209,38 @@ class _ArchiveSheetState extends State<_ArchiveSheet> {
       title: editing == null ? '生成留存卡' : '编辑留存卡',
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(Gap.page, Gap.x2, Gap.page, Gap.x6),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('标题', style: AppText.subhead.copyWith(color: c.label2)),
-          const SizedBox(height: Gap.x2),
-          InputBox(controller: _title, hint: '留空则自动命名，如「2026年12月 · 45次卡」'),
-          const SizedBox(height: Gap.x3),
-          Text('备注', style: AppText.subhead.copyWith(color: c.label2)),
-          const SizedBox(height: Gap.x2),
-          InputBox(controller: _note, hint: '这张卡陪你走过了什么？', maxLines: 3),
-          if (editing == null) ...[
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('标题', style: AppText.subhead.copyWith(color: c.label2)),
             const SizedBox(height: Gap.x2),
-            ToggleRow(title: '同时开始一张新卡', subtitle: '清空当前次卡与乘车记录', value: _reset, onChanged: (v) => setState(() => _reset = v)),
+            InputBox(controller: _title, hint: '留空则自动命名，如「2026年12月 · 45次卡」'),
+            const SizedBox(height: Gap.x3),
+            Text('备注', style: AppText.subhead.copyWith(color: c.label2)),
+            const SizedBox(height: Gap.x2),
+            InputBox(controller: _note, hint: '这张卡陪你走过了什么？', maxLines: 3),
+            if (editing == null) ...[
+              const SizedBox(height: Gap.x2),
+              ToggleRow(title: '同时开始一张新卡', subtitle: '清空当前次卡与乘车记录', value: _reset, onChanged: (v) => setState(() => _reset = v)),
+            ],
+            const SizedBox(height: Gap.x4),
+            MorphButton(
+              label: editing == null ? '生成留存卡' : '保存',
+              glyph: G.check,
+              successLabel: '已保存',
+              onPressed: () async {
+                if (editing == null) {
+                  ctl.archiveCurrentPass(customTitle: _title.text, note: _note.text, resetForNewPass: _reset);
+                } else {
+                  ctl.updateArchivedPass(editing.id, _title.text, _note.text);
+                }
+                await Future<void>.delayed(const Duration(milliseconds: 480));
+                if (context.mounted) Navigator.of(context).pop();
+                return true;
+              },
+            ),
           ],
-          const SizedBox(height: Gap.x4),
-          MorphButton(
-            label: editing == null ? '生成留存卡' : '保存',
-            glyph: G.check,
-            successLabel: '已保存',
-            onPressed: () async {
-              if (editing == null) {
-                ctl.archiveCurrentPass(customTitle: _title.text, note: _note.text, resetForNewPass: _reset);
-              } else {
-                ctl.updateArchivedPass(editing.id, _title.text, _note.text);
-              }
-              await Future<void>.delayed(const Duration(milliseconds: 480));
-              if (context.mounted) Navigator.of(context).pop();
-              return true;
-            },
-          ),
-        ]),
+        ),
       ),
     );
   }

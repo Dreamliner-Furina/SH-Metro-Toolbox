@@ -11,6 +11,7 @@ import 'package:prism_ui/prism_ui.dart' show CardPageRoute, showSheet;
 import '../design/glyphs.dart';
 import '../design/tokens.dart';
 import 'core.dart';
+import 'controls.dart';
 
 class AppPage extends StatefulWidget {
   const AppPage({
@@ -59,95 +60,126 @@ class _AppPageState extends State<AppPage> {
     final top = MediaQuery.paddingOf(context).top;
     final bottom = MediaQuery.paddingOf(context).bottom + widget.bottomInset;
     final barH = top + 56;
+    final side = math.max(0.0, (MediaQuery.sizeOf(context).width - 720) / 2);
     return ColoredBox(
       color: c.canvas,
-      child: Stack(children: [
-        CustomScrollView(
-          controller: _scroll,
-          physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
-          slivers: [
-            SliverToBoxAdapter(child: SizedBox(height: barH)),
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(Gap.page + 4, Gap.x1, Gap.page, Gap.x2),
-              sliver: SliverToBoxAdapter(
-                child: ValueListenableBuilder<double>(
-                  valueListenable: _collapse,
-                  builder: (_, t, child) => Opacity(
-                    opacity: 1 - t,
-                    child: Transform.scale(alignment: Alignment.centerLeft, scale: 1 - 0.06 * t, child: child),
-                  ),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(widget.title, style: AppText.largeTitle.copyWith(color: c.label)),
-                    if (widget.subtitle != null) ...[
-                      const SizedBox(height: 2),
-                      Text(widget.subtitle!, style: AppText.footnote.copyWith(color: c.label2)),
-                    ],
-                  ]),
-                ),
-              ),
-            ),
-            if (widget.header != null) SliverToBoxAdapter(child: widget.header!),
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(Gap.page, 0, Gap.page, bottom + Gap.x8),
-              sliver: SliverList.list(children: [
-                for (var i = 0; i < widget.children.length; i++) Entrance(index: i, child: widget.children[i]),
-              ]),
-            ),
-          ],
-        ),
-        // 顶栏：滚动后浮现液态玻璃 + 收拢标题
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          height: barH,
-          child: ValueListenableBuilder<double>(
-            valueListenable: _collapse,
-            builder: (_, t, __) => Stack(children: [
-              IgnorePointer(
-                child: Opacity(
-                  opacity: t,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [
-                        c.canvas,
-                        c.canvas.withValues(alpha: 0.92),
-                        c.canvas.withValues(alpha: 0),
-                      ], stops: const [0, 0.7, 1]),
+      child: Stack(
+        children: [
+          CustomScrollView(
+            controller: _scroll,
+            physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
+            slivers: [
+              SliverToBoxAdapter(child: SizedBox(height: widget.showBack ? barH : top + 4)),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(side + Gap.page + 4, Gap.x1, side + (widget.showBack ? Gap.page : 68), Gap.x3),
+                sliver: SliverToBoxAdapter(
+                  child: ValueListenableBuilder<double>(
+                    valueListenable: _collapse,
+                    builder: (_, t, child) => Opacity(
+                      opacity: 1 - t,
+                      child: Transform.scale(
+                        alignment: Alignment.centerLeft,
+                        scale: context.reduceMotion ? 1 : 1 - 0.06 * t,
+                        child: child,
+                      ),
                     ),
-                    child: const SizedBox.expand(),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(widget.title, style: AppText.largeTitle.copyWith(color: c.label)),
+                        ),
+                        if (widget.subtitle != null) ...[
+                          const SizedBox(height: 2),
+                          Text(widget.subtitle!, style: AppText.footnote.copyWith(color: c.label2)),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               ),
-              Positioned(
-                left: Gap.x2,
-                right: Gap.x2,
-                bottom: 4,
-                height: 48,
-                child: Row(children: [
-                  if (widget.showBack)
-                    GlassIconButton(glyph: G.back, label: '返回', onTap: () => Navigator.of(context).maybePop())
-                  else
-                    const SizedBox(width: Gap.x2),
-                  Expanded(
+              if (widget.header != null) SliverToBoxAdapter(child: widget.header!),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(side + Gap.page, 0, side + Gap.page, bottom + Gap.x8),
+                sliver: SliverList.list(
+                  children: [for (var i = 0; i < widget.children.length; i++) Entrance(index: i, child: widget.children[i])],
+                ),
+              ),
+            ],
+          ),
+          // 顶栏：滚动后浮现液态玻璃 + 收拢标题
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            height: barH,
+            child: ValueListenableBuilder<double>(
+              valueListenable: _collapse,
+              builder: (_, t, _) => Stack(
+                children: [
+                  IgnorePointer(
                     child: Opacity(
                       opacity: t,
-                      child: Transform.translate(
-                        offset: Offset(0, 6 * (1 - t)),
-                        child: Center(
-                          child: Text(widget.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.headline.copyWith(color: c.label)),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [c.canvas, c.canvas.withValues(alpha: 0.92), c.canvas.withValues(alpha: 0)],
+                            stops: const [0, 0.7, 1],
+                          ),
                         ),
+                        child: const SizedBox.expand(),
                       ),
                     ),
                   ),
-                  ...widget.actions,
-                  if (widget.actions.isEmpty) const SizedBox(width: Gap.hit),
-                ]),
+                  Positioned(
+                    left: side + Gap.x2,
+                    right: side + Gap.x2,
+                    bottom: 4,
+                    height: 48,
+                    child: Row(
+                      children: [
+                        if (widget.showBack)
+                          GlassIconButton(glyph: G.back, label: '返回', onTap: () => Navigator.of(context).maybePop())
+                        else
+                          const SizedBox(width: Gap.x2),
+                        Expanded(
+                          child: IgnorePointer(
+                            ignoring: t < .9,
+                            child: GestureDetector(
+                              onTap: () => context.reduceMotion
+                                  ? _scroll.jumpTo(0)
+                                  : _scroll.animateTo(0, duration: Motion.slow, curve: Motion.standard),
+                              child: Opacity(
+                                opacity: t,
+                                child: Transform.translate(
+                                  offset: Offset(0, context.reduceMotion ? 0 : 6 * (1 - t)),
+                                  child: Center(
+                                    child: Text(
+                                      widget.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppText.headline.copyWith(color: c.label),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        ...widget.actions,
+                        if (widget.actions.isEmpty) const SizedBox(width: Gap.hit),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ]),
+            ),
           ),
-        ),
-      ]),
+        ],
+      ),
     );
   }
 }
@@ -158,6 +190,44 @@ Future<T?> pushPage<T>(BuildContext context, WidgetBuilder builder) =>
 
 /// 底部抽屉（prism：吸附、拖拽跟手、速度阈值关闭）。
 Future<T?> openSheet<T>(BuildContext context, WidgetBuilder builder) => showSheet<T>(context: context, builder: builder);
+
+Future<bool> confirmRemoval(BuildContext context, String action) async =>
+    await openSheet<bool>(
+      context,
+      (ctx) => SheetBody(
+        title: '$action？',
+        child: Padding(
+          padding: const EdgeInsets.all(Gap.x4),
+          child: Row(
+            children: [
+              Expanded(
+                child: MorphButton(
+                  label: '取消',
+                  tone: ButtonTone.secondary,
+                  onPressed: () {
+                    Navigator.of(ctx).pop(false);
+                    return false;
+                  },
+                ),
+              ),
+              const SizedBox(width: Gap.x3),
+              Expanded(
+                child: MorphButton(
+                  label: '确认清除',
+                  glyph: G.trash,
+                  tone: ButtonTone.danger,
+                  onPressed: () {
+                    Navigator.of(ctx).pop(true);
+                    return false;
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ) ??
+    false;
 
 /// 抽屉内容的统一外框：标题 + 关闭 + 内容。
 class SheetBody extends StatelessWidget {
@@ -173,31 +243,39 @@ class SheetBody extends StatelessWidget {
       color: c.elev1,
       child: SafeArea(
         top: false,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.x5, Gap.x3, Gap.x2, Gap.x1),
-            child: Row(children: [
-              Expanded(child: Text(title, style: AppText.title.copyWith(color: c.label))),
-              ?trailing,
-              Pressable(
-                onTap: () => Navigator.of(context).maybePop(),
-                semanticLabel: '关闭',
-                child: SizedBox.square(
-                  dimension: Gap.hit,
-                  child: Center(
-                    child: Container(
-                      width: 30,
-                      height: 30,
-                      decoration: BoxDecoration(color: c.elev2, shape: BoxShape.circle),
-                      child: Center(child: GlyphIcon(G.close, size: 14, color: c.label2)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(Gap.x5, Gap.x3, Gap.x2, Gap.x1),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(title, style: AppText.title.copyWith(color: c.label)),
+                  ),
+                  ?trailing,
+                  Pressable(
+                    onTap: () => Navigator.of(context).maybePop(),
+                    semanticLabel: '关闭',
+                    child: SizedBox.square(
+                      dimension: Gap.hit,
+                      child: Center(
+                        child: Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(color: c.elev2, shape: BoxShape.circle),
+                          child: Center(child: GlyphIcon(G.close, size: 14, color: c.label2)),
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
-            ]),
-          ),
-          Flexible(child: child),
-        ]),
+            ),
+            Flexible(child: child),
+          ],
+        ),
       ),
     );
   }
@@ -259,25 +337,32 @@ class ToasterState extends State<Toaster> {
 
   @override
   Widget build(BuildContext context) {
-    final bottom = MediaQuery.paddingOf(context).bottom + widget.bottomOffset + Gap.x3;
-    return Stack(children: [
-      widget.child,
-      Positioned(
-        left: Gap.page,
-        right: Gap.page,
-        bottom: bottom,
-        child: IgnorePointer(
-          ignoring: _toasts.isEmpty,
-          child: SizedBox(
-            height: 64 + 2 * 10,
-            child: Stack(clipBehavior: Clip.none, alignment: Alignment.bottomCenter, children: [
-              for (var i = _toasts.length - 1; i >= 0; i--)
-                _ToastCard(key: ValueKey(_toasts[i].id), toast: _toasts[i], depth: i, onDismiss: () => dismiss(_toasts[i].id)),
-            ]),
+    final bottom =
+        math.max(MediaQuery.viewInsetsOf(context).bottom, MediaQuery.paddingOf(context).bottom + widget.bottomOffset) + Gap.x3;
+    return Stack(
+      children: [
+        widget.child,
+        Positioned(
+          left: Gap.page,
+          right: Gap.page,
+          bottom: bottom,
+          child: IgnorePointer(
+            ignoring: _toasts.isEmpty,
+            child: SizedBox(
+              height: 64 + 2 * 10,
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.bottomCenter,
+                children: [
+                  for (var i = _toasts.length - 1; i >= 0; i--)
+                    _ToastCard(key: ValueKey(_toasts[i].id), toast: _toasts[i], depth: i, onDismiss: () => dismiss(_toasts[i].id)),
+                ],
+              ),
+            ),
           ),
         ),
-      ),
-    ]);
+      ],
+    );
   }
 }
 
@@ -312,6 +397,10 @@ class _ToastCardState extends State<_ToastCard> with TickerProviderStateMixin {
   void didUpdateWidget(_ToastCard old) {
     super.didUpdateWidget(old);
     if (old.depth != widget.depth) {
+      if (context.reduceMotion) {
+        _depth.value = widget.depth.toDouble();
+        return;
+      }
       _depth.animateWith(SpringSimulation(Motion.smooth, _depth.value, widget.depth.toDouble(), 0));
     }
   }
@@ -345,30 +434,42 @@ class _ToastCardState extends State<_ToastCard> with TickerProviderStateMixin {
           ),
         );
       },
-      child: GestureDetector(
-        onVerticalDragUpdate: (e) => setState(() => _drag += e.delta.dy),
-        onVerticalDragEnd: (e) {
-          if (_drag > 36 || (e.primaryVelocity ?? 0) > 400) {
-            widget.onDismiss();
-          } else {
-            setState(() => _drag = 0);
-          }
-        },
-        child: Glass(
-          radius: 22,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 52),
-            padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x3),
-            child: Row(children: [
-              Container(
-                width: 26,
-                height: 26,
-                decoration: BoxDecoration(color: tint.withValues(alpha: 0.16), shape: BoxShape.circle),
-                child: Center(child: GlyphIcon(glyph, size: 15, color: tint)),
+      child: Semantics(
+        liveRegion: true,
+        child: GestureDetector(
+          onVerticalDragUpdate: (e) => setState(() => _drag += e.delta.dy),
+          onVerticalDragEnd: (e) {
+            if (_drag > 36 || (e.primaryVelocity ?? 0) > 400) {
+              widget.onDismiss();
+            } else {
+              setState(() => _drag = 0);
+            }
+          },
+          child: Glass(
+            radius: 22,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 52),
+              padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x3),
+              child: Row(
+                children: [
+                  Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(color: tint.withValues(alpha: 0.16), shape: BoxShape.circle),
+                    child: Center(child: GlyphIcon(glyph, size: 15, color: tint)),
+                  ),
+                  const SizedBox(width: Gap.x3),
+                  Expanded(
+                    child: Text(
+                      widget.toast.text,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.subhead.copyWith(color: c.label),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: Gap.x3),
-              Expanded(child: Text(widget.toast.text, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppText.subhead.copyWith(color: c.label))),
-            ]),
+            ),
           ),
         ),
       ),
@@ -400,10 +501,23 @@ class KeyValue extends StatelessWidget {
     final c = context.c;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(children: [
-        Expanded(child: Text(k, style: AppText.subhead.copyWith(color: c.label2, fontWeight: FontWeight.w400))),
-        Text(v, style: AppText.num(strong ? 17 : 15, weight: strong ? FontWeight.w700 : FontWeight.w400).copyWith(color: vColor ?? c.label)),
-      ]),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              k,
+              style: AppText.subhead.copyWith(color: c.label2, fontWeight: FontWeight.w400),
+            ),
+          ),
+          Text(
+            v,
+            style: AppText.num(
+              strong ? 17 : 15,
+              weight: strong ? FontWeight.w700 : FontWeight.w400,
+            ).copyWith(color: vColor ?? c.label),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -419,11 +533,19 @@ class Money extends StatelessWidget {
   Widget build(BuildContext context) {
     final col = color ?? context.c.label;
     final text = decimals != null ? value.toStringAsFixed(decimals!) : _fmt(value);
-    return Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-      Text('¥', style: AppText.num(size * 0.52, weight: FontWeight.w600).copyWith(color: col)),
-      const SizedBox(width: 2),
-      RollingNumber(text, style: AppText.num(size), color: col),
-    ]);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Text(
+          '¥',
+          style: AppText.num(size * 0.52, weight: FontWeight.w600).copyWith(color: col),
+        ),
+        const SizedBox(width: 2),
+        RollingNumber(text, style: AppText.num(size), color: col),
+      ],
+    );
   }
 
   static String _fmt(double v) => (v.roundToDouble() - v).abs() < 0.001 ? v.toStringAsFixed(0) : v.toStringAsFixed(1);
@@ -442,21 +564,47 @@ class Metric extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     return Inset(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          if (glyph != null) ...[GlyphIcon(glyph!, size: 14, color: c.label2), const SizedBox(width: 4)],
-          Flexible(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.caption.copyWith(color: c.label2))),
-        ]),
-        const SizedBox(height: 6),
-        Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-          RollingNumber(value, style: AppText.num(24), color: color ?? c.label),
-          if (unit != null) ...[const SizedBox(width: 3), Text(unit!, style: AppText.footnote.copyWith(color: c.label2))],
-        ]),
-        if (caption != null) ...[
-          const SizedBox(height: 2),
-          Text(caption!, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.footnote.copyWith(color: c.label3)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (glyph != null) ...[GlyphIcon(glyph!, size: 14, color: c.label2), const SizedBox(width: 4)],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppText.caption.copyWith(color: c.label2),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                RollingNumber(value, style: AppText.num(24), color: color ?? c.label),
+                if (unit != null) ...[const SizedBox(width: 3), Text(unit!, style: AppText.footnote.copyWith(color: c.label2))],
+              ],
+            ),
+          ),
+          if (caption != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              caption!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.footnote.copyWith(color: c.label3),
+            ),
+          ],
         ],
-      ]),
+      ),
     );
   }
 }

@@ -7,7 +7,13 @@ import 'dart:math' as math;
 import 'package:collection/collection.dart';
 
 class MetroLineInfo {
-  const MetroLineInfo({required this.id, required this.name, required this.shortName, required this.hexColor, required this.stationIDs});
+  const MetroLineInfo({
+    required this.id,
+    required this.name,
+    required this.shortName,
+    required this.hexColor,
+    required this.stationIDs,
+  });
   final int id;
   final String name;
   final String shortName;
@@ -26,7 +32,13 @@ class MetroStation {
 }
 
 class MetroRouteSegment {
-  const MetroRouteSegment({required this.id, required this.lineID, required this.fromStationID, required this.toStationID, required this.stops});
+  const MetroRouteSegment({
+    required this.id,
+    required this.lineID,
+    required this.fromStationID,
+    required this.toStationID,
+    required this.stops,
+  });
   final int id;
   final int lineID;
   final int fromStationID;
@@ -41,6 +53,7 @@ class MetroRouteResult {
     required this.distanceKm,
     required this.stops,
     required this.segments,
+    required this.stationIDs,
     required this.fare2026,
     required this.fareOld,
   });
@@ -49,13 +62,20 @@ class MetroRouteResult {
   final double distanceKm;
   final int stops;
   final List<MetroRouteSegment> segments;
+  final List<int> stationIDs;
   final int fare2026;
   final int fareOld;
   int get transferCount => math.max(0, segments.length - 1);
 }
 
 class MetroTrackSegment {
-  const MetroTrackSegment({required this.key, required this.lineID, required this.fromID, required this.toID, required this.distanceKm});
+  const MetroTrackSegment({
+    required this.key,
+    required this.lineID,
+    required this.fromID,
+    required this.toID,
+    required this.distanceKm,
+  });
   final String key;
   final int lineID;
   final int fromID;
@@ -86,8 +106,7 @@ int parseMetroHexColor(String hex) {
   return 0xFF000000 | rgb;
 }
 
-String canonicalSegmentKey(String lineName, String a, String b) =>
-    a.compareTo(b) <= 0 ? '$lineName|$a|$b' : '$lineName|$b|$a';
+String canonicalSegmentKey(String lineName, String a, String b) => a.compareTo(b) <= 0 ? '$lineName|$a|$b' : '$lineName|$b|$a';
 
 int fare2026(double km) {
   if (km <= 4.0) return 3;
@@ -212,7 +231,8 @@ class MetroCompactNetwork {
     final pool = lineID != null ? (line(lineID)?.stationIDs ?? const <int>[]) : List.generate(stations.length, (i) => i);
     if (q.isEmpty) {
       if (lineID != null) return pool.map(station).whereType<MetroStation>().toList();
-      final sorted = [...stations]..sort((a, b) {
+      final sorted = [...stations]
+        ..sort((a, b) {
           final c = b.lineIDs.length.compareTo(a.lineIDs.length);
           return c != 0 ? c : a.id.compareTo(b.id);
         });
@@ -256,11 +276,35 @@ class MetroCompactNetwork {
     return scored.map((e) => e.$1).toList();
   }
 
+  // 票价、精算和登记会重复读取同一线路，复用最近的最短路。
+  final _routes = <(int, int), MetroRouteResult>{};
+
   MetroRouteResult? shortestRoute(int from, int to) {
+    final key = (from, to);
+    final cached = _routes[key];
+    if (cached != null) return cached;
+    final result = _findRoute(from, to);
+    if (result != null) {
+      if (_routes.length >= 32) _routes.remove(_routes.keys.first);
+      _routes[key] = result;
+    }
+    return result;
+  }
+
+  MetroRouteResult? _findRoute(int from, int to) {
     final count = stations.length;
     if (from < 0 || from >= count || to < 0 || to >= count) return null;
     if (from == to) {
-      return MetroRouteResult(originID: from, destinationID: to, distanceKm: 0, stops: 0, segments: const [], fare2026: 3, fareOld: 3);
+      return MetroRouteResult(
+        originID: from,
+        destinationID: to,
+        distanceKm: 0,
+        stops: 0,
+        stationIDs: List.unmodifiable([from]),
+        segments: const [],
+        fare2026: 3,
+        fareOld: 3,
+      );
     }
     final dist = List<double>.filled(count, double.infinity);
     final prevNode = List<int>.filled(count, -1);
@@ -306,8 +350,8 @@ class MetroCompactNetwork {
     for (var i = 0; i < lns.length; i++) {
       final u = nodes[i];
       final v = nodes[i + 1];
-      final edge = _adjacency[u].firstWhereOrNull((e) => e.to == v && e.lineID == lns[i]) ??
-          _adjacency[u].firstWhereOrNull((e) => e.to == v);
+      final edge =
+          _adjacency[u].firstWhereOrNull((e) => e.to == v && e.lineID == lns[i]) ?? _adjacency[u].firstWhereOrNull((e) => e.to == v);
       if (edge != null) exact += edge.distanceKm;
     }
 
@@ -316,9 +360,16 @@ class MetroCompactNetwork {
       final last = segments.lastOrNull;
       if (last != null && last.lineID == lns[i]) {
         segments[segments.length - 1] = MetroRouteSegment(
-            id: last.id, lineID: last.lineID, fromStationID: last.fromStationID, toStationID: nodes[i + 1], stops: last.stops + 1);
+          id: last.id,
+          lineID: last.lineID,
+          fromStationID: last.fromStationID,
+          toStationID: nodes[i + 1],
+          stops: last.stops + 1,
+        );
       } else {
-        segments.add(MetroRouteSegment(id: segments.length, lineID: lns[i], fromStationID: nodes[i], toStationID: nodes[i + 1], stops: 1));
+        segments.add(
+          MetroRouteSegment(id: segments.length, lineID: lns[i], fromStationID: nodes[i], toStationID: nodes[i + 1], stops: 1),
+        );
       }
     }
     return MetroRouteResult(
@@ -326,7 +377,8 @@ class MetroCompactNetwork {
       destinationID: to,
       distanceKm: exact,
       stops: lns.length,
-      segments: segments,
+      segments: List.unmodifiable(segments),
+      stationIDs: List.unmodifiable(nodes),
       fare2026: fare2026(exact),
       fareOld: fareOld(exact),
     );
@@ -398,7 +450,15 @@ class _State {
 }
 
 class _PermScore implements Comparable<_PermScore> {
-  const _PermScore(this.endpointMiss, this.disconnected, this.chainMiss, this.chainKm, this.viaInversions, this.anchorHops, this.inversions);
+  const _PermScore(
+    this.endpointMiss,
+    this.disconnected,
+    this.chainMiss,
+    this.chainKm,
+    this.viaInversions,
+    this.anchorHops,
+    this.inversions,
+  );
   final int endpointMiss;
   final int disconnected;
   final int chainMiss;
@@ -567,7 +627,12 @@ class MetroFullMapNetwork {
   }
 
   /// 按出行自然顺序排列用户勾选的线路。例：嘉定北 → 南京东路，[2号线, 11号线] → [11号线, 2号线]。
-  List<String> orderLinesForTrip(List<String> lineNames, String originName, String destName, [List<String> viaStationNames = const []]) {
+  List<String> orderLinesForTrip(
+    List<String> lineNames,
+    String originName,
+    String destName, [
+    List<String> viaStationNames = const [],
+  ]) {
     final unique = <String>[];
     for (final n in lineNames) {
       if (n.isNotEmpty && !unique.contains(n)) unique.add(n);
@@ -681,7 +746,8 @@ class MetroFullMapNetwork {
       return [...bestPerm.map((l) => line(l)?.name).whereType<String>(), ...unknownNames];
     }
 
-    final sorted = [...knownIDs]..sort((a, b) {
+    final sorted = [...knownIDs]
+      ..sort((a, b) {
         int key(int lid) {
           final bias = originLineSet.contains(lid) ? -10000 : (destLineSet.contains(lid) ? 10000 : 0);
           return bias + (dOrigin[lid] ?? 999) - (dDest[lid] ?? 999);
@@ -721,8 +787,7 @@ class MetroFullMapNetwork {
       final staged = _stagePathSegments(orderedLineIDs, originID, destID);
       if (staged != null) return staged;
     }
-    return _weightedPathSegments(
-        originID, destID, orderedLineIDs.isEmpty ? null : orderedLineIDs.toSet(), orderedLineIDs.isEmpty);
+    return _weightedPathSegments(originID, destID, orderedLineIDs.isEmpty ? null : orderedLineIDs.toSet(), orderedLineIDs.isEmpty);
   }
 
   List<int> _bfsHops(int start) {
@@ -744,8 +809,12 @@ class MetroFullMapNetwork {
     return dist;
   }
 
-  List<MetroTrackSegment>? _stagePathSegments(List<int> orderedLineIDs, int originID, int destID,
-      [Set<int> preferredTransfers = const {}]) {
+  List<MetroTrackSegment>? _stagePathSegments(
+    List<int> orderedLineIDs,
+    int originID,
+    int destID, [
+    Set<int> preferredTransfers = const {},
+  ]) {
     final k = orderedLineIDs.length;
     if (k < 1) return null;
     final lineAdj = <int, Map<int, List<(int, MetroTrackSegment)>>>{};
@@ -832,8 +901,8 @@ class MetroFullMapNetwork {
       final mult = preferred != null
           ? (preferred.contains(s.lineID) ? 1.0 : 50.0)
           : preferPassEligibleOnly
-              ? ((line(s.lineID)?.kind.isPassEligible ?? true) ? 1.0 : 25.0)
-              : 1.0;
+          ? ((line(s.lineID)?.kind.isPassEligible ?? true) ? 1.0 : 25.0)
+          : 1.0;
       adj[s.fromID].add((s.toID, s, base * mult));
       adj[s.toID].add((s.fromID, s, base * mult));
     }
@@ -876,7 +945,10 @@ class MetroFullMapNetwork {
   }
 
   static List<MetroLineTrackSection> _buildTrackSections(
-      FullMapLineInfo line, List<MetroTrackSegment> segments, List<FullMapStation> stations) {
+    FullMapLineInfo line,
+    List<MetroTrackSegment> segments,
+    List<FullMapStation> stations,
+  ) {
     if (segments.isEmpty) return const [];
     final adj = <int, List<(int, MetroTrackSegment)>>{};
     for (final s in segments) {
@@ -963,14 +1035,16 @@ class MetroFullMapNetwork {
           ),
         ];
         for (final (idx, br) in sortedLegs.skip(2).indexed) {
-          sections.add(MetroLineTrackSection(
-            id: 'full-${line.id}-branch-$idx',
-            title: '支线 · ${nameOf(fork)} → ${nameOf(br.$1.lastOrNull ?? fork)}',
-            isBranch: true,
-            isLoop: false,
-            stationIDs: br.$1,
-            segments: br.$2,
-          ));
+          sections.add(
+            MetroLineTrackSection(
+              id: 'full-${line.id}-branch-$idx',
+              title: '支线 · ${nameOf(fork)} → ${nameOf(br.$1.lastOrNull ?? fork)}',
+              isBranch: true,
+              isLoop: false,
+              stationIDs: br.$1,
+              segments: br.$2,
+            ),
+          );
         }
         return sections;
       }

@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sh_metro_toolbox/app/app.dart';
 import 'package:sh_metro_toolbox/data/models/models.dart';
 import 'package:sh_metro_toolbox/state/toolbox_controller.dart';
-import 'package:sh_metro_toolbox/widgets/core.dart';
+import 'package:sh_metro_toolbox/design/tokens.dart';
 
 Future<void> _font(String family, List<String> paths) async {
   final loader = FontLoader(family);
@@ -23,7 +23,7 @@ void main() {
   final cjk = Platform.environment['CJK_FONT'] ?? '/workspace/tools/fonts/NotoSansSC.ttf';
 
   testWidgets('screens', (tester) async {
-    await _font('Noto Sans SC', [cjk]);
+    await _font(AppFonts.fallback.first, [cjk]);
     await _font('DIN', ['assets/fonts/d_din_tabular.ttf', 'assets/fonts/d_din_tabular_bold.ttf']);
     tester.view.physicalSize = const Size(393 * 2, 852 * 2);
     tester.view.devicePixelRatio = 2;
@@ -35,8 +35,26 @@ void main() {
         File('assets/data/shmetro_full_map.json').readAsStringSync(),
       );
       ctl.setColorScheme(dark ? AppColorSchemeMode.dark : AppColorSchemeMode.light);
-      ctl.updatePurchasedPass(totalRides: 45, price: 210, activationDateMillis: DateTime.now().subtract(const Duration(days: 9)).millisecondsSinceEpoch);
-      ctl.addRideRecord(originName: '嘉定北', destName: '南京东路', singleFare: 7, hasBusBefore: true, hasBusAfter: false, busFare: 2, actualLineNames: ['2号线', '11号线'], roundTrip: true);
+      await tester.pumpWidget(ToolboxApp(controller: ctl));
+      for (var i = 0; i < 28; i++) {
+        await tester.pump(const Duration(milliseconds: 80));
+      }
+      await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/welcome_${dark ? 'dark' : 'light'}.png'));
+      ctl.updatePurchasedPass(
+        totalRides: 45,
+        price: 210,
+        activationDateMillis: DateTime.now().subtract(const Duration(days: 9)).millisecondsSinceEpoch,
+      );
+      ctl.addRideRecord(
+        originName: '嘉定北',
+        destName: '南京东路',
+        singleFare: 7,
+        hasBusBefore: true,
+        hasBusAfter: false,
+        busFare: 2,
+        actualLineNames: ['2号线', '11号线'],
+        roundTrip: true,
+      );
       for (var i = 0; i < 9; i++) {
         ctl.addRideRecord(originName: '人民广场', destName: '张江高科', singleFare: 5, hasBusBefore: false, hasBusAfter: false, busFare: 2);
       }
@@ -46,17 +64,23 @@ void main() {
 
       await tester.pumpWidget(ToolboxApp(controller: ctl));
       for (var k = 0; k < 25; k++) {
-          await tester.pump(const Duration(milliseconds: 80));
-        }
-      debugPrint('cards: ${find.byType(Entrance, skipOffstage: false).evaluate().length} ex: ${tester.takeException()}');
+        await tester.pump(const Duration(milliseconds: 80));
+      }
+      expect(tester.takeException(), isNull);
       final names = ['home', 'fare', 'map', 'fleet'];
       final labels = ['首页', '票价', '线路', '车辆'];
       for (var i = 0; i < 4; i++) {
         if (i > 0) {
           await tester.tap(find.text(labels[i]).last);
           for (var k = 0; k < 25; k++) {
-          await tester.pump(const Duration(milliseconds: 80));
+            await tester.pump(const Duration(milliseconds: 80));
+          }
         }
+        if (i == 3) {
+          final images = tester.widgetList<Image>(find.byType(Image)).toList();
+          final context = tester.element(find.byType(ToolboxApp));
+          await tester.runAsync(() => Future.wait(images.map((img) => precacheImage(img.image, context))));
+          await tester.pump();
         }
         if (enabled) {
           await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/${names[i]}_${dark ? 'dark' : 'light'}.png'));

@@ -2,6 +2,15 @@
 
 上海轨道交通离线通勤与车迷工具箱。**2.0 起改为 Flutter 单代码库**，iOS 与 Android 共用同一套界面：液态玻璃导航坞、按压形变按钮、弹簧动效全部双端一致。
 
+## 界面预览
+
+| 首次使用 | 次卡进度 | 票价与路线 | 线路足迹 | 车型总览 |
+| --- | --- | --- | --- | --- |
+| ![首次使用](docs/screens/welcome_light.png) | ![次卡进度](docs/screens/home_light.png) | ![票价与路线](docs/screens/fare_light.png) | ![线路足迹](docs/screens/map_light.png) | ![车型总览](docs/screens/fleet_light.png) |
+| ![深色首次使用](docs/screens/welcome_dark.png) | ![深色次卡进度](docs/screens/home_dark.png) | ![深色票价与路线](docs/screens/fare_dark.png) | ![深色线路足迹](docs/screens/map_dark.png) | ![深色车型总览](docs/screens/fleet_dark.png) |
+
+截图使用测试数据，视口为 393 × 852。
+
 ## 一眼看懂仓库
 
 ```text
@@ -34,6 +43,7 @@
 │   └── fonts/                D-DIN Tabular（等宽数字，仅用于票价 / 里程 / 车号）
 ├── test/
 │   ├── core_engine_test.dart 核心算法回归测试（与 1.x 数值一致）
+│   ├── interaction_test.dart 路线、打卡、记账、对比度与小屏交互测试
 │   └── visual/               截图自检（手动运行）
 ├── tool/                     辅助脚本（生成等宽数字字体）
 ├── docs/                     设计系统说明
@@ -56,13 +66,18 @@
 - 中文使用系统字体（iOS 苹方、HyperOS MiSans），数字使用等宽 D-DIN；可点控件热区 ≥ 48dp；Toast 从底部弹出，不遮挡导航。
 - 动效：弹簧曲线、逐位滚动数字、列表错峰入场、进度掠光、形变确认按钮；系统开启「减弱动态效果」时自动降级。
 
+点开票价页的换乘段可查看沿途站点，微调后的票价会带入登记和精算。线路页可用站名或拼音定位车站，点搜索结果旁的线路徽章可指定换乘线。滚动页面后，轻点顶部标题即可回到页首。
+
+截图自检可运行 `CJK_FONT=/path/to/NotoSansSC.ttf SCREENSHOTS=1 flutter test test/visual --update-goldens`，生成首次使用及四个主页的深浅色截图。
+
 详见 `docs/design-system.md`。
 
 ## 构建
 
 ```bash
 flutter pub get
-flutter test test/core_engine_test.dart     # 核心算法测试
+flutter analyze
+flutter test                                 # 算法与交互回归测试
 flutter build apk --release                  # Android
 flutter build ios --release --no-codesign    # iOS（需 macOS + Xcode）
 ```

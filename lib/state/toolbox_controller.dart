@@ -24,6 +24,21 @@ class ToolboxController extends ChangeNotifier {
 
   MetroPersistedData _state = MetroPersistedData();
   MetroPersistedData get state => _state;
+  // 切换区间、记账等操作无需重新生成两套主题。
+  late final appearance = ValueNotifier((_state.preferences.colorScheme, _state.preferences.relayPalette));
+
+  @override
+  void notifyListeners() {
+    appearance.value = (_state.preferences.colorScheme, _state.preferences.relayPalette);
+    super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    appearance.dispose();
+    super.dispose();
+  }
+
   int? storageFileSizeBytes;
   String? loadError;
 
@@ -71,37 +86,36 @@ class ToolboxController extends ChangeNotifier {
 
   // MARK: - 快速票价
 
-  void setCalcOrigin(String name) {
-    _commit((d) => d.copyWith(calcOriginName: name, calcFareOffset: 0));
-    _recordRecentQuery(name, _state.calcDestName, 0);
-  }
-
-  void setCalcDest(String name) {
-    _commit((d) => d.copyWith(calcDestName: name, calcFareOffset: 0));
-    _recordRecentQuery(_state.calcOriginName, name, 0);
-  }
+  void setCalcOrigin(String name) => setCalcRoute(name, _state.calcDestName);
+  void setCalcDest(String name) => setCalcRoute(_state.calcOriginName, name);
 
   void setCalcRoute(String origin, String dest, [int offset = 0]) {
-    _commit((d) => d.copyWith(calcOriginName: origin, calcDestName: dest, calcFareOffset: offset.clamp(-5, 5)));
-    _recordRecentQuery(origin, dest, offset);
+    final value = offset.clamp(-5, 5);
+    final entry = RecentFareQuery(originName: origin, destName: dest, fareOffset: value);
+    _commit(
+      (d) => d.copyWith(
+        calcOriginName: origin,
+        calcDestName: dest,
+        calcFareOffset: value,
+        recentQueries: origin == dest
+            ? d.recentQueries
+            : [entry, ...d.recentQueries.where((q) => q.routeKey != entry.routeKey)].take(20).toList(),
+      ),
+    );
   }
 
-  void swapCalcStations() => _commit((d) => d.copyWith(calcOriginName: d.calcDestName, calcDestName: d.calcOriginName));
-  void adjustCalcFareOffset(int delta) => _commit((d) => d.copyWith(calcFareOffset: (d.calcFareOffset + delta).clamp(-5, 5)));
-  void resetCalcFareOffset() => _commit((d) => d.copyWith(calcFareOffset: 0));
+  void swapCalcStations() => setCalcRoute(_state.calcDestName, _state.calcOriginName, _state.calcFareOffset);
+  void adjustCalcFareOffset(int delta) => setCalcRoute(_state.calcOriginName, _state.calcDestName, _state.calcFareOffset + delta);
+  void resetCalcFareOffset() => setCalcRoute(_state.calcOriginName, _state.calcDestName);
 
-  void applyCalcRouteToPassPlanner() => _commit((d) => d.copyWith(
-        passInputMode: PassInputMode.station,
-        passOriginName: d.calcOriginName,
-        passDestName: d.calcDestName,
-        passFareOffset: d.calcFareOffset,
-      ));
-
-  void _recordRecentQuery(String o, String t, int offset) {
-    if (o == t) return;
-    final entry = RecentFareQuery(originName: o, destName: t, fareOffset: offset);
-    _commit((d) => d.copyWith(recentQueries: [entry, ...d.recentQueries.where((q) => q.routeKey != entry.routeKey)].take(20).toList()));
-  }
+  void applyCalcRouteToPassPlanner() => _commit(
+    (d) => d.copyWith(
+      passInputMode: PassInputMode.station,
+      passOriginName: d.calcOriginName,
+      passDestName: d.calcDestName,
+      passFareOffset: d.calcFareOffset,
+    ),
+  );
 
   void clearRecentQueries() => _commit((d) => d.copyWith(recentQueries: const []));
 
@@ -141,19 +155,21 @@ class ToolboxController extends ChangeNotifier {
     return p;
   }
 
-  void applyProfile(SavedCommuteProfile p) => _commit((d) => d.copyWith(
-        passInputMode: p.passInputMode,
-        passOriginName: p.passOriginName,
-        passDestName: p.passDestName,
-        passFareOffset: p.passFareOffset.clamp(-5, 5),
-        manualFare: p.manualFare.clamp(3.0, 20.0),
-        monthlyRides: p.monthlyRides.clamp(1, 150),
-        overflowStrategy: p.overflowStrategy,
-        busMode: p.busMode,
-        busPerTrip: p.busPerTrip,
-        busMonthlyCount: p.busMonthlyCount.clamp(0, 200),
-        busFare: p.busFare.clamp(1.0, 4.0),
-      ));
+  void applyProfile(SavedCommuteProfile p) => _commit(
+    (d) => d.copyWith(
+      passInputMode: p.passInputMode,
+      passOriginName: p.passOriginName,
+      passDestName: p.passDestName,
+      passFareOffset: p.passFareOffset.clamp(-5, 5),
+      manualFare: p.manualFare.clamp(3.0, 20.0),
+      monthlyRides: p.monthlyRides.clamp(1, 150),
+      overflowStrategy: p.overflowStrategy,
+      busMode: p.busMode,
+      busPerTrip: p.busPerTrip,
+      busMonthlyCount: p.busMonthlyCount.clamp(0, 200),
+      busFare: p.busFare.clamp(1.0, 4.0),
+    ),
+  );
 
   void deleteProfile(String id) => _commit((d) => d.copyWith(savedProfiles: d.savedProfiles.where((p) => p.id != id).toList()));
 
@@ -221,18 +237,21 @@ class ToolboxController extends ChangeNotifier {
     bool roundTrip = false,
     List<String> actualLineNames = const [],
     List<String> viaStationNames = const [],
-  }) =>
-      _commit((d) => engine.addRideRecord(d,
-          originName: originName,
-          destName: destName,
-          singleFare: singleFare,
-          hasBusBefore: hasBusBefore,
-          hasBusAfter: hasBusAfter,
-          busFare: busFare,
-          dateMillis: dateMillis,
-          roundTrip: roundTrip,
-          actualLineNames: actualLineNames,
-          viaStationNames: viaStationNames));
+  }) => _commit(
+    (d) => engine.addRideRecord(
+      d,
+      originName: originName,
+      destName: destName,
+      singleFare: singleFare,
+      hasBusBefore: hasBusBefore,
+      hasBusAfter: hasBusAfter,
+      busFare: busFare,
+      dateMillis: dateMillis,
+      roundTrip: roundTrip,
+      actualLineNames: actualLineNames,
+      viaStationNames: viaStationNames,
+    ),
+  );
 
   PassRideRecord quickRepeatRide(PassRideRecord source, {required bool reverse}) {
     final (updated, created) = engine.quickRepeatRide(_state, source, reverse: reverse);
@@ -247,16 +266,23 @@ class ToolboxController extends ChangeNotifier {
   // MARK: - 到期留存卡
 
   ArchivedMetroPass? archiveCurrentPass({String? customTitle, String note = '', bool resetForNewPass = true}) {
-    final (updated, archived) = engine.archiveCurrentPass(_state, customTitle: customTitle, note: note, resetForNewPass: resetForNewPass);
+    final (updated, archived) = engine.archiveCurrentPass(
+      _state,
+      customTitle: customTitle,
+      note: note,
+      resetForNewPass: resetForNewPass,
+    );
     if (archived != null) _commitDirect(updated);
     return archived;
   }
 
-  void updateArchivedPass(String id, String title, String note) => _commit((d) => d.copyWith(
-        archivedPasses: d.archivedPasses
-            .map((p) => p.id != id ? p : p.copyWith(title: title.trim().isEmpty ? p.title : title.trim(), note: note.trim()))
-            .toList(),
-      ));
+  void updateArchivedPass(String id, String title, String note) => _commit(
+    (d) => d.copyWith(
+      archivedPasses: d.archivedPasses
+          .map((p) => p.id != id ? p : p.copyWith(title: title.trim().isEmpty ? p.title : title.trim(), note: note.trim()))
+          .toList(),
+    ),
+  );
 
   void deleteArchivedPass(String id) => _commit((d) => d.copyWith(archivedPasses: d.archivedPasses.where((p) => p.id != id).toList()));
 
@@ -324,8 +350,11 @@ class ToolboxController extends ChangeNotifier {
 
   void updateTrainNote(String number, String note) {
     final clean = number.trim().toUpperCase();
-    _commit((d) => d.copyWith(
-        trainCheckIns: d.trainCheckIns.map((r) => r.trainNumber.toUpperCase() == clean ? r.copyWith(note: note.trim()) : r).toList()));
+    _commit(
+      (d) => d.copyWith(
+        trainCheckIns: d.trainCheckIns.map((r) => r.trainNumber.toUpperCase() == clean ? r.copyWith(note: note.trim()) : r).toList(),
+      ),
+    );
   }
 
   void removeTrainCheckIn(String number) {
@@ -388,11 +417,13 @@ class ToolboxController extends ChangeNotifier {
 
 /// 让任意子树拿到控制器并在变化时重建。
 class ToolboxScope extends InheritedNotifier<ToolboxController> {
-  const ToolboxScope({super.key, required ToolboxController controller, required super.child}) : super(notifier: controller);
+  const ToolboxScope({super.key, required this.controller, required super.child, bool active = true})
+    : super(notifier: active ? controller : null);
 
-  static ToolboxController of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<ToolboxScope>()!.notifier!;
+  final ToolboxController controller;
+
+  static ToolboxController of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<ToolboxScope>()!.controller;
 
   static ToolboxController read(BuildContext context) =>
-      (context.getElementForInheritedWidgetOfExactType<ToolboxScope>()!.widget as ToolboxScope).notifier!;
+      (context.getElementForInheritedWidgetOfExactType<ToolboxScope>()!.widget as ToolboxScope).controller;
 }

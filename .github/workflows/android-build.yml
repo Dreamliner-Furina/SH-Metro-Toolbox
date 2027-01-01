@@ -22,7 +22,7 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
-      - run: flutter test test/core_engine_test.dart
+      - run: flutter test
       - run: flutter build apk --release --split-per-abi
       - uses: actions/upload-artifact@v4
         with:

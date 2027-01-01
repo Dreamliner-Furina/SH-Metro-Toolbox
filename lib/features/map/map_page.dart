@@ -29,6 +29,41 @@ class _MapPageState extends State<MapPage> {
   _MapMode _mode = _MapMode.line;
   int? _rangeStart;
   String _q = '';
+  final _search = TextEditingController();
+  GlobalKey? _target;
+  int? _located;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _showLine(int id, [int? station]) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    _search.clear();
+    final target = GlobalKey();
+    setState(() {
+      _mode = _MapMode.line;
+      if (_line != id) _rangeStart = null;
+      _line = id;
+      _q = '';
+      _located = station;
+      _target = target;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _target != target) return;
+      final node = target.currentContext;
+      if (node != null) {
+        Scrollable.ensureVisible(
+          node,
+          alignment: station == null ? .15 : .42,
+          duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 460),
+          curve: Motion.standard,
+        );
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,206 +76,273 @@ class _MapPageState extends State<MapPage> {
     final pct = fm.explorationPercentage(_line, checked);
     final lineColor = Color(line.colorArgb);
 
-    final searchHits = _q.trim().isEmpty
-        ? const <FullMapStation>[]
-        : fm.stations
-            .where((s) {
-              final q = _q.trim().toLowerCase();
-              return s.name.contains(q) || s.initials.startsWith(q) || s.fullPinyin.startsWith(q);
-            })
-            .take(6)
-            .toList();
+    final q = _q.trim().toLowerCase().replaceAll(' ', '');
+    final searchHits = q.isEmpty
+        ? <FullMapStation>[]
+        : fm.stations.where((s) => s.name.toLowerCase().contains(q) || s.initials.contains(q) || s.fullPinyin.contains(q)).toList();
+    int rank(FullMapStation s) {
+      if (s.name == q || s.initials == q || s.fullPinyin == q) return 0;
+      if (s.name.startsWith(q) || s.initials.startsWith(q) || s.fullPinyin.startsWith(q)) return 1;
+      return 2;
+    }
+
+    searchHits.sort((a, b) => rank(a).compareTo(rank(b)));
+    final sections = fm.sections(_line);
+    final targetSection = sections.where((s) => s.stationIDs.contains(_located)).firstOrNull;
+    void locate(FullMapStation s) => _showLine(s.lineIDs.contains(_line) ? _line : s.lineIDs.first, s.id);
 
     return AppPage(
       title: '线路',
-      subtitle: '全路网 24 线 · 435 站 · 530 个区间',
       bottomInset: widget.bottomInset,
       actions: [SettingsAction(onTap: () => pushPage(context, (_) => const SettingsPage()))],
       children: [
         AppCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Text('轨交足迹', style: AppText.headline.copyWith(color: c.label)),
-              const Spacer(),
-              PillButton(
-                label: '同步次卡',
-                glyph: G.sync,
-                onTap: () {
-                  final n = ctl.syncAllPassRidesToFullMap();
-                  context.toast(n > 0 ? '已从乘车记录补点亮 $n 段' : '乘车记录已全部同步', kind: n > 0 ? ToastKind.success : ToastKind.info);
-                },
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Text('轨交足迹', style: AppText.headline.copyWith(color: c.label)),
+                  const Spacer(),
+                  PillButton(
+                    label: '同步次卡',
+                    glyph: G.sync,
+                    onTap: () {
+                      final n = ctl.syncAllPassRidesToFullMap();
+                      context.toast(n > 0 ? '已从乘车记录补点亮 $n 段' : '乘车记录已全部同步', kind: n > 0 ? ToastKind.success : ToastKind.info);
+                    },
+                  ),
+                ],
               ),
-            ]),
-            const SizedBox(height: Gap.x3),
-            Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-              RollingNumber('${(fp.segmentProgress * 100).toStringAsFixed(1)}', style: AppText.num(44), color: c.label),
-              Text(' %  全网探索度', style: AppText.footnote.copyWith(color: c.label2)),
-            ]),
-            const SizedBox(height: Gap.x2),
-            ProgressTrack(value: fp.segmentProgress, color: c.success),
-            const SizedBox(height: Gap.x3),
-            Row(children: [
-              Expanded(child: Metric(label: '已点亮区段', value: '${fp.checkedSegmentCount}', unit: '/ ${fp.totalSegmentCount}')),
-              const SizedBox(width: Gap.x2),
-              Expanded(child: Metric(label: '已打卡里程', value: fp.checkedDistanceKm.toStringAsFixed(1), unit: 'km')),
-            ]),
-            const SizedBox(height: Gap.x2),
-            Row(children: [
-              Expanded(
-                child: Pressable(
-                  onTap: () => _showVisited(context, fp.visitedStationIDs),
-                  child: Metric(label: '已到达站点 ›', value: '${fp.visitedStationIDs.length}', unit: '/ ${fm.stations.length}'),
-                ),
+              const SizedBox(height: Gap.x3),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  RollingNumber((fp.segmentProgress * 100).toStringAsFixed(1), style: AppText.num(44), color: c.label),
+                  Text(' %  全网探索度', style: AppText.footnote.copyWith(color: c.label2)),
+                ],
               ),
-              const SizedBox(width: Gap.x2),
-              Expanded(child: Metric(label: '已乘坐线路', value: '${fp.riddenLineIDs.length}', unit: '/ ${fm.lines.length}', caption: '全线贯通 ${fp.completedLineIDs.length} 条')),
-            ]),
-          ]),
+              const SizedBox(height: Gap.x2),
+              ProgressTrack(value: fp.segmentProgress, color: c.success),
+              const SizedBox(height: Gap.x3),
+              Row(
+                children: [
+                  Expanded(
+                    child: Metric(label: '已点亮区段', value: '${fp.checkedSegmentCount}', unit: '/ ${fp.totalSegmentCount}'),
+                  ),
+                  const SizedBox(width: Gap.x2),
+                  Expanded(
+                    child: Metric(label: '已打卡里程', value: fp.checkedDistanceKm.toStringAsFixed(1), unit: 'km'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Gap.x2),
+              Row(
+                children: [
+                  Expanded(
+                    child: Pressable(
+                      onTap: () => _showVisited(context, fp.visitedStationIDs),
+                      child: Metric(label: '已到达站点 ›', value: '${fp.visitedStationIDs.length}', unit: '/ ${fm.stations.length}'),
+                    ),
+                  ),
+                  const SizedBox(width: Gap.x2),
+                  Expanded(
+                    child: Metric(
+                      label: '已乘坐线路',
+                      value: '${fp.riddenLineIDs.length}',
+                      unit: '/ ${fm.lines.length}',
+                      caption: '全线贯通 ${fp.completedLineIDs.length} 条',
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: Gap.x3),
-        prism.SearchField(hintText: '搜站直达线路（如 人民广场、jsw、rmgc）', onChanged: (v) => setState(() => _q = v)),
-        AnimatedSize(
-          duration: context.reduceMotion ? Duration.zero : Motion.slow,
-          curve: Motion.emphasized,
-          child: Column(children: [
-            for (final s in searchHits)
-              Pressable(
-                onTap: () => setState(() {
-                  _line = s.lineIDs.first;
-                  _mode = _MapMode.line;
-                  _q = '';
-                }),
-                child: Container(
-                  constraints: const BoxConstraints(minHeight: Gap.hit),
-                  padding: const EdgeInsets.symmetric(horizontal: Gap.x3),
-                  child: Row(children: [
-                    Expanded(child: Text(s.name, style: AppText.body.copyWith(color: c.label))),
-                    for (final lid in s.lineIDs)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 4),
-                        child: Pressable(
-                          onTap: () => setState(() {
-                            _line = lid;
-                            _mode = _MapMode.line;
-                          }),
-                          child: LineBadge(label: fm.line(lid)!.shortName, color: Color(fm.line(lid)!.colorArgb)),
+        prism.SearchField(
+          controller: _search,
+          hintText: '定位车站 · 站名或拼音',
+          autocorrect: false,
+          onChanged: (v) => setState(() => _q = v),
+          onSubmitted: () {
+            if (searchHits.isNotEmpty) locate(searchHits.first);
+          },
+        ),
+        if (q.isNotEmpty && searchHits.isEmpty) const EmptyHint(glyph: G.search, title: '没有找到车站'),
+        if (searchHits.isNotEmpty)
+          Column(
+            children: [
+              for (final s in searchHits.take(6))
+                Row(
+                  children: [
+                    Expanded(
+                      child: Pressable(
+                        onTap: () => locate(s),
+                        child: Container(
+                          alignment: Alignment.centerLeft,
+                          constraints: const BoxConstraints(minHeight: Gap.hit),
+                          padding: const EdgeInsets.only(left: Gap.x3),
+                          child: Text(s.name, style: AppText.body.copyWith(color: c.label)),
                         ),
                       ),
-                  ]),
+                    ),
+                    for (final lid in s.lineIDs)
+                      Pressable(
+                        onTap: () => _showLine(lid, s.id),
+                        semanticLabel: '${fm.line(lid)!.name} ${s.name}',
+                        child: SizedBox.square(
+                          dimension: Gap.hit,
+                          child: Center(
+                            child: LineBadge(label: fm.line(lid)!.shortName, color: Color(fm.line(lid)!.colorArgb)),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-              ),
-          ]),
-        ),
+            ],
+          ),
         const SizedBox(height: Gap.x2),
         Segmented<_MapMode>(
           segments: const [(_MapMode.line, '线路打卡'), (_MapMode.overview, '全网总览')],
           value: _mode,
-          onChanged: (m) => setState(() => _mode = m),
+          onChanged: (m) => setState(() {
+            _mode = m;
+            _rangeStart = null;
+            _located = null;
+            _target = null;
+          }),
         ),
         const SizedBox(height: Gap.x2),
-        AnimatedSwitcher(
-          duration: context.reduceMotion ? Duration.zero : Motion.slow,
-          switchInCurve: Motion.emphasized,
-          transitionBuilder: (child, a) => FadeTransition(opacity: a, child: child),
-          child: _mode == _MapMode.overview
-              ? _Overview(
-                  key: const ValueKey('ov'),
-                  checked: checked,
-                  onPick: (id) => setState(() {
-                    _line = id;
-                    _mode = _MapMode.line;
-                  }),
-                )
-              : Column(key: const ValueKey('ln'), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  LineChipBar(
-                    padding: EdgeInsets.zero,
-                    items: [
-                      for (final l in fm.lines) LineChipItem(id: l.id, label: l.shortName, color: Color(l.colorArgb), progress: fm.explorationPercentage(l.id, checked) / 100),
-                    ],
-                    selected: {_line},
-                    onTap: (id) => setState(() {
-                      _line = id;
-                      _rangeStart = null;
-                    }),
-                  ),
-                  const SizedBox(height: Gap.x2),
-                  AppCard(
-                    accentBar: lineColor,
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      Row(children: [
+        if (_mode == _MapMode.overview)
+          Entrance(
+            index: 0,
+            child: _Overview(checked: checked, onPick: _showLine),
+          )
+        else
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LineChipBar(
+                key: targetSection == null ? _target : null,
+                padding: EdgeInsets.zero,
+                items: [
+                  for (final l in fm.lines)
+                    LineChipItem(
+                      id: l.id,
+                      label: l.shortName,
+                      color: Color(l.colorArgb),
+                      progress: fm.explorationPercentage(l.id, checked) / 100,
+                    ),
+                ],
+                selected: {_line},
+                onTap: (id) => setState(() {
+                  _line = id;
+                  _rangeStart = null;
+                  _target = null;
+                  _located = null;
+                }),
+              ),
+              const SizedBox(height: Gap.x2),
+              AppCard(
+                accentBar: lineColor,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
                         LineBadge(label: line.shortName, color: lineColor, size: LineBadgeSize.large),
                         const SizedBox(width: Gap.x3),
                         Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(line.name, style: AppText.headline.copyWith(color: c.label)),
-                            Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-                              Text('探索度 ', style: AppText.footnote.copyWith(color: c.label2)),
-                              RollingNumber('$pct', style: AppText.num(15), color: lineTextTone(lineColor, c)),
-                              Text('%', style: AppText.footnote.copyWith(color: c.label2)),
-                              if (line.kind.badgeText != null) Text('  ·  ${line.kind.badgeText}', style: AppText.footnote.copyWith(color: c.label2)),
-                            ]),
-                          ]),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(line.name, style: AppText.headline.copyWith(color: c.label)),
+                              Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  Text('探索度 ', style: AppText.footnote.copyWith(color: c.label2)),
+                                  RollingNumber('$pct', style: AppText.num(15), color: lineTextTone(lineColor, c)),
+                                  Text('%', style: AppText.footnote.copyWith(color: c.label2)),
+                                  if (line.kind.badgeText != null)
+                                    Text('  ·  ${line.kind.badgeText}', style: AppText.footnote.copyWith(color: c.label2)),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                         PillButton(
                           label: pct == 100 ? '清空本线' : '全选本线',
                           tone: pct == 100 ? ButtonTone.danger : ButtonTone.secondary,
-                          onTap: () {
+                          onTap: () async {
+                            if (pct == 100 && !await confirmRemoval(context, '清空${line.name}打卡')) return;
+                            if (!context.mounted || _line != line.id) return;
+                            setState(() => _rangeStart = null);
                             ctl.setEntireLineCheckIn(_line, pct != 100);
                             context.toast(pct == 100 ? '已清空 ${line.name}' : '${line.name} 全线点亮');
                           },
                         ),
-                      ]),
-                      const SizedBox(height: Gap.x3),
-                      ProgressTrack(value: pct / 100, color: lineColor),
-                      const SizedBox(height: Gap.x3),
-                      AnimatedSwitcher(
-                        duration: Motion.base,
-                        child: Text(
-                          _rangeStart == null ? '点按两个站点批量打卡区间；点按区间胶囊单段打卡' : '已选起点「${fm.station(_rangeStart!)!.name}」，再点终点完成批量打卡',
-                          key: ValueKey(_rangeStart),
-                          style: AppText.footnote.copyWith(color: _rangeStart == null ? c.label2 : c.accentText),
-                        ),
-                      ),
-                    ]),
-                  ),
-                  for (final sec in fm.sections(_line)) ...[
-                    if (fm.sections(_line).length > 1) SectionLabel(sec.title),
-                    const SizedBox(height: Gap.x2),
-                    AppCard(
-                      padding: const EdgeInsets.fromLTRB(Gap.x3, Gap.x3, Gap.x3, Gap.x3),
-                      child: _StationRail(
-                        section: sec,
-                        lineColor: lineColor,
-                        checked: checked,
-                        rangeStart: _rangeStart,
-                        onStation: (sid) {
-                          if (_rangeStart == null) {
-                            Haptic.tap();
-                            setState(() => _rangeStart = sid);
-                          } else if (_rangeStart == sid) {
-                            setState(() => _rangeStart = null);
-                          } else {
-                            final (on, n) = ctl.toggleLineRangeCheckIn(_line, _rangeStart!, sid);
-                            context.toast(on ? '已点亮 $n 个区间' : '已取消 $n 个区间', kind: on ? ToastKind.success : ToastKind.info);
-                            setState(() => _rangeStart = null);
-                          }
-                        },
-                        onSegment: (key) => ctl.toggleSegmentCheckIn(key),
+                      ],
+                    ),
+                    const SizedBox(height: Gap.x3),
+                    ProgressTrack(value: pct / 100, color: lineColor),
+                    const SizedBox(height: Gap.x3),
+                    AnimatedSwitcher(
+                      duration: context.reduceMotion ? Duration.zero : Motion.base,
+                      child: Text(
+                        _rangeStart == null ? '选两站批量打卡，点里程单独打卡' : '${fm.station(_rangeStart!)!.name} → 选择终点',
+                        key: ValueKey(_rangeStart),
+                        style: AppText.footnote.copyWith(color: _rangeStart == null ? c.label2 : c.accentText),
                       ),
                     ),
                   ],
-                  const SizedBox(height: Gap.x4),
-                  MorphButton(
-                    label: '清空全部路网打卡',
-                    tone: ButtonTone.danger,
-                    onPressed: () {
-                      ctl.clearAllMapCheckIns();
-                      context.toast('已清空全部路网打卡', kind: ToastKind.info);
-                      return false;
+                ),
+              ),
+              for (final sec in sections) ...[
+                if (sections.length > 1) SectionLabel(sec.title),
+                const SizedBox(height: Gap.x2),
+                AppCard(
+                  padding: const EdgeInsets.fromLTRB(Gap.x3, Gap.x3, Gap.x3, Gap.x3),
+                  child: _StationRail(
+                    key: ValueKey((_line, sec.id)),
+                    target: sec == targetSection ? _target : null,
+                    located: _located,
+                    section: sec,
+                    lineColor: lineColor,
+                    checked: checked,
+                    rangeStart: _rangeStart,
+                    onStation: (sid) {
+                      if (_rangeStart == null) {
+                        setState(() => _rangeStart = sid);
+                      } else if (_rangeStart == sid) {
+                        setState(() => _rangeStart = null);
+                      } else {
+                        final (on, n) = ctl.toggleLineRangeCheckIn(_line, _rangeStart!, sid);
+                        context.toast(on ? '已点亮 $n 个区间' : '已取消 $n 个区间', kind: on ? ToastKind.success : ToastKind.info);
+                        setState(() => _rangeStart = null);
+                      }
                     },
+                    onSegment: (key) => ctl.toggleSegmentCheckIn(key),
                   ),
-                ]),
-        ),
+                ),
+              ],
+              const SizedBox(height: Gap.x4),
+              MorphButton(
+                label: '清空全部路网打卡',
+                tone: ButtonTone.danger,
+                onPressed: checked.isEmpty
+                    ? null
+                    : () async {
+                        if (!await confirmRemoval(context, '清空全部路网打卡') || !context.mounted) return false;
+                        setState(() => _rangeStart = null);
+                        ctl.clearAllMapCheckIns();
+                        context.toast('已清空全部路网打卡', kind: ToastKind.info);
+                        return false;
+                      },
+              ),
+            ],
+          ),
       ],
     );
   }
@@ -263,11 +365,22 @@ class _MapPageState extends State<MapPage> {
                     final s = fm.station(list[i])!;
                     return SizedBox(
                       height: 48,
-                      child: Row(children: [
-                        Expanded(child: Text(s.name, style: AppText.body.copyWith(color: ctx.c.label))),
-                        for (final lid in s.lineIDs)
-                          Padding(padding: const EdgeInsets.only(left: 4), child: LineBadge(label: fm.line(lid)!.shortName, color: Color(fm.line(lid)!.colorArgb), size: LineBadgeSize.small)),
-                      ]),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(s.name, style: AppText.body.copyWith(color: ctx.c.label)),
+                          ),
+                          for (final lid in s.lineIDs)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 4),
+                              child: LineBadge(
+                                label: fm.line(lid)!.shortName,
+                                color: Color(fm.line(lid)!.colorArgb),
+                                size: LineBadgeSize.small,
+                              ),
+                            ),
+                        ],
+                      ),
                     );
                   },
                 ),
@@ -278,7 +391,7 @@ class _MapPageState extends State<MapPage> {
 }
 
 class _Overview extends StatelessWidget {
-  const _Overview({super.key, required this.checked, required this.onPick});
+  const _Overview({required this.checked, required this.onPick});
   final Set<String> checked;
   final ValueChanged<int> onPick;
   @override
@@ -287,31 +400,52 @@ class _Overview extends StatelessWidget {
     final c = context.c;
     return AppCard(
       padding: const EdgeInsets.all(Gap.x3),
-      child: Column(children: [
-        for (final l in fm.lines)
-          Pressable(
-            onTap: () => onPick(l.id),
-            scale: 0.985,
-            child: SizedBox(
-              height: 48,
-              child: Row(children: [
-                SizedBox(width: 60, child: Align(alignment: Alignment.centerLeft, child: LineBadge(label: l.shortName, color: Color(l.colorArgb)))),
-                Expanded(child: ProgressTrack(value: fm.explorationPercentage(l.id, checked) / 100, color: Color(l.colorArgb), height: 8)),
-                SizedBox(
-                  width: 52,
-                  child: Text('${fm.explorationPercentage(l.id, checked)}%', textAlign: TextAlign.right, style: AppText.num(14, weight: FontWeight.w600).copyWith(color: c.label)),
+      child: Column(
+        children: [
+          for (final l in fm.lines)
+            Pressable(
+              onTap: () => onPick(l.id),
+              scale: 0.985,
+              child: SizedBox(
+                height: 48,
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 60,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: LineBadge(label: l.shortName, color: Color(l.colorArgb)),
+                      ),
+                    ),
+                    Expanded(
+                      child: ProgressTrack(value: fm.explorationPercentage(l.id, checked) / 100, color: Color(l.colorArgb), height: 8),
+                    ),
+                    SizedBox(
+                      width: 52,
+                      child: Text(
+                        '${fm.explorationPercentage(l.id, checked)}%',
+                        textAlign: TextAlign.right,
+                        style: AppText.num(14, weight: FontWeight.w600).copyWith(color: c.label),
+                      ),
+                    ),
+                  ],
                 ),
-              ]),
+              ),
             ),
-          ),
-      ]),
+        ],
+      ),
     );
   }
 }
 
 /// 站点轨道：节点 + 区间胶囊。
 class _StationRail extends StatelessWidget {
+  final GlobalKey? target;
+  final int? located;
   const _StationRail({
+    super.key,
+    required this.target,
+    required this.located,
     required this.section,
     required this.lineColor,
     required this.checked,
@@ -337,26 +471,50 @@ class _StationRail extends StatelessWidget {
       final nextSeg = i < section.segments.length ? section.segments[i] : null;
       final litAbove = prevSeg != null && checked.contains(prevSeg.key);
       final litBelow = nextSeg != null && checked.contains(nextSeg.key);
-      rows.add(_StationNode(
+      final isTarget = target != null && ids.indexOf(located!) == i;
+      final node = _StationNode(
         station: st,
         lineColor: lineColor,
         lit: litAbove || litBelow,
         topRail: i == 0 && !section.isLoop ? null : litAbove,
         bottomRail: nextSeg == null ? null : litBelow,
         selected: rangeStart == st.id,
-        otherLines: [for (final lid in st.lineIDs) if (fm.line(lid) case final l? when l.id != nextSeg?.lineID && l.id != prevSeg?.lineID) l],
+        otherLines: [
+          for (final lid in st.lineIDs)
+            if (fm.line(lid) case final l? when l.id != nextSeg?.lineID && l.id != prevSeg?.lineID) l,
+        ],
         onTap: () => onStation(st.id),
-      ));
+      );
+      rows.add(
+        !isTarget
+            ? node
+            : TweenAnimationBuilder<double>(
+                key: target,
+                duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 1800),
+                tween: Tween(begin: 1, end: 0),
+                curve: const Interval(.35, 1, curve: Curves.easeOut),
+                builder: (_, t, child) => DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: lineColor.withValues(alpha: .08 + .20 * t),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: child,
+                ),
+                child: node,
+              ),
+      );
       if (nextSeg != null) {
         final nextName = fm.station(i + 1 < ids.length ? ids[i + 1] : ids.first)!.name;
-        rows.add(_SegmentCapsule(
-          from: st.name,
-          to: nextName,
-          km: nextSeg.distanceKm,
-          lit: litBelow,
-          lineColor: lineColor,
-          onTap: () => onSegment(nextSeg.key),
-        ));
+        rows.add(
+          _SegmentCapsule(
+            from: st.name,
+            to: nextName,
+            km: nextSeg.distanceKm,
+            lit: litBelow,
+            lineColor: lineColor,
+            onTap: () => onSegment(nextSeg.key),
+          ),
+        );
       }
     }
     return Column(children: rows);
@@ -395,39 +553,75 @@ class _StationNode extends StatelessWidget {
       semanticLabel: '${station.name}${lit ? '，已到达' : ''}',
       child: SizedBox(
         height: 48,
-        child: Stack(children: [
-          // 上下轨道半段
-          if (topRail != null) Positioned(left: _railX - 2, top: 0, height: 24, width: 4, child: _Rail(lit: topRail!, color: lineColor)),
-          if (bottomRail != null) Positioned(left: _railX - 2, top: 24, height: 24, width: 4, child: _Rail(lit: bottomRail!, color: lineColor)),
-          Positioned(
-            left: _railX - 11,
-            top: 13,
-            child: AnimatedContainer(
-              duration: dur,
-              curve: Motion.springCurve(Motion.bouncy),
-              width: 22,
-              height: 22,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: lit ? lineColor : c.elev1,
-                border: Border.all(color: selected ? c.accentText : (lit ? lineColor : c.label3), width: selected ? 3 : 2.5),
-                boxShadow: selected ? [BoxShadow(color: c.accentText.withValues(alpha: 0.35), blurRadius: 10)] : null,
+        child: Stack(
+          children: [
+            // 上下轨道半段
+            if (topRail != null)
+              Positioned(
+                left: _railX - 2,
+                top: 0,
+                height: 24,
+                width: 4,
+                child: _Rail(lit: topRail!, color: lineColor),
               ),
-              child: station.isTransfer ? Center(child: Container(width: 6, height: 6, decoration: BoxDecoration(color: lit ? onLineColor(lineColor) : c.label3, shape: BoxShape.circle))) : null,
+            if (bottomRail != null)
+              Positioned(
+                left: _railX - 2,
+                top: 24,
+                height: 24,
+                width: 4,
+                child: _Rail(lit: bottomRail!, color: lineColor),
+              ),
+            Positioned(
+              left: _railX - 11,
+              top: 13,
+              child: AnimatedContainer(
+                duration: dur,
+                curve: Motion.standard,
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: lit ? lineColor : c.elev1,
+                  border: Border.all(color: selected ? c.accentText : (lit ? lineColor : c.label3), width: selected ? 3 : 2.5),
+                  boxShadow: selected ? [BoxShadow(color: c.accentText.withValues(alpha: 0.35), blurRadius: 10)] : null,
+                ),
+                child: station.isTransfer
+                    ? Center(
+                        child: Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(color: lit ? onLineColor(lineColor) : c.label3, shape: BoxShape.circle),
+                        ),
+                      )
+                    : null,
+              ),
             ),
-          ),
-          Positioned.fill(
-            left: _railX + 22,
-            child: Row(children: [
-              Expanded(
-                child: Text(station.name,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.bodyStrong.copyWith(color: lit ? c.label : c.label2, fontWeight: lit ? FontWeight.w600 : FontWeight.w500)),
+            Positioned.fill(
+              left: _railX + 22,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      station.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.bodyStrong.copyWith(
+                        color: lit ? c.label : c.label2,
+                        fontWeight: lit ? FontWeight.w600 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  for (final l in otherLines.take(4))
+                    Padding(
+                      padding: const EdgeInsets.only(left: 3),
+                      child: LineBadge(label: l.shortName, color: Color(l.colorArgb), size: LineBadgeSize.small),
+                    ),
+                ],
               ),
-              for (final l in otherLines.take(4))
-                Padding(padding: const EdgeInsets.only(left: 3), child: LineBadge(label: l.shortName, color: Color(l.colorArgb), size: LineBadgeSize.small)),
-            ]),
-          ),
-        ]),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -439,18 +633,33 @@ class _Rail extends StatelessWidget {
   final Color color;
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-        tween: Tween(end: lit ? 1 : 0),
-        duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 420),
-        curve: Motion.emphasized,
-        builder: (_, t, __) => DecoratedBox(
-          decoration: BoxDecoration(color: Color.lerp(context.c.elev2, color, t), borderRadius: BorderRadius.circular(2)),
+    tween: Tween(end: lit ? 1 : 0),
+    duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 420),
+    curve: Motion.emphasized,
+    builder: (_, t, _) => ColoredBox(
+      color: context.c.elev2,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: FractionallySizedBox(
+          heightFactor: t,
+          widthFactor: 1,
+          child: ColoredBox(color: color),
         ),
-      );
+      ),
+    ),
+  );
 }
 
-/// 区间胶囊：「A ↔ B · 1.6 km」，整行 48dp 热区；点亮时轨道注入线路色、胶囊弹出对勾。
+/// 区间胶囊：视觉上只显示里程与打卡状态，读屏保留完整站名。，整行 48dp 热区；点亮时轨道注入线路色、胶囊弹出对勾。
 class _SegmentCapsule extends StatefulWidget {
-  const _SegmentCapsule({required this.from, required this.to, required this.km, required this.lit, required this.lineColor, required this.onTap});
+  const _SegmentCapsule({
+    required this.from,
+    required this.to,
+    required this.km,
+    required this.lit,
+    required this.lineColor,
+    required this.onTap,
+  });
   final String from;
   final String to;
   final double km;
@@ -490,41 +699,51 @@ class _SegmentCapsuleState extends State<_SegmentCapsule> with SingleTickerProvi
       semanticLabel: '${widget.from} 至 ${widget.to} 区间，${widget.km.toStringAsFixed(1)} 公里，${lit ? '已打卡' : '未打卡'}',
       child: SizedBox(
         height: 48,
-        child: Stack(children: [
-          Positioned(left: _railX - 2, top: 0, bottom: 0, width: 4, child: _Rail(lit: lit, color: widget.lineColor)),
-          Positioned.fill(
-            left: _railX + 22,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: AnimatedContainer(
-                duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 300),
-                curve: Motion.standard,
-                height: 34,
-                padding: const EdgeInsets.symmetric(horizontal: Gap.x3),
-                decoration: ShapeDecoration(
-                  color: lit ? widget.lineColor.withValues(alpha: c.isDark ? 0.22 : 0.12) : c.elev2,
-                  shape: squircle(17) as OutlinedBorder,
+        child: Stack(
+          children: [
+            Positioned(
+              left: _railX - 2,
+              top: 0,
+              bottom: 0,
+              width: 4,
+              child: _Rail(lit: lit, color: widget.lineColor),
+            ),
+            Positioned.fill(
+              left: _railX + 22,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: AnimatedContainer(
+                  duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 300),
+                  curve: Motion.standard,
+                  height: 34,
+                  padding: const EdgeInsets.symmetric(horizontal: Gap.x3),
+                  decoration: ShapeDecoration(
+                    color: lit ? widget.lineColor.withValues(alpha: c.isDark ? 0.22 : 0.12) : c.elev2,
+                    shape: squircle(17) as OutlinedBorder,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ScaleTransition(
+                        scale: _pop,
+                        child: AnimatedSwitcher(
+                          duration: context.reduceMotion ? Duration.zero : Motion.base,
+                          child: GlyphIcon(lit ? G.check : G.circle, key: ValueKey(lit), size: 15, color: lit ? tone : c.label3),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+
+                      Text(
+                        '${widget.km.toStringAsFixed(1)} km',
+                        style: AppText.num(12.5, weight: FontWeight.w600).copyWith(color: lit ? tone : c.label2),
+                      ),
+                    ],
+                  ),
                 ),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  ScaleTransition(
-                    scale: _pop,
-                    child: AnimatedSwitcher(
-                      duration: Motion.base,
-                      child: GlyphIcon(lit ? G.check : G.circle, key: ValueKey(lit), size: 15, color: lit ? tone : c.label3),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text('${widget.from} ↔ ${widget.to}',
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.footnote.copyWith(color: lit ? tone : c.label2, fontWeight: FontWeight.w500)),
-                  ),
-                  Text('  ·  ', style: AppText.footnote.copyWith(color: c.label3)),
-                  Text('${widget.km.toStringAsFixed(1)} km', style: AppText.num(12.5, weight: FontWeight.w600).copyWith(color: lit ? tone : c.label2)),
-                ]),
               ),
             ),
-          ),
-        ]),
+          ],
+        ),
       ),
     );
   }

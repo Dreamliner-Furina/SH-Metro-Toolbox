@@ -7,7 +7,6 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
-
 import '../design/glyphs.dart';
 import '../design/tokens.dart';
 import 'core.dart';
@@ -42,11 +41,18 @@ enum ButtonTone { primary, secondary, danger }
 
 class _MorphButtonState extends State<MorphButton> with SingleTickerProviderStateMixin {
   bool _done = false;
+  bool _busy = false;
   Timer? _reset;
 
   Future<void> _tap() async {
-    final r = await widget.onPressed?.call();
-    if (!mounted || r == false) return;
+    if (_busy || _done) return;
+    _busy = true;
+    try {
+      final r = await widget.onPressed?.call();
+      if (!mounted || r == false) return;
+    } finally {
+      _busy = false;
+    }
     Haptic.confirm();
     setState(() => _done = true);
     _reset?.cancel();
@@ -65,46 +71,76 @@ class _MorphButtonState extends State<MorphButton> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     final c = context.c;
     final (bg, fg) = switch (widget.tone) {
-      ButtonTone.primary => (_done ? c.success : c.accent, c.onAccent),
+      ButtonTone.primary => (_done ? c.success : c.accent, _done ? onLineColor(c.success) : c.onAccent),
       ButtonTone.secondary => (_done ? c.success.withValues(alpha: 0.16) : c.elev2, _done ? c.success : c.label),
       ButtonTone.danger => (c.danger.withValues(alpha: c.isDark ? 0.18 : 0.10), c.danger),
     };
     final dur = context.reduceMotion ? Duration.zero : const Duration(milliseconds: 460);
-    final curve = Motion.springCurve(Motion.gentle);
+    const curve = Motion.standard;
     final content = AnimatedSwitcher(
       duration: context.reduceMotion ? Duration.zero : Motion.base,
       switchInCurve: Motion.emphasized,
-      transitionBuilder: (child, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: 0.6, end: 1.0).animate(a), child: child)),
+      transitionBuilder: (child, a) => FadeTransition(
+        opacity: a,
+        child: ScaleTransition(scale: Tween(begin: 0.6, end: 1.0).animate(a), child: child),
+      ),
       child: _done
-          ? Row(key: const ValueKey('ok'), mainAxisSize: MainAxisSize.min, children: [
-              GlyphIcon(G.check, size: 20, color: fg),
-              if (widget.successLabel != null) ...[const SizedBox(width: 6), Text(widget.successLabel!, style: AppText.bodyStrong.copyWith(color: fg))],
-            ])
-          : Row(key: const ValueKey('idle'), mainAxisSize: MainAxisSize.min, children: [
-              if (widget.glyph != null) ...[GlyphIcon(widget.glyph!, size: 20, color: fg), const SizedBox(width: 8)],
-              Flexible(child: Text(widget.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.bodyStrong.copyWith(color: fg))),
-            ]),
+          ? Row(
+              key: const ValueKey('ok'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                GlyphIcon(G.check, size: 20, color: fg),
+                if (widget.successLabel != null) ...[
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      widget.successLabel!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.bodyStrong.copyWith(color: fg),
+                    ),
+                  ),
+                ],
+              ],
+            )
+          : Row(
+              key: const ValueKey('idle'),
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.glyph != null) ...[GlyphIcon(widget.glyph!, size: 20, color: fg), const SizedBox(width: 8)],
+                Flexible(
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.bodyStrong.copyWith(color: fg),
+                  ),
+                ),
+              ],
+            ),
     );
-    return LayoutBuilder(builder: (context, box) {
-      final full = widget.expand && box.hasBoundedWidth ? box.maxWidth : null;
-      final collapsed = _done && widget.successLabel == null;
-      return Align(
-        alignment: Alignment.center,
-        child: Pressable(
-          onTap: widget.onPressed == null ? null : _tap,
-          child: AnimatedContainer(
-            duration: dur,
-            curve: curve,
-            height: 52,
-            width: collapsed ? 52 : full,
-            padding: const EdgeInsets.symmetric(horizontal: Gap.x5),
-            decoration: ShapeDecoration(color: bg, shape: squircle(collapsed ? 26 : Radii.button) as OutlinedBorder),
-            alignment: Alignment.center,
-            child: content,
+    return LayoutBuilder(
+      builder: (context, box) {
+        final full = widget.expand && box.hasBoundedWidth ? box.maxWidth : null;
+        final collapsed = _done && widget.successLabel == null;
+        return Align(
+          alignment: Alignment.center,
+          child: Pressable(
+            onTap: widget.onPressed == null ? null : _tap,
+            child: AnimatedContainer(
+              duration: dur,
+              curve: curve,
+              height: 52,
+              width: collapsed ? 52 : full,
+              padding: EdgeInsets.symmetric(horizontal: collapsed ? 0 : 12),
+              decoration: ShapeDecoration(color: bg, shape: squircle(collapsed ? 26 : Radii.button) as OutlinedBorder),
+              alignment: Alignment.center,
+              child: content,
+            ),
           ),
-        ),
-      );
-    });
+        );
+      },
+    );
   }
 }
 
@@ -132,10 +168,16 @@ class PillButton extends StatelessWidget {
             height: 36,
             padding: const EdgeInsets.symmetric(horizontal: 14),
             decoration: ShapeDecoration(color: bg, shape: squircle(18) as OutlinedBorder),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              if (glyph != null) ...[GlyphIcon(glyph!, size: 17, color: fg), const SizedBox(width: 6)],
-              Text(label, style: AppText.subhead.copyWith(color: fg, fontWeight: FontWeight.w600)),
-            ]),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (glyph != null) ...[GlyphIcon(glyph!, size: 17, color: fg), const SizedBox(width: 6)],
+                Text(
+                  label,
+                  style: AppText.subhead.copyWith(color: fg, fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -181,6 +223,7 @@ class _StepperState extends State<Stepper> {
     return GestureDetector(
       onLongPressStart: enabled ? (_) => _start(d) : null,
       onLongPressEnd: (_) => _repeat?.cancel(),
+      onLongPressCancel: () => _repeat?.cancel(),
       child: Pressable(
         onTap: enabled ? () => widget.onChanged(d) : null,
         semanticLabel: label,
@@ -201,10 +244,8 @@ class _StepperState extends State<Stepper> {
   }
 
   @override
-  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
-        _btn(G.minus, -1, widget.canDec, '减少'),
-        _btn(G.plus, 1, widget.canInc, '增加'),
-      ]);
+  Widget build(BuildContext context) =>
+      Row(mainAxisSize: MainAxisSize.min, children: [_btn(G.minus, -1, widget.canDec, '减少'), _btn(G.plus, 1, widget.canInc, '增加')]);
 }
 
 // MARK: - 线路选择条：横向滚动，选中项弹簧放大 + 外圈，底部细进度
@@ -215,10 +256,18 @@ class LineChipItem {
   final String label;
   final Color color;
   final double? progress;
+  double get width => label.length > 2 ? 64 : 48;
 }
 
-class LineChipBar extends StatelessWidget {
-  const LineChipBar({super.key, required this.items, required this.selected, required this.onTap, this.multi = false, this.padding = const EdgeInsets.symmetric(horizontal: Gap.page)});
+class LineChipBar extends StatefulWidget {
+  const LineChipBar({
+    super.key,
+    required this.items,
+    required this.selected,
+    required this.onTap,
+    this.multi = false,
+    this.padding = const EdgeInsets.symmetric(horizontal: Gap.page),
+  });
   final List<LineChipItem> items;
   final Set<int> selected;
   final ValueChanged<int> onTap;
@@ -226,15 +275,64 @@ class LineChipBar extends StatelessWidget {
   final EdgeInsets padding;
 
   @override
+  State<LineChipBar> createState() => _LineChipBarState();
+}
+
+class _LineChipBarState extends State<LineChipBar> {
+  final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _reveal(animate: false);
+  }
+
+  @override
+  void didUpdateWidget(LineChipBar old) {
+    super.didUpdateWidget(old);
+    if (widget.selected.difference(old.selected).isNotEmpty) _reveal();
+  }
+
+  void _reveal({bool animate = true}) {
+    if (widget.multi || widget.selected.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients || widget.selected.isEmpty) return;
+      double x = widget.padding.left;
+      for (final item in widget.items) {
+        if (widget.selected.contains(item.id)) {
+          final pos = _scroll.position;
+          final target = (x + item.width / 2 - pos.viewportDimension / 2).clamp(0.0, pos.maxScrollExtent);
+          if (animate && !context.reduceMotion) {
+            _scroll.animateTo(target, duration: Motion.slow, curve: Motion.standard);
+          } else {
+            _scroll.jumpTo(target);
+          }
+          break;
+        }
+        x += item.width + 2;
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final items = widget.items;
     return SizedBox(
       height: items.any((e) => e.progress != null) ? 62 : 52,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
-        padding: padding,
+        controller: _scroll,
+        padding: widget.padding,
         itemCount: items.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 2),
-        itemBuilder: (context, i) => _LineChip(item: items[i], selected: selected.contains(items[i].id), onTap: () => onTap(items[i].id)),
+        separatorBuilder: (_, _) => const SizedBox(width: 2),
+        itemBuilder: (context, i) =>
+            _LineChip(item: items[i], selected: widget.selected.contains(items[i].id), onTap: () => widget.onTap(items[i].id)),
       ),
     );
   }
@@ -254,36 +352,42 @@ class _LineChip extends StatelessWidget {
     return Pressable(
       onTap: onTap,
       scale: 0.9,
-      semanticLabel: '${item.label}号线',
+      semanticLabel: '${int.tryParse(item.label) == null ? item.label : '${item.label}号线'}${selected ? '，已选' : ''}',
       child: SizedBox(
-        width: item.label.length > 2 ? 64 : 48,
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          AnimatedContainer(
-            duration: dur,
-            curve: curve,
-            padding: const EdgeInsets.all(2.5),
-            decoration: ShapeDecoration(
-              shape: RoundedSuperellipseBorder(
-                borderRadius: BorderRadius.circular(10),
-                side: BorderSide(color: selected ? item.color : const Color(0x00000000), width: 2),
-              ),
-            ),
-            child: AnimatedScale(
+        width: item.width,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            AnimatedContainer(
               duration: dur,
               curve: curve,
-              scale: selected ? 1.0 : 0.86,
-              child: AnimatedOpacity(
+              padding: const EdgeInsets.all(2.5),
+              decoration: ShapeDecoration(
+                shape: RoundedSuperellipseBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  side: BorderSide(color: selected ? item.color : const Color(0x00000000), width: 2),
+                ),
+              ),
+              child: AnimatedScale(
                 duration: dur,
-                opacity: selected ? 1 : 0.72,
-                child: LineBadge(label: item.label, color: item.color, size: LineBadgeSize.large),
+                curve: curve,
+                scale: selected ? 1.0 : 0.86,
+                child: AnimatedOpacity(
+                  duration: dur,
+                  opacity: selected ? 1 : 0.94,
+                  child: LineBadge(label: item.label, color: item.color, size: LineBadgeSize.large),
+                ),
               ),
             ),
-          ),
-          if (item.progress != null) ...[
-            const SizedBox(height: 5),
-            SizedBox(width: 26, child: ProgressTrack(value: item.progress!, color: lineTextTone(item.color, c), height: 3)),
+            if (item.progress != null) ...[
+              const SizedBox(height: 5),
+              SizedBox(
+                width: 26,
+                child: ProgressTrack(value: item.progress!, color: lineTextTone(item.color, c), height: 3),
+              ),
+            ],
           ],
-        ]),
+        ),
       ),
     );
   }
@@ -308,16 +412,22 @@ class ToggleRow extends StatelessWidget {
       elastic: false,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 52),
-        child: Row(children: [
-          if (glyph != null) ...[GlyphIcon(glyph!, size: 20, color: c.label2), const SizedBox(width: Gap.x3)],
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(title, style: AppText.body.copyWith(color: c.label)),
-              if (subtitle != null) Text(subtitle!, style: AppText.footnote.copyWith(color: c.label2)),
-            ]),
-          ),
-          prism.Switch(value: value, onChanged: onChanged),
-        ]),
+        child: Row(
+          children: [
+            if (glyph != null) ...[GlyphIcon(glyph!, size: 20, color: c.label2), const SizedBox(width: Gap.x3)],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(title, style: AppText.body.copyWith(color: c.label)),
+                  if (subtitle != null) Text(subtitle!, style: AppText.footnote.copyWith(color: c.label2)),
+                ],
+              ),
+            ),
+            prism.Switch(value: value, onChanged: onChanged),
+          ],
+        ),
       ),
     );
   }
@@ -340,26 +450,41 @@ class NavRow extends StatelessWidget {
       scale: 0.985,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 56),
-        child: Row(children: [
-          if (glyph != null) ...[
-            Container(
-              width: 32,
-              height: 32,
-              decoration: ShapeDecoration(color: (tint ?? c.accent).withValues(alpha: c.isDark ? 0.22 : 0.12), shape: squircle(9) as OutlinedBorder),
-              child: Center(child: GlyphIcon(glyph!, size: 18, color: tint ?? c.accentText)),
+        child: Row(
+          children: [
+            if (glyph != null) ...[
+              Container(
+                width: 32,
+                height: 32,
+                decoration: ShapeDecoration(
+                  color: (tint ?? c.accent).withValues(alpha: c.isDark ? 0.22 : 0.12),
+                  shape: squircle(9) as OutlinedBorder,
+                ),
+                child: Center(child: GlyphIcon(glyph!, size: 18, color: tint ?? c.accentText)),
+              ),
+              const SizedBox(width: Gap.x3),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(title, style: AppText.body.copyWith(color: c.label)),
+                  if (subtitle != null)
+                    Text(
+                      subtitle!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.footnote.copyWith(color: c.label2),
+                    ),
+                ],
+              ),
             ),
-            const SizedBox(width: Gap.x3),
+            ?trailing,
+            const SizedBox(width: Gap.x1),
+            GlyphIcon(G.chevron, size: 16, color: c.label3),
           ],
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              Text(title, style: AppText.body.copyWith(color: c.label)),
-              if (subtitle != null) Text(subtitle!, maxLines: 2, overflow: TextOverflow.ellipsis, style: AppText.footnote.copyWith(color: c.label2)),
-            ]),
-          ),
-          ?trailing,
-          const SizedBox(width: Gap.x1),
-          GlyphIcon(G.chevron, size: 16, color: c.label3),
-        ]),
+        ),
       ),
     );
   }
@@ -373,18 +498,22 @@ class CheckRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Pressable(
-        onTap: () => onChanged(!value),
-        scale: 0.98,
-        elastic: false,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: Gap.hit),
-          child: Row(children: [
-            prism.Checkbox(value: value, onChanged: (v) => onChanged(v ?? false)),
-            const SizedBox(width: Gap.x2),
-            Expanded(child: Text(label, style: AppText.body.copyWith(color: context.c.label))),
-          ]),
-        ),
-      );
+    onTap: () => onChanged(!value),
+    scale: 0.98,
+    elastic: false,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: Gap.hit),
+      child: Row(
+        children: [
+          prism.Checkbox(value: value, onChanged: (v) => onChanged(v ?? false)),
+          const SizedBox(width: Gap.x2),
+          Expanded(
+            child: Text(label, style: AppText.body.copyWith(color: context.c.label)),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// 分段控件：prism 的滑动玻璃滑块。
@@ -395,24 +524,31 @@ class Segmented<T> extends StatelessWidget {
   final ValueChanged<T> onChanged;
   @override
   Widget build(BuildContext context) => SizedBox(
-        height: Gap.hit,
-        child: Center(
-          child: prism.SegmentedControl<T>(
-            segments: segments,
-            value: value,
-            onChanged: (v) {
-              Haptic.tap();
-              onChanged(v);
-            },
-          ),
-        ),
-      );
+    height: Gap.hit,
+    child: Center(
+      child: prism.SegmentedControl<T>(
+        segments: segments,
+        value: value,
+        onChanged: (v) {
+          Haptic.tap();
+          onChanged(v);
+        },
+      ),
+    ),
+  );
 }
 
 // MARK: - 起止站字段 + 交换按钮（交换时站名交叉滑动）
 
 class StationPair extends StatelessWidget {
-  const StationPair({super.key, required this.origin, required this.dest, required this.onPickOrigin, required this.onPickDest, required this.onSwap});
+  const StationPair({
+    super.key,
+    required this.origin,
+    required this.dest,
+    required this.onPickOrigin,
+    required this.onPickDest,
+    required this.onSwap,
+  });
   final String origin;
   final String dest;
   final VoidCallback onPickOrigin;
@@ -423,45 +559,72 @@ class StationPair extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     Widget field(String caption, String name, VoidCallback onTap, Color dot) => Pressable(
-          onTap: onTap,
-          scale: 0.985,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 56),
-            padding: const EdgeInsets.symmetric(horizontal: Gap.x3, vertical: Gap.x2),
-            child: Row(children: [
-              Container(width: 8, height: 8, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-              const SizedBox(width: Gap.x3),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      onTap: onTap,
+      scale: 0.985,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 56),
+        padding: const EdgeInsets.fromLTRB(Gap.x3, Gap.x2, 60, Gap.x2),
+        child: Row(
+          children: [
+            Container(
+              width: 8,
+              height: 8,
+              decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: Gap.x3),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
                   Text(caption, style: AppText.caption.copyWith(color: c.label2)),
                   AnimatedSwitcher(
                     duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 320),
                     switchInCurve: Motion.emphasized,
                     transitionBuilder: (child, a) => FadeTransition(
                       opacity: a,
-                      child: SlideTransition(position: Tween(begin: const Offset(0, 0.4), end: Offset.zero).animate(a), child: child),
+                      child: SlideTransition(
+                        position: Tween(begin: Offset(0, caption == '出发站' ? .55 : -.55), end: Offset.zero).animate(a),
+                        child: child,
+                      ),
                     ),
                     layoutBuilder: (cur, prev) => Stack(alignment: Alignment.centerLeft, children: [...prev, ?cur]),
-                    child: Text(name, key: ValueKey(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.headline.copyWith(color: c.label)),
+                    child: Text(
+                      name,
+                      key: ValueKey(name),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppText.headline.copyWith(color: c.label),
+                    ),
                   ),
-                ]),
+                ],
               ),
-            ]),
-          ),
-        );
+            ),
+          ],
+        ),
+      ),
+    );
     return Inset(
       padding: EdgeInsets.zero,
-      child: Stack(alignment: Alignment.centerRight, children: [
-        Column(children: [
-          field('出发站', origin, onPickOrigin, c.success),
-          Padding(padding: const EdgeInsets.only(left: 32, right: 64), child: Container(height: 0.5, color: c.separator)),
-          field('到达站', dest, onPickDest, c.danger),
-        ]),
-        Padding(
-          padding: const EdgeInsets.only(right: Gap.x2),
-          child: _SwapButton(onTap: onSwap),
-        ),
-      ]),
+      child: Stack(
+        alignment: Alignment.centerRight,
+        children: [
+          Column(
+            children: [
+              field('出发站', origin, onPickOrigin, c.success),
+              Padding(
+                padding: const EdgeInsets.only(left: 32, right: 64),
+                child: Container(height: 0.5, color: c.separator),
+              ),
+              field('到达站', dest, onPickDest, c.danger),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: Gap.x2),
+            child: _SwapButton(onTap: onSwap),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -504,7 +667,11 @@ class _SwapButtonState extends State<_SwapButton> with SingleTickerProviderState
           child: Container(
             width: 40,
             height: 40,
-            decoration: BoxDecoration(color: c.elev1, shape: BoxShape.circle, boxShadow: [BoxShadow(color: c.shadow, blurRadius: 6, offset: const Offset(0, 2))]),
+            decoration: BoxDecoration(
+              color: c.elev1,
+              shape: BoxShape.circle,
+              boxShadow: [BoxShadow(color: c.shadow, blurRadius: 6, offset: const Offset(0, 2))],
+            ),
             child: AnimatedBuilder(
               animation: _r,
               builder: (_, child) => Transform.rotate(angle: _r.value * 3.14159265, child: child),
@@ -528,19 +695,19 @@ class InputBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Inset(
-        padding: const EdgeInsets.symmetric(horizontal: Gap.x3, vertical: Gap.x1),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: Gap.hit),
-          child: Center(
-            child: prism.TextField(
-              controller: controller,
-              keyboardType: keyboardType,
-              onChanged: onChanged,
-              maxLines: maxLines,
-              style: AppText.body.copyWith(color: context.c.label),
-              decoration: prism.InputDecoration(hintText: hint),
-            ),
-          ),
+    padding: const EdgeInsets.symmetric(horizontal: Gap.x3, vertical: Gap.x1),
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: Gap.hit),
+      child: Center(
+        child: prism.TextField(
+          controller: controller,
+          keyboardType: keyboardType,
+          onChanged: onChanged,
+          maxLines: maxLines,
+          style: AppText.body.copyWith(color: context.c.label),
+          decoration: prism.InputDecoration(hintText: hint),
         ),
-      );
+      ),
+    ),
+  );
 }

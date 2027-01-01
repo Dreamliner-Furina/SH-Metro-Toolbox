@@ -90,7 +90,11 @@ class _PressableState extends State<Pressable> with SingleTickerProviderStateMix
                 widget.onTap!();
               },
         onLongPress: widget.onLongPress,
-        child: AnimatedOpacity(duration: Motion.base, opacity: enabled ? 1 : 0.38, child: child),
+        child: AnimatedOpacity(
+          duration: context.reduceMotion ? Duration.zero : Motion.base,
+          opacity: enabled ? 1 : 0.38,
+          child: child,
+        ),
       ),
     );
   }
@@ -138,7 +142,9 @@ class GlassIconButton extends StatelessWidget {
         child: Center(
           child: SizedBox.square(
             dimension: size,
-            child: Glass(child: Center(child: GlyphIcon(glyph, size: 22, color: context.c.label))),
+            child: Glass(
+              child: Center(child: GlyphIcon(glyph, size: 22, color: context.c.label)),
+            ),
           ),
         ),
       ),
@@ -167,11 +173,24 @@ class AppCard extends StatelessWidget {
       ),
       child: ClipRSuperellipse(
         borderRadius: BorderRadius.circular(Radii.card),
-        child: Stack(children: [
-          Padding(padding: padding, child: child),
-          if (accentBar != null)
-            Positioned(left: 0, top: 14, bottom: 14, child: Container(width: 3, decoration: BoxDecoration(color: accentBar, borderRadius: const BorderRadius.horizontal(right: Radius.circular(2))))),
-        ]),
+        child: Stack(
+          children: [
+            Padding(padding: padding, child: child),
+            if (accentBar != null)
+              Positioned(
+                left: 0,
+                top: 14,
+                bottom: 14,
+                child: Container(
+                  width: 3,
+                  decoration: BoxDecoration(
+                    color: accentBar,
+                    borderRadius: const BorderRadius.horizontal(right: Radius.circular(2)),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
     if (onTap != null) card = Pressable(onTap: onTap, scale: 0.985, child: card);
@@ -187,9 +206,9 @@ class Inset extends StatelessWidget {
   final double radius;
   @override
   Widget build(BuildContext context) => DecoratedBox(
-        decoration: ShapeDecoration(color: context.c.elev2, shape: squircle(radius) as OutlinedBorder),
-        child: Padding(padding: padding, child: child),
-      );
+    decoration: ShapeDecoration(color: context.c.elev2, shape: squircle(radius) as OutlinedBorder),
+    child: Padding(padding: padding, child: child),
+  );
 }
 
 class SectionLabel extends StatelessWidget {
@@ -198,12 +217,16 @@ class SectionLabel extends StatelessWidget {
   final Widget? trailing;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(Gap.x1, Gap.x7, Gap.x1, Gap.x2),
-        child: Row(children: [
-          Expanded(child: Text(text, style: AppText.subhead.copyWith(color: context.c.label2))),
-          ?trailing,
-        ]),
-      );
+    padding: const EdgeInsets.fromLTRB(Gap.x1, Gap.x7, Gap.x1, Gap.x2),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(text, style: AppText.subhead.copyWith(color: context.c.label2)),
+        ),
+        ?trailing,
+      ],
+    ),
+  );
 }
 
 // MARK: - 滚动数字（逐位弹簧滚动，固定槽宽不抖动）
@@ -219,12 +242,19 @@ class RollingNumber extends StatelessWidget {
     final s = style.copyWith(color: color ?? context.c.label);
     if (context.reduceMotion) return Text(text, style: s);
     final chars = text.split('');
-    return Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-      for (var i = 0; i < chars.length; i++)
-        _isDigit(chars[i])
-            ? _Digit(key: ValueKey('d${chars.length - i}'), char: chars[i], style: s)
-            : Text(chars[i], style: s),
-    ]);
+    return Semantics(
+      label: text,
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          for (var i = 0; i < chars.length; i++)
+            _isDigit(chars[i]) ? _Digit(key: ValueKey('d${chars.length - i}'), char: chars[i], style: s) : Text(chars[i], style: s),
+        ],
+      ),
+    );
   }
 
   static bool _isDigit(String c) => c.codeUnitAt(0) >= 48 && c.codeUnitAt(0) <= 57;
@@ -264,27 +294,40 @@ class _DigitState extends State<_Digit> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final h = (widget.style.fontSize ?? 16) * 1.05;
+    final h = MediaQuery.textScalerOf(context).scale(widget.style.fontSize ?? 16) * 1.05;
     return ClipRect(
       child: AnimatedBuilder(
         animation: _c,
-        builder: (_, __) {
+        builder: (_, _) {
           final t = _c.value.clamp(-0.2, 1.2);
           final dir = _up ? -1.0 : 1.0;
           final blur = (1 - (t - 0.5).abs() * 2).clamp(0.0, 1.0) * 1.6;
           return SizedBox(
             height: h,
-            child: Stack(clipBehavior: Clip.none, alignment: Alignment.center, children: [
-              Opacity(opacity: t.clamp(0.0, 1.0), child: Transform.translate(offset: Offset(0, -dir * h * (1 - t)), child: Text(_to, style: widget.style))),
-              if (t < 1)
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
                 Opacity(
-                  opacity: (1 - t).clamp(0.0, 1.0),
-                  child: ImageFiltered(
-                    imageFilter: ui.ImageFilter.blur(sigmaY: blur, sigmaX: 0),
-                    child: Transform.translate(offset: Offset(0, dir * h * t), child: Text(_from, style: widget.style)),
+                  opacity: t.clamp(0.0, 1.0),
+                  child: Transform.translate(
+                    offset: Offset(0, -dir * h * (1 - t)),
+                    child: Text(_to, style: widget.style),
                   ),
                 ),
-            ]),
+                if (t < 1)
+                  Opacity(
+                    opacity: (1 - t).clamp(0.0, 1.0),
+                    child: ImageFiltered(
+                      imageFilter: ui.ImageFilter.blur(sigmaY: blur, sigmaX: 0),
+                      child: Transform.translate(
+                        offset: Offset(0, dir * h * t),
+                        child: Text(_from, style: widget.style),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           );
         },
       ),
@@ -315,12 +358,15 @@ class LineBadge extends StatelessWidget {
       decoration: ShapeDecoration(color: color, shape: squircle(Radii.badge) as OutlinedBorder),
       child: Center(
         widthFactor: 1,
-        child: Text(
-        label,
-        maxLines: 1,
-        style: isNum
-            ? AppText.num(fs + 1).copyWith(color: onLineColor(color))
-            : AppText.caption.copyWith(fontSize: fs - 1, fontWeight: FontWeight.w700, color: onLineColor(color)),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            maxLines: 1,
+            style: isNum
+                ? AppText.num(fs + 1).copyWith(color: onLineColor(color))
+                : AppText.caption.copyWith(fontSize: fs - 1, fontWeight: FontWeight.w700, color: onLineColor(color)),
+          ),
         ),
       ),
     );
@@ -332,7 +378,8 @@ enum LineBadgeSize { small, regular, large }
 // MARK: - 进度轨道（弹簧填充 + 增长时掠光）
 
 class ProgressTrack extends StatefulWidget {
-  const ProgressTrack({super.key, required this.value, this.color, this.height = 6});
+  const ProgressTrack({super.key, required this.value, this.color, this.height = 6, this.divisions = 0});
+  final int divisions;
   final double value;
   final Color? color;
   final double height;
@@ -363,6 +410,7 @@ class _ProgressTrackState extends State<ProgressTrack> with TickerProviderStateM
       _v.value = t;
       return;
     }
+    if (_v.value == t && !_v.isAnimating) return;
     if (t > _v.value + 0.001 && !initial) _shine.forward(from: 0);
     _v.animateWith(SpringSimulation(Motion.smooth, _v.value, t, _v.velocity));
   }
@@ -378,13 +426,24 @@ class _ProgressTrackState extends State<ProgressTrack> with TickerProviderStateM
   Widget build(BuildContext context) {
     final c = context.c;
     final color = widget.color ?? c.accent;
-    return SizedBox(
-      height: widget.height,
-      child: AnimatedBuilder(
-        animation: Listenable.merge([_v, _shine]),
-        builder: (_, __) => CustomPaint(
-          painter: _TrackPainter(_v.value.clamp(0.0, 1.0), color, c.elev2, _shine.isAnimating ? _shine.value : -1),
-          size: Size.infinite,
+    return Semantics(
+      value: '${(widget.value.clamp(0.0, 1.0) * 100).round()}%',
+      child: SizedBox(
+        height: widget.height,
+        child: RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: Listenable.merge([_v, _shine]),
+            builder: (_, _) => CustomPaint(
+              painter: _TrackPainter(
+                _v.value.clamp(0.0, 1.0),
+                color,
+                c.elev2,
+                _shine.isAnimating ? _shine.value : -1,
+                widget.divisions,
+              ),
+              size: Size.infinite,
+            ),
+          ),
         ),
       ),
     );
@@ -392,7 +451,8 @@ class _ProgressTrackState extends State<ProgressTrack> with TickerProviderStateM
 }
 
 class _TrackPainter extends CustomPainter {
-  _TrackPainter(this.v, this.color, this.track, this.shine);
+  _TrackPainter(this.v, this.color, this.track, this.shine, this.divisions);
+  final int divisions;
   final double v;
   final Color color;
   final Color track;
@@ -400,6 +460,21 @@ class _TrackPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // 次卡按实际次数分格，过密时回退到连续轨道。
+    if (divisions > 1 && size.width / divisions >= 2.6) {
+      final step = size.width / divisions;
+      final paint = Paint();
+      final pulse = shine * (divisions + 5) - 2;
+      for (var i = 0; i < divisions; i++) {
+        final fraction = (v * divisions - i).clamp(0.0, 1.0);
+        final glow = (1 - (i - pulse).abs() / 3).clamp(0.0, 1.0) * fraction;
+        final h = size.height * (.76 + .24 * fraction);
+        final rect = Rect.fromLTWH(i * step + .5, (size.height - h) / 2, step - 1, h);
+        paint.color = Color.lerp(Color.lerp(track, color, fraction), inkLight, .45 * glow)!;
+        canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(1.5)), paint);
+      }
+      return;
+    }
     final r = Radius.circular(size.height / 2);
     canvas.drawRRect(RRect.fromRectAndRadius(Offset.zero & size, r), Paint()..color = track);
     if (v <= 0) return;
@@ -413,15 +488,20 @@ class _TrackPainter extends CustomPainter {
       canvas.drawRect(
         Rect.fromLTWH(x - 40, 0, 80, size.height),
         Paint()
-          ..shader = ui.Gradient.linear(Offset(x - 40, 0), Offset(x + 40, 0),
-              [const Color(0x00FFFFFF), const Color(0x8CFFFFFF), const Color(0x00FFFFFF)], [0, 0.5, 1]),
+          ..shader = ui.Gradient.linear(
+            Offset(x - 40, 0),
+            Offset(x + 40, 0),
+            [const Color(0x00FFFFFF), const Color(0x8CFFFFFF), const Color(0x00FFFFFF)],
+            [0, 0.5, 1],
+          ),
       );
       canvas.restore();
     }
   }
 
   @override
-  bool shouldRepaint(_TrackPainter o) => o.v != v || o.color != color || o.shine != shine || o.track != track;
+  bool shouldRepaint(_TrackPainter o) =>
+      o.divisions != divisions || o.v != v || o.color != color || o.shine != shine || o.track != track;
 }
 
 // MARK: - 入场节奏：列表逐项错峰浮现（每项 24ms，最多 8 项）
@@ -441,7 +521,11 @@ class _EntranceState extends State<Entrance> with SingleTickerProviderStateMixin
   @override
   void initState() {
     super.initState();
-    _t = Timer(Motion.stagger * math.min(widget.index, 8), () {
+    if (widget.index >= 8 || context.getInheritedWidgetOfExactType<AppTheme>()?.reduceMotion == true) {
+      _c.value = 1;
+      return;
+    }
+    _t = Timer(Motion.stagger * widget.index, () {
       if (mounted) _c.forward();
     });
   }
@@ -455,13 +539,16 @@ class _EntranceState extends State<Entrance> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
-    if (context.reduceMotion) return widget.child;
-    final a = CurvedAnimation(parent: _c, curve: Motion.emphasized);
+    if (context.reduceMotion || widget.index >= 8) return widget.child;
+    final a = _c.drive(CurveTween(curve: Motion.emphasized));
     return AnimatedBuilder(
       animation: a,
       builder: (_, child) => Opacity(
         opacity: a.value,
-        child: Transform.translate(offset: Offset(0, 10 * (1 - a.value)), child: Transform.scale(scale: 0.98 + 0.02 * a.value, child: child)),
+        child: Transform.translate(
+          offset: Offset(0, 10 * (1 - a.value)),
+          child: Transform.scale(scale: 0.98 + 0.02 * a.value, child: child),
+        ),
       ),
       child: widget.child,
     );
@@ -482,21 +569,31 @@ class EmptyHint extends StatelessWidget {
     final c = context.c;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: Gap.x6, horizontal: Gap.x4),
-      child: Column(children: [
-        Container(
-          width: 56,
-          height: 56,
-          decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(18) as OutlinedBorder),
-          child: Center(child: GlyphIcon(glyph, size: 26, color: c.accentText)),
-        ),
-        const SizedBox(height: Gap.x3),
-        Text(title, style: AppText.headline.copyWith(color: c.label), textAlign: TextAlign.center),
-        if (message != null) ...[
-          const SizedBox(height: Gap.x1),
-          Text(message!, style: AppText.footnote.copyWith(color: c.label2), textAlign: TextAlign.center),
+      child: Column(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(18) as OutlinedBorder),
+            child: Center(child: GlyphIcon(glyph, size: 26, color: c.accentText)),
+          ),
+          const SizedBox(height: Gap.x3),
+          Text(
+            title,
+            style: AppText.headline.copyWith(color: c.label),
+            textAlign: TextAlign.center,
+          ),
+          if (message != null) ...[
+            const SizedBox(height: Gap.x1),
+            Text(
+              message!,
+              style: AppText.footnote.copyWith(color: c.label2),
+              textAlign: TextAlign.center,
+            ),
+          ],
+          if (action != null) ...[const SizedBox(height: Gap.x4), action!],
         ],
-        if (action != null) ...[const SizedBox(height: Gap.x4), action!],
-      ]),
+      ),
     );
   }
 }

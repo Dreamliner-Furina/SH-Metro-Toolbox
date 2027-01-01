@@ -30,33 +30,59 @@ class SettingsPage extends StatelessWidget {
       children: [
         const SectionLabel('外观'),
         AppCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Segmented<AppColorSchemeMode>(
-              segments: [for (final m in AppColorSchemeMode.values) (m, m.title)],
-              value: prefs.colorScheme,
-              onChanged: ctl.setColorScheme,
-            ),
-            const SizedBox(height: Gap.x4),
-            Text('强调色', style: AppText.subhead.copyWith(color: c.label2)),
-            const SizedBox(height: Gap.x2),
-            Wrap(spacing: Gap.x2, runSpacing: Gap.x2, children: [
-              for (final p in RelayAccentPalette.values) _Swatch(palette: p, selected: p == prefs.relayPalette, onTap: () => ctl.setPalette(p)),
-            ]),
-          ]),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Segmented<AppColorSchemeMode>(
+                segments: [for (final m in AppColorSchemeMode.values) (m, m.title)],
+                value: prefs.colorScheme,
+                onChanged: ctl.setColorScheme,
+              ),
+              const SizedBox(height: Gap.x4),
+              Text('强调色', style: AppText.subhead.copyWith(color: c.label2)),
+              const SizedBox(height: Gap.x2),
+              Wrap(
+                spacing: Gap.x2,
+                runSpacing: Gap.x2,
+                children: [
+                  for (final p in RelayAccentPalette.values)
+                    _Swatch(palette: p, selected: p == prefs.relayPalette, onTap: () => ctl.setPalette(p)),
+                ],
+              ),
+            ],
+          ),
         ),
         const SectionLabel('数据与规则'),
         AppCard(
           padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x1),
-          child: Column(children: [
-            NavRow(glyph: G.sync, title: '本机备份与跨设备同步', subtitle: '单文件导出导入，与旧版 iOS / Android 互通', onTap: () => pushPage(context, (_) => const BackupPage())),
-            Padding(padding: const EdgeInsets.only(left: 44), child: Container(height: 0.5, color: c.separator)),
-            NavRow(glyph: G.info, tint: c.label2, title: '2026 官方票价与次卡规则', onTap: () => pushPage(context, (_) => const PolicyPage())),
-          ]),
+          child: Column(
+            children: [
+              NavRow(
+                glyph: G.sync,
+                title: '本机备份与跨设备同步',
+                subtitle: '单文件导出导入，与旧版 iOS / Android 互通',
+                onTap: () => pushPage(context, (_) => const BackupPage()),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(left: 44),
+                child: Container(height: 0.5, color: c.separator),
+              ),
+              NavRow(
+                glyph: G.info,
+                tint: c.label2,
+                title: '2026 官方票价与次卡规则',
+                onTap: () => pushPage(context, (_) => const PolicyPage()),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: Gap.x6),
         Center(
-          child: Text('申通工具箱 2.0 · 24 线全路网 · 57 种在役车型 · 100% 离线',
-              textAlign: TextAlign.center, style: AppText.footnote.copyWith(color: c.label3)),
+          child: Text(
+            '申通工具箱 2.0 · 24 线全路网 · 57 种在役车型 · 100% 离线',
+            textAlign: TextAlign.center,
+            style: AppText.footnote.copyWith(color: c.label3),
+          ),
         ),
       ],
     );
@@ -78,22 +104,34 @@ class _Swatch extends StatelessWidget {
       semanticLabel: palette.title,
       child: SizedBox(
         width: 64,
-        child: Column(children: [
-          AnimatedContainer(
-            duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 320),
-            curve: Motion.springCurve(Motion.bouncy),
-            width: 44,
-            height: 44,
-            padding: EdgeInsets.all(selected ? 4 : 0),
-            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: selected ? col : const Color(0x00000000), width: 2)),
-            child: Container(
-              decoration: BoxDecoration(color: col, shape: BoxShape.circle),
-              child: AnimatedOpacity(opacity: selected ? 1 : 0, duration: Motion.base, child: Center(child: GlyphIcon(G.check, size: 16, color: onLineColor(col)))),
+        child: Column(
+          children: [
+            AnimatedContainer(
+              duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 320),
+              curve: Motion.standard,
+              width: 44,
+              height: 44,
+              padding: EdgeInsets.all(selected ? 4 : 0),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: selected ? col : const Color(0x00000000), width: 2),
+              ),
+              child: Container(
+                decoration: BoxDecoration(color: col, shape: BoxShape.circle),
+                child: AnimatedOpacity(
+                  opacity: selected ? 1 : 0,
+                  duration: context.reduceMotion ? Duration.zero : Motion.base,
+                  child: Center(child: GlyphIcon(G.check, size: 16, color: onLineColor(col))),
+                ),
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          Text(palette.title, style: AppText.caption.copyWith(color: selected ? c.label : c.label2, fontWeight: FontWeight.w500)),
-        ]),
+            const SizedBox(height: 4),
+            Text(
+              palette.title,
+              style: AppText.caption.copyWith(color: selected ? c.label : c.label2, fontWeight: FontWeight.w500),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -156,36 +194,62 @@ class _BackupPageState extends State<BackupPage> {
       showBack: true,
       children: [
         if (ctl.loadError != null) ...[
-          AppCard(color: c.danger.withValues(alpha: 0.12), child: Text(ctl.loadError!, style: AppText.subhead.copyWith(color: c.danger))),
+          AppCard(
+            color: c.danger.withValues(alpha: 0.12),
+            child: Text(ctl.loadError!, style: AppText.subhead.copyWith(color: c.danger)),
+          ),
           const SizedBox(height: Gap.x3),
         ],
         AppCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('本机数据概览', style: AppText.headline.copyWith(color: c.label)),
-            const SizedBox(height: Gap.x3),
-            Row(children: [
-              Expanded(child: Metric(label: '乘车记录 / 留存卡', value: '${d.rideLogs.length}', unit: '笔 · ${d.archivedPasses.length} 卡')),
-              const SizedBox(width: Gap.x2),
-              Expanded(child: Metric(label: '路网 / 车辆打卡', value: '${fp.checkedSegmentCount}', unit: '段 · ${d.trainCheckIns.length} 列')),
-            ]),
-            const SizedBox(height: Gap.x3),
-            if (last != null) KeyValue('最近本机写入', '${last.year}.${last.month.toString().padLeft(2, '0')}.${last.day.toString().padLeft(2, '0')} ${last.hour.toString().padLeft(2, '0')}:${last.minute.toString().padLeft(2, '0')}'),
-            if (ctl.storageFileSizeBytes != null) KeyValue('本机数据体积', '${(ctl.storageFileSizeBytes! / 1024).toStringAsFixed(1)} KB'),
-          ]),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('本机数据概览', style: AppText.headline.copyWith(color: c.label)),
+              const SizedBox(height: Gap.x3),
+              Row(
+                children: [
+                  Expanded(
+                    child: Metric(label: '乘车记录 / 留存卡', value: '${d.rideLogs.length}', unit: '笔 · ${d.archivedPasses.length} 卡'),
+                  ),
+                  const SizedBox(width: Gap.x2),
+                  Expanded(
+                    child: Metric(label: '路网 / 车辆打卡', value: '${fp.checkedSegmentCount}', unit: '段 · ${d.trainCheckIns.length} 列'),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Gap.x3),
+              if (last != null)
+                KeyValue(
+                  '最近本机写入',
+                  '${last.year}.${last.month.toString().padLeft(2, '0')}.${last.day.toString().padLeft(2, '0')} ${last.hour.toString().padLeft(2, '0')}:${last.minute.toString().padLeft(2, '0')}',
+                ),
+              if (ctl.storageFileSizeBytes != null) KeyValue('本机数据体积', '${(ctl.storageFileSizeBytes! / 1024).toStringAsFixed(1)} KB'),
+            ],
+          ),
         ),
         const SectionLabel('单文件跨平台备份'),
         AppCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('导出为「${MetroBackup.fileName}」，可通过微信、隔空投送或网盘在设备之间互导，与旧版 iOS / macOS / Android 完全兼容。',
-                style: AppText.footnote.copyWith(color: c.label2)),
-            const SizedBox(height: Gap.x3),
-            MorphButton(label: '导出 JSON 备份', glyph: G.export, successLabel: '已导出', onPressed: _export),
-            const SizedBox(height: Gap.x2),
-            MorphButton(label: '从 JSON 备份恢复', glyph: G.import_, tone: ButtonTone.secondary, onPressed: () async {
-              await _import();
-              return false;
-            }),
-          ]),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '导出为「${MetroBackup.fileName}」，可通过微信、隔空投送或网盘在设备之间互导，与旧版 iOS / macOS / Android 完全兼容。',
+                style: AppText.footnote.copyWith(color: c.label2),
+              ),
+              const SizedBox(height: Gap.x3),
+              MorphButton(label: '导出 JSON 备份', glyph: G.export, successLabel: '已导出', onPressed: _export),
+              const SizedBox(height: Gap.x2),
+              MorphButton(
+                label: '从 JSON 备份恢复',
+                glyph: G.import_,
+                tone: ButtonTone.secondary,
+                onPressed: () async {
+                  await _import();
+                  return false;
+                },
+              ),
+            ],
+          ),
         ),
         AnimatedSize(
           duration: context.reduceMotion ? Duration.zero : Motion.slow,
@@ -196,33 +260,44 @@ class _BackupPageState extends State<BackupPage> {
                   padding: const EdgeInsets.only(top: Gap.x3),
                   child: AppCard(
                     accentBar: c.warning,
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      Text('确认用这份备份覆盖本机数据？', style: AppText.headline.copyWith(color: c.label)),
-                      const SizedBox(height: Gap.x2),
-                      KeyValue('次卡', _pending!.$2.purchasedPassText),
-                      KeyValue('通勤路线', _pending!.$2.commuteRouteText),
-                      Text(_pending!.$2.overviewText, style: AppText.footnote.copyWith(color: c.label2)),
-                      const SizedBox(height: Gap.x3),
-                      Row(children: [
-                        Expanded(child: MorphButton(label: '取消', tone: ButtonTone.secondary, onPressed: () {
-                          setState(() => _pending = null);
-                          return false;
-                        })),
-                        const SizedBox(width: Gap.x2),
-                        Expanded(
-                          child: MorphButton(
-                            label: '覆盖恢复',
-                            tone: ButtonTone.danger,
-                            onPressed: () {
-                              ctl.restoreBackup(_pending!.$1);
-                              setState(() => _pending = null);
-                              context.toast('已从备份恢复');
-                              return false;
-                            },
-                          ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text('确认用这份备份覆盖本机数据？', style: AppText.headline.copyWith(color: c.label)),
+                        const SizedBox(height: Gap.x2),
+                        KeyValue('次卡', _pending!.$2.purchasedPassText),
+                        KeyValue('通勤路线', _pending!.$2.commuteRouteText),
+                        Text(_pending!.$2.overviewText, style: AppText.footnote.copyWith(color: c.label2)),
+                        const SizedBox(height: Gap.x3),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: MorphButton(
+                                label: '取消',
+                                tone: ButtonTone.secondary,
+                                onPressed: () {
+                                  setState(() => _pending = null);
+                                  return false;
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: Gap.x2),
+                            Expanded(
+                              child: MorphButton(
+                                label: '覆盖恢复',
+                                tone: ButtonTone.danger,
+                                onPressed: () {
+                                  ctl.restoreBackup(_pending!.$1);
+                                  setState(() => _pending = null);
+                                  context.toast('已从备份恢复');
+                                  return false;
+                                },
+                              ),
+                            ),
+                          ],
                         ),
-                      ]),
-                    ]),
+                      ],
+                    ),
                   ),
                 ),
         ),

@@ -33,7 +33,6 @@ class FarePage extends StatelessWidget {
 
     return AppPage(
       title: '票价',
-      subtitle: '2026.12.01 起执行的分段里程票价',
       bottomInset: bottomInset,
       actions: [SettingsAction(onTap: () => pushPage(context, (_) => const SettingsPage()))],
       children: [
@@ -51,98 +50,143 @@ class FarePage extends StatelessWidget {
           onSwap: ctl.swapCalcStations,
         ),
         const SizedBox(height: Gap.x3),
-        AppCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Text('单程票价', style: AppText.subhead.copyWith(color: c.label2)),
-              const Spacer(),
-              Pressable(
-                onTap: () => pushPage(context, (_) => const PolicyPage()),
-                child: SizedBox(
-                  height: Gap.hit,
-                  child: Row(children: [
-                    Text('规则', style: AppText.subhead.copyWith(color: c.accentText)),
-                    GlyphIcon(G.chevron, size: 14, color: c.accentText),
-                  ]),
+        if (route == null || route.stops == 0)
+          AppCard(
+            child: EmptyHint(glyph: G.route, title: route == null ? '暂无可用路线' : '请选择不同的起止站'),
+          )
+        else ...[
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text('单程票价 · 2026', style: AppText.subhead.copyWith(color: c.label2)),
+                    const Spacer(),
+                    Pressable(
+                      onTap: () => pushPage(context, (_) => const PolicyPage()),
+                      semanticLabel: '票价规则',
+                      child: SizedBox.square(
+                        dimension: Gap.hit,
+                        child: Center(child: GlyphIcon(G.info, size: 21, color: c.accentText)),
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: FittedBox(
+                        alignment: Alignment.centerLeft,
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Money(fare.toDouble(), size: 60),
+                            const SizedBox(width: Gap.x3),
+                            if (delta != 0 && d.calcFareOffset == 0)
+                              _DeltaChip(delta: delta)
+                            else if (d.calcFareOffset != 0)
+                              Pressable(
+                                semanticLabel: '恢复原票价',
+                                onTap: ctl.resetCalcFareOffset,
+                                child: SizedBox(
+                                  height: Gap.hit,
+                                  child: Center(child: _OffsetChip(offset: d.calcFareOffset)),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Stepper(
+                      onChanged: ctl.adjustCalcFareOffset,
+                      canDec: d.calcFareOffset > -5 && fare > 3,
+                      canInc: d.calcFareOffset < 5,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Gap.x3),
+                Row(
+                  children: [
+                    _Fact(value: route.distanceKm.toStringAsFixed(1), unit: 'km', label: '最短里程'),
+                    _Fact(value: '${route.stops}', unit: '站', label: '途经'),
+                    _Fact(value: '${route.transferCount}', unit: '次', label: '换乘'),
+                    _Fact(value: '¥${route.fareOld}', unit: '', label: '调价前'),
+                  ],
+                ),
+                const SizedBox(height: Gap.x3),
+                _RouteStrip(route: route, network: ctl.network),
+              ],
+            ),
+          ),
+          const SizedBox(height: Gap.x3),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('月度估算 · 44 次', style: AppText.subhead.copyWith(color: c.label2)),
+                const SizedBox(height: Gap.x2),
+                KeyValue('常规刷卡', '¥${formatYuan(ref.regularPlan.total)}'),
+                KeyValue('最优：${ref.bestPlan.shortTitle}', '¥${formatYuan(ref.bestPlan.total)}', strong: true),
+                if (ref.savingsVsRegular > 0.05)
+                  KeyValue('每月可省', '¥${formatYuan(ref.savingsVsRegular)}', vColor: c.success, strong: true),
+              ],
+            ),
+          ),
+          const SizedBox(height: Gap.x3),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: MorphButton(
+                  label: '次卡精算',
+                  glyph: G.chart,
+                  onPressed: () async {
+                    ctl.applyCalcRouteToPassPlanner();
+                    await pushPage(context, (_) => const PlannerPage());
+                    return false;
+                  },
                 ),
               ),
-            ]),
-            Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-              Money(fare.toDouble(), size: 64),
-              const SizedBox(width: Gap.x3),
-              if (delta != 0 && d.calcFareOffset == 0)
-                _DeltaChip(delta: delta)
-              else if (d.calcFareOffset != 0)
-                Pressable(onTap: ctl.resetCalcFareOffset, child: _OffsetChip(offset: d.calcFareOffset)),
-              const Spacer(),
-              Stepper(
-                onChanged: ctl.adjustCalcFareOffset,
-                canDec: d.calcFareOffset > -5 && fare > 3,
-                canInc: d.calcFareOffset < 5,
+              const SizedBox(width: Gap.x2),
+              Expanded(
+                flex: 2,
+                child: MorphButton(
+                  label: '登记此程',
+                  tone: ButtonTone.secondary,
+                  onPressed: () async {
+                    await pushPage(
+                      context,
+                      (_) => RideLogPage(initialOrigin: d.calcOriginName, initialDest: d.calcDestName, fareOffset: d.calcFareOffset),
+                    );
+                    return false;
+                  },
+                ),
               ),
-            ]),
-            const SizedBox(height: Gap.x3),
-            if (route != null) ...[
-              Row(children: [
-                _Fact(value: route.distanceKm.toStringAsFixed(1), unit: 'km', label: '最短里程'),
-                _Fact(value: '${route.stops}', unit: '站', label: '途经'),
-                _Fact(value: '${route.transferCount}', unit: '次', label: '换乘'),
-                _Fact(value: '¥${route.fareOld}', unit: '', label: '调价前'),
-              ]),
-              const SizedBox(height: Gap.x3),
-              _RouteStrip(route: route, network: ctl.network),
             ],
-          ]),
-        ),
-        const SizedBox(height: Gap.x3),
-        AppCard(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('按每月 44 次通勤估算', style: AppText.subhead.copyWith(color: c.label2)),
-            const SizedBox(height: Gap.x2),
-            Row(children: [
-              Expanded(child: KeyValue('常规刷卡（含满 90 元 9 折）', '¥${formatYuan(ref.regularPlan.total)}')),
-            ]),
-            KeyValue('最优：${ref.bestPlan.shortTitle}', '¥${formatYuan(ref.bestPlan.total)}', strong: true),
-            if (ref.savingsVsRegular > 0.05) KeyValue('每月可省', '¥${formatYuan(ref.savingsVsRegular)}', vColor: c.success, strong: true),
-          ]),
-        ),
-        const SizedBox(height: Gap.x3),
-        Row(children: [
-          Expanded(
-            flex: 3,
-            child: MorphButton(
-              label: '带入次卡精算',
-              glyph: G.chart,
-              onPressed: () async {
-                ctl.applyCalcRouteToPassPlanner();
-                await pushPage(context, (_) => const PlannerPage());
-                return false;
-              },
-            ),
           ),
-          const SizedBox(width: Gap.x2),
-          Expanded(
-            flex: 2,
-            child: MorphButton(
-              label: '登记此程',
-              tone: ButtonTone.secondary,
-              onPressed: () async {
-                await pushPage(context, (_) => RideLogPage(initialOrigin: d.calcOriginName, initialDest: d.calcDestName));
-                return false;
-              },
-            ),
-          ),
-        ]),
-        const SectionLabel('热门通勤线路'),
-        _RouteChips(
-          routes: [for (final r in popularRoutes) (r.$1, r.$2)],
-          onTap: (o, t) => ctl.setCalcRoute(o, t),
-        ),
+        ],
+        const SectionLabel('热门通勤'),
+        _RouteChips(routes: [for (final r in popularRoutes) (r.$1, r.$2)], onTap: (o, t) => ctl.setCalcRoute(o, t)),
         if (d.recentQueries.isNotEmpty) ...[
-          SectionLabel('最近查询', trailing: Pressable(onTap: ctl.clearRecentQueries, child: SizedBox(height: Gap.hit, child: Center(child: Text('清除', style: AppText.subhead.copyWith(color: c.accentText)))))),
+          SectionLabel(
+            '最近查询',
+            trailing: Pressable(
+              onTap: ctl.clearRecentQueries,
+              child: SizedBox(
+                height: Gap.hit,
+                child: Center(
+                  child: Text('清除', style: AppText.subhead.copyWith(color: c.accentText)),
+                ),
+              ),
+            ),
+          ),
           _RouteChips(
             routes: [for (final q in d.recentQueries.take(8)) (q.originName, q.destName)],
-            onTap: (o, t) => ctl.setCalcRoute(o, t),
+            onTap: (o, t) =>
+                ctl.setCalcRoute(o, t, d.recentQueries.firstWhere((q) => q.originName == o && q.destName == t).fareOffset),
           ),
         ],
       ],
@@ -175,7 +219,7 @@ class _OffsetChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(8) as OutlinedBorder),
-      child: Text('已微调 ${offset > 0 ? '+' : ''}$offset · 复位', style: AppText.caption.copyWith(color: c.accentText)),
+      child: Text('微调 ${offset > 0 ? '+' : ''}$offset ↺', style: AppText.caption.copyWith(color: c.accentText)),
     );
   }
 }
@@ -189,19 +233,33 @@ class _Fact extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     return Expanded(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-          RollingNumber(value, style: AppText.num(19), color: c.label),
-          if (unit.isNotEmpty) Text(' $unit', style: AppText.caption.copyWith(color: c.label2)),
-        ]),
-        const SizedBox(height: 2),
-        Text(label, style: AppText.caption.copyWith(color: c.label3, fontWeight: FontWeight.w400)),
-      ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                RollingNumber(value, style: AppText.num(19), color: c.label),
+                if (unit.isNotEmpty) Text(' $unit', style: AppText.caption.copyWith(color: c.label2)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: AppText.caption.copyWith(color: c.label3, fontWeight: FontWeight.w400),
+          ),
+        ],
+      ),
     );
   }
 }
 
-/// 换乘路线条：每段线路一节彩色胶囊，宽度按站数分配，进入时自左向右生长。
+/// 轨道按区间数等比分配，换乘站共用一个节点。
 class _RouteStrip extends StatelessWidget {
   const _RouteStrip({required this.route, required this.network});
   final MetroRouteResult route;
@@ -209,47 +267,179 @@ class _RouteStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.c;
-    if (route.segments.isEmpty) return const SizedBox.shrink();
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      TweenAnimationBuilder<double>(
-        key: ValueKey('${route.originID}-${route.destinationID}'),
-        tween: Tween(begin: context.reduceMotion ? 1 : 0, end: 1),
-        duration: const Duration(milliseconds: 700),
-        curve: Motion.emphasized,
-        builder: (_, t, __) => ClipRect(
-          child: Align(
-            alignment: Alignment.centerLeft,
-            widthFactor: t,
-            child: Row(children: [
-              for (final s in route.segments)
-                Expanded(
-                  flex: s.stops,
-                  child: Container(
-                    height: 6,
-                    margin: const EdgeInsets.symmetric(horizontal: 1),
-                    decoration: BoxDecoration(color: Color(network.line(s.lineID)!.colorArgb), borderRadius: BorderRadius.circular(3)),
-                  ),
-                ),
-            ]),
+    var offset = 0;
+    final rows = <Widget>[];
+    final colors = <Color>[];
+    for (final s in route.segments) {
+      final line = network.line(s.lineID)!;
+      final color = Color(line.colorArgb);
+      colors.add(color);
+      final stations = route.stationIDs.skip(offset).take(s.stops + 1).map((id) => network.station(id)!.name).toList();
+      rows.add(
+        _Leg(key: ValueKey((route.originID, route.destinationID, s.id)), stations: stations, color: color, label: line.shortName),
+      );
+      offset += s.stops;
+    }
+    return Column(
+      children: [
+        RepaintBoundary(
+          child: TweenAnimationBuilder<double>(
+            key: ValueKey((route.originID, route.destinationID)),
+            tween: Tween(begin: 0, end: 1),
+            duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 820),
+            curve: Curves.easeInOutCubic,
+            builder: (_, t, _) =>
+                CustomPaint(size: const Size(double.infinity, 20), painter: _JourneyPainter(route, colors, context.c, t)),
           ),
         ),
-      ),
-      const SizedBox(height: Gap.x3),
-      for (final s in route.segments)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 6),
-          child: Row(children: [
-            LineBadge(label: network.line(s.lineID)!.shortName, color: Color(network.line(s.lineID)!.colorArgb), size: LineBadgeSize.small),
-            const SizedBox(width: Gap.x2),
-            Expanded(
-              child: Text('${network.station(s.fromStationID)!.name} → ${network.station(s.toStationID)!.name}',
-                  maxLines: 1, overflow: TextOverflow.ellipsis, style: AppText.footnote.copyWith(color: c.label)),
+        ...rows,
+      ],
+    );
+  }
+}
+
+class _JourneyPainter extends CustomPainter {
+  _JourneyPainter(this.route, this.colors, this.palette, this.t);
+  final MetroRouteResult route;
+  final List<Color> colors;
+  final AppColors palette;
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..strokeCap = StrokeCap.round;
+    final width = size.width - 16;
+    final y = size.height / 2;
+    final head = 8 + width * t;
+    double x = 8;
+    paint
+      ..color = palette.elev2
+      ..strokeWidth = 5;
+    canvas.drawLine(Offset(x, y), Offset(width + 8, y), paint);
+    final nodes = <double>[x];
+    for (var i = 0; i < route.segments.length; i++) {
+      final n = route.segments[i].stops;
+      final step = width / route.stops;
+      final end = x + n * step;
+      if (x < head) {
+        canvas.drawLine(Offset(x, y), Offset(head.clamp(x, end), y), paint..color = colors[i]);
+        if (step > 8) {
+          for (var j = 1; j < n && x + j * step < head; j++) {
+            canvas.drawCircle(Offset(x + j * step, y), 1.2, paint..color = palette.elev1);
+          }
+        }
+      }
+      nodes.add(end);
+      x = end;
+    }
+    for (final node in nodes) {
+      canvas.drawCircle(Offset(node, y), 5, paint..color = node <= head + 0.01 ? palette.label : palette.elev2);
+      canvas.drawCircle(Offset(node, y), 2.6, paint..color = palette.elev1);
+    }
+    if (t < 1) {
+      canvas.drawCircle(Offset(head, y), 9, paint..color = palette.accentSoft);
+      canvas.drawCircle(Offset(head, y), 5, paint..color = palette.accentText);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_JourneyPainter old) => old.t != t || old.route != route || old.palette != palette;
+}
+
+class _Leg extends StatefulWidget {
+  const _Leg({super.key, required this.stations, required this.color, required this.label});
+  final List<String> stations;
+  final Color color;
+  final String label;
+  @override
+  State<_Leg> createState() => _LegState();
+}
+
+class _LegState extends State<_Leg> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final stops = widget.stations;
+    final duration = context.reduceMotion ? Duration.zero : Motion.slow;
+    return Column(
+      children: [
+        Semantics(
+          expanded: _open,
+          child: Pressable(
+            onTap: () => setState(() => _open = !_open),
+            scale: 0.985,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: Gap.hit),
+              child: Row(
+                children: [
+                  LineBadge(label: widget.label, color: widget.color),
+                  const SizedBox(width: Gap.x2),
+                  Expanded(
+                    child: Text('${stops.first} → ${stops.last}', style: AppText.subhead.copyWith(color: c.label)),
+                  ),
+                  Text('${stops.length - 1} 站', style: AppText.footnote.copyWith(color: c.label2)),
+                  AnimatedRotation(
+                    turns: _open ? .5 : 0,
+                    duration: duration,
+                    curve: Motion.standard,
+                    child: GlyphIcon(G.chevronDown, size: 16, color: c.label2),
+                  ),
+                ],
+              ),
             ),
-            Text('${s.stops} 站', style: AppText.num(12, weight: FontWeight.w400).copyWith(color: c.label2)),
-          ]),
+          ),
         ),
-    ]);
+        AnimatedSize(
+          alignment: Alignment.topCenter,
+          duration: duration,
+          curve: Motion.standard,
+          child: !_open
+              ? const SizedBox(width: double.infinity)
+              : Column(
+                  children: [
+                    for (var i = 0; i < stops.length; i++)
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: 26,
+                            height: 32,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                Positioned(
+                                  top: i == 0 ? 16 : 0,
+                                  bottom: i == stops.length - 1 ? 16 : 0,
+                                  width: 3,
+                                  child: ColoredBox(color: widget.color),
+                                ),
+                                Container(
+                                  width: 10,
+                                  height: 10,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: c.elev1,
+                                    border: Border.all(color: widget.color, width: 2.5),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: Gap.x2),
+                          Expanded(
+                            child: Text(
+                              stops[i],
+                              style: AppText.subhead.copyWith(color: i == 0 || i == stops.length - 1 ? c.label : c.label2),
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
   }
 }
 
@@ -260,22 +450,37 @@ class _RouteChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return Wrap(spacing: Gap.x2, runSpacing: 0, children: [
-      for (final r in routes)
-        Pressable(
-          onTap: () => onTap(r.$1, r.$2),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: Gap.hit),
-            child: Center(
-              widthFactor: 1,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: Gap.x3, vertical: 9),
-                decoration: ShapeDecoration(color: c.elev1, shape: squircle(Radii.chip) as OutlinedBorder),
-                child: Text('${r.$1} ↔ ${r.$2}', style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w400)),
+    return Wrap(
+      spacing: Gap.x2,
+      runSpacing: 0,
+      children: [
+        for (final r in routes)
+          Pressable(
+            onTap: () {
+              final scroll = Scrollable.of(context).position;
+              onTap(r.$1, r.$2);
+              if (context.reduceMotion) {
+                scroll.jumpTo(0);
+              } else {
+                scroll.animateTo(0, duration: Motion.slow, curve: Motion.standard);
+              }
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: Gap.hit),
+              child: Center(
+                widthFactor: 1,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: Gap.x3, vertical: 9),
+                  decoration: ShapeDecoration(color: c.elev1, shape: squircle(Radii.chip) as OutlinedBorder),
+                  child: Text(
+                    '${r.$1} ↔ ${r.$2}',
+                    style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w400),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-    ]);
+      ],
+    );
   }
 }

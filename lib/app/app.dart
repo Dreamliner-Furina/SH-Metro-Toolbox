@@ -1,5 +1,5 @@
 // 应用外壳：PrismApp（液态玻璃 ultra 档）+ 设计令牌 + 底部 Toast + 液态玻璃导航坞。
-// Tab 切换采用 fade-through（旧页 90ms 淡出 → 新页 200ms 淡入并微放大），页面实色背景，根治叠影；
+// 切换时只绘制当前页，旧页暂停时钟并保留滚动位置。
 // 四个根页保持存活（各自滚动位置不丢）。
 
 import 'package:flutter/widgets.dart';
@@ -25,7 +25,7 @@ class ToolboxApp extends StatelessWidget {
     return ToolboxScope(
       controller: controller,
       child: ListenableBuilder(
-        listenable: controller,
+        listenable: controller.appearance,
         builder: (context, _) {
           final prefs = controller.state.preferences;
           final seed = Color(prefs.relayPalette.seed);
@@ -35,10 +35,11 @@ class ToolboxApp extends StatelessWidget {
             AppColorSchemeMode.system => ThemeMode.system,
           };
           ThemeData theme(Brightness b) => ThemeData(
-                colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: b, style: ColorStyle.soft),
-                fontFamilyFallback: AppFonts.fallback,
-                scaffoldBackgroundColor: b == Brightness.dark ? AppColors.dark(seed).canvas : AppColors.light(seed).canvas,
-              );
+            colorScheme: ColorScheme.fromSeed(seedColor: seed, brightness: b, style: ColorStyle.soft),
+            fontFamily: AppFonts.fallback.first,
+            fontFamilyFallback: AppFonts.fallback,
+            scaffoldBackgroundColor: b == Brightness.dark ? AppColors.dark(seed).canvas : AppColors.light(seed).canvas,
+          );
           return PrismApp(
             title: '申通工具箱',
             debugShowCheckedModeBanner: false,
@@ -68,7 +69,10 @@ class ToolboxApp extends StatelessWidget {
                       color: (dark ? AppColors.dark(seed) : AppColors.light(seed)).label,
                       decoration: TextDecoration.none,
                     ),
-                    child: child!,
+                    child: Toaster(
+                      bottomOffset: NavigationDock.insetOf(context) - MediaQuery.paddingOf(context).bottom,
+                      child: child!,
+                    ),
                   ),
                 ),
               );
@@ -87,7 +91,16 @@ class _Shell extends StatefulWidget {
   State<_Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<_Shell> {
+class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
+  late final _arrival = AnimationController(vsync: this, duration: Motion.slow, value: 1);
+  double _direction = 1;
+
+  @override
+  void dispose() {
+    _arrival.dispose();
+    super.dispose();
+  }
+
   int _tab = 0;
   final _visited = <int>{0};
 
@@ -100,6 +113,13 @@ class _ShellState extends State<_Shell> {
 
   void _select(int i) {
     if (i == _tab) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    _direction = i > _tab ? 1 : -1;
+    if (context.reduceMotion) {
+      _arrival.value = 1;
+    } else {
+      _arrival.forward(from: 0);
+    }
     setState(() {
       _tab = i;
       _visited.add(i);
@@ -110,47 +130,53 @@ class _ShellState extends State<_Shell> {
   Widget build(BuildContext context) {
     final dockInset = NavigationDock.insetOf(context) - MediaQuery.paddingOf(context).bottom;
     Widget page(int i) => switch (i) {
-          0 => HomePage(bottomInset: dockInset, onJumpToMap: () => _select(2)),
-          1 => FarePage(bottomInset: dockInset),
-          2 => MapPage(bottomInset: dockInset),
-          _ => FleetPage(bottomInset: dockInset),
-        };
+      0 => HomePage(bottomInset: dockInset, onJumpToMap: () => _select(2)),
+      1 => FarePage(bottomInset: dockInset),
+      2 => MapPage(bottomInset: dockInset),
+      _ => FleetPage(bottomInset: dockInset),
+    };
     final reduce = context.reduceMotion;
     return ColoredBox(
       color: context.c.canvas,
-      child: Toaster(
-        bottomOffset: dockInset,
-        child: LiquidGlassHost(
-          enabled: true,
-          child: Stack(children: [
-            for (var i = 0; i < 4; i++)
-              if (_visited.contains(i))
-                Positioned.fill(
-                  child: IgnorePointer(
-                    ignoring: i != _tab,
-                    child: TickerMode(
-                      enabled: i == _tab,
-                      child: AnimatedOpacity(
-                        opacity: i == _tab ? 1 : 0,
-                        duration: reduce ? const Duration(milliseconds: 100) : (i == _tab ? Motion.base : const Duration(milliseconds: 90)),
-                        curve: i == _tab ? const Interval(0.35, 1, curve: Motion.standard) : Motion.exit,
-                        child: AnimatedScale(
-                          scale: i == _tab || reduce ? 1 : 0.985,
-                          duration: Motion.slow,
-                          curve: Motion.emphasized,
-                          child: page(i),
+      child: LiquidGlassHost(
+        enabled: true,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: AnimatedBuilder(
+                animation: _arrival,
+                builder: (_, child) {
+                  final t = reduce ? 1.0 : Motion.standard.transform(_arrival.value);
+                  return Opacity(
+                    opacity: 0.55 + 0.45 * t,
+                    child: Transform.translate(offset: Offset(16 * _direction * (1 - t), 0), child: child),
+                  );
+                },
+                child: IndexedStack(
+                  index: _tab,
+                  sizing: StackFit.expand,
+                  children: [
+                    for (var i = 0; i < 4; i++)
+                      TickerMode(
+                        enabled: i == _tab,
+                        child: ExcludeFocus(
+                          excluding: i != _tab,
+                          child: _visited.contains(i)
+                              ? ToolboxScope(controller: ToolboxScope.read(context), active: i == _tab, child: page(i))
+                              : const SizedBox.shrink(),
                         ),
                       ),
-                    ),
-                  ),
+                  ],
                 ),
+              ),
+            ),
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
               child: NavigationDock(destinations: _tabs, selectedIndex: _tab, onSelected: _select),
             ),
-          ]),
+          ],
         ),
       ),
     );
