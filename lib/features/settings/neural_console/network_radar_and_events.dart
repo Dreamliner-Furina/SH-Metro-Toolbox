@@ -1,6 +1,7 @@
 // 模块 7（上海路网实时概率投影）、模块 8（模型控制中心）与 模块 9（真实事件流）。
 
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -14,31 +15,73 @@ import '../../../widgets/controls.dart';
 import '../../../widgets/core.dart';
 import '../../../widgets/page.dart';
 
-// MARK: - 7. 上海路网神经概率雷达投影
+// MARK: - 7. 上海路网神经概率雷达投影（含动态扫描波束与轨迹粒子流）
 
-class MetroNetworkRadarCard extends StatelessWidget {
+class MetroNetworkRadarCard extends StatefulWidget {
   const MetroNetworkRadarCard({
     super.key,
     required this.fullMap,
     required this.observation,
     required this.visitedStations,
+    this.activeViewport = true,
   });
 
   final MetroFullMapNetwork fullMap;
   final PredictionObservation? observation;
   final Set<String> visitedStations;
+  final bool activeViewport;
+
+  @override
+  State<MetroNetworkRadarCard> createState() => _MetroNetworkRadarCardState();
+}
+
+class _MetroNetworkRadarCardState extends State<MetroNetworkRadarCard> with SingleTickerProviderStateMixin {
+  late final AnimationController _radarCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _radarCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 5200));
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncRadar();
+  }
+
+  @override
+  void didUpdateWidget(covariant MetroNetworkRadarCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncRadar();
+  }
+
+  void _syncRadar() {
+    final run = widget.activeViewport && !context.reduceMotion;
+    if (run) {
+      if (!_radarCtrl.isAnimating) _radarCtrl.repeat();
+    } else {
+      if (_radarCtrl.isAnimating) _radarCtrl.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _radarCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    final obs = observation;
+    final obs = widget.observation;
     final isDark = c.isDark;
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0A1220) : const Color(0xFF0E1828),
+        color: isDark ? const Color(0xFF070E1B) : const Color(0xFF0C1626),
         borderRadius: BorderRadius.circular(Radii.card),
-        border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.28), width: 0.8),
+        border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.34), width: 0.9),
       ),
       padding: const EdgeInsets.all(Gap.x3),
       child: Column(
@@ -62,12 +105,18 @@ class MetroNetworkRadarCard extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(Radii.chip),
             child: SizedBox(
-              height: 210,
-              child: CustomPaint(
-                painter: _MetroRadarPainter(
-                  fullMap: fullMap,
-                  observation: obs,
-                  visitedStations: visitedStations,
+              height: 224,
+              child: RepaintBoundary(
+                child: AnimatedBuilder(
+                  animation: _radarCtrl,
+                  builder: (_, _) => CustomPaint(
+                    painter: _MetroRadarPainter(
+                      fullMap: widget.fullMap,
+                      observation: obs,
+                      visitedStations: widget.visitedStations,
+                      sweepPhase: context.reduceMotion ? 0.14 : _radarCtrl.value,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -79,7 +128,7 @@ class MetroNetworkRadarCard extends StatelessWidget {
             children: const [
               _RadarLegend(color: Color(0xFF22D3EE), label: '当前出发站'),
               _RadarLegend(color: Color(0xFF10B981), label: '历史指针候选'),
-              _RadarLegend(color: Color(0xFF818CF8), label: '未见站基座召回'),
+              _RadarLegend(color: Color(0xFF818CF8), label: '未见站探索召回'),
               _RadarLegend(color: Color(0xFFF59E0B), label: '已访问站点'),
             ],
           ),
@@ -112,11 +161,13 @@ class _MetroRadarPainter extends CustomPainter {
     required this.fullMap,
     required this.observation,
     required this.visitedStations,
+    required this.sweepPhase,
   });
 
   final MetroFullMapNetwork fullMap;
   final PredictionObservation? observation;
   final Set<String> visitedStations;
+  final double sweepPhase;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -191,14 +242,55 @@ class _MetroRadarPainter extends CustomPainter {
     final obs = observation;
     if (obs == null) return;
 
-    // 3. Draw origin crosshair
+    // 3. Draw origin crosshair + concentric radar rings + live radar sweep beam
     Offset? originPt;
     if (obs.originName != null) {
       final oid = fullMap.stationID(obs.originName!);
       final os = oid == null ? null : fullMap.station(oid);
       if (os != null) {
         originPt = project(os);
-        canvas.drawCircle(originPt, 9, Paint()..color = const Color(0x3322D3EE));
+        // Concentric dispatch radar range rings
+        for (final r in [24.0, 50.0, 78.0]) {
+          canvas.drawCircle(
+            originPt,
+            r,
+            Paint()
+              ..color = const Color(0x1E38BDF8)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 0.7,
+          );
+        }
+        // Rotating conic radar sweep sector
+        final sweepAngle = sweepPhase * math.pi * 2;
+        canvas.save();
+        canvas.translate(originPt.dx, originPt.dy);
+        canvas.rotate(sweepAngle);
+        final sweepRect = Rect.fromCircle(center: Offset.zero, radius: 78.0);
+        canvas.drawArc(
+          sweepRect,
+          -0.55,
+          0.55,
+          true,
+          Paint()
+            ..shader = ui.Gradient.sweep(
+              Offset.zero,
+              [const Color(0x0022D3EE), const Color(0x3822D3EE)],
+              const [0.0, 1.0],
+              TileMode.clamp,
+              -0.55,
+              0.0,
+            ),
+        );
+        canvas.drawLine(
+          Offset.zero,
+          const Offset(78.0, 0),
+          Paint()
+            ..color = const Color(0x8822D3EE)
+            ..strokeWidth = 1.0,
+        );
+        canvas.restore();
+
+        canvas.drawCircle(originPt, 9, Paint()..color = const Color(0x3822D3EE));
         canvas.drawCircle(
           originPt,
           6,
@@ -211,7 +303,7 @@ class _MetroRadarPainter extends CustomPainter {
       }
     }
 
-    // 4. Project Top-K candidate probability halos & trajectory arcs
+    // 4. Project Top-K candidate probability halos & animated trajectory signal packets
     for (var i = 0; i < obs.candidates.length; i++) {
       final cand = obs.candidates[i];
       final cid = fullMap.stationID(cand.stationName);
@@ -222,17 +314,27 @@ class _MetroRadarPainter extends CustomPainter {
       final radius = 4.0 + math.sqrt(cand.pFinal.clamp(0.01, 1.0)) * 12.0;
 
       if (originPt != null) {
-        final mid = Offset((originPt.dx + pt.dx) * 0.5, (originPt.dy + pt.dy) * 0.5 - 12);
+        final mid = Offset((originPt.dx + pt.dx) * 0.5, (originPt.dy + pt.dy) * 0.5 - 14);
         final arc = Path()
           ..moveTo(originPt.dx, originPt.dy)
           ..quadraticBezierTo(mid.dx, mid.dy, pt.dx, pt.dy);
         canvas.drawPath(
           arc,
           Paint()
-            ..color = col.withValues(alpha: (0.25 + cand.pFinal * 0.7).clamp(0.25, 0.9))
-            ..strokeWidth = i == 0 ? 1.8 : 1.0
+            ..color = col.withValues(alpha: (0.28 + cand.pFinal * 0.68).clamp(0.28, 0.92))
+            ..strokeWidth = i == 0 ? 1.9 : 1.0
             ..style = PaintingStyle.stroke,
         );
+        if (i < 3) {
+          final metrics = arc.computeMetrics().toList();
+          if (metrics.isNotEmpty) {
+            final tPos = metrics.first.getTangentForOffset(metrics.first.length * ((sweepPhase * 1.4 + i * 0.27) % 1.0))?.position;
+            if (tPos != null) {
+              canvas.drawCircle(tPos, 4.2, Paint()..color = col.withValues(alpha: 0.4));
+              canvas.drawCircle(tPos, 2.0, Paint()..color = const Color(0xFFFFFFFF));
+            }
+          }
+        }
       }
 
       canvas.drawCircle(pt, radius, Paint()..color = col.withValues(alpha: 0.24));
@@ -268,7 +370,9 @@ class _MetroRadarPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _MetroRadarPainter old) =>
-      old.observation != observation || old.visitedStations.length != visitedStations.length;
+      old.observation != observation ||
+      old.visitedStations.length != visitedStations.length ||
+      old.sweepPhase != sweepPhase;
 }
 
 // MARK: - 8. 模型控制中心 (Control Deck)
@@ -297,7 +401,7 @@ class ModelControlDeckCard extends StatelessWidget {
             children: [
               ToggleRow(
                 title: '启用个性化与基座选站',
-                subtitle: '融合 V3 基座、行程历史与固定路线',
+                subtitle: '融合 AMIE 基座、行程历史与固定路线',
                 value: prefs.personalized,
                 onChanged: (v) => ctl.setRecommendations(personalized: v),
               ),

@@ -70,7 +70,7 @@ class _LearningPageState extends State<LearningPage> with WidgetsBindingObserver
       subtitle: 'AMIE 自适应移动智能引擎观测台 · 100% 离线本机运行',
       showBack: true,
       children: [
-        // 1. 神经引擎核心拓扑
+        // 1. 神经引擎核心拓扑与具象前向推理剧场
         NeuralCoreHeroCard(
           lifecycle: ctl.engineLifecycleState,
           amieWeights: amieWeights,
@@ -79,7 +79,9 @@ class _LearningPageState extends State<LearningPage> with WidgetsBindingObserver
           ranker: v3,
           tripCount: trips.length,
           copyGate: obs?.copyGate,
+          observation: obs,
           activeViewport: routeActive,
+          onReplayInference: () => ctl.runTestInference(originName: obs?.originName ?? ctl.state.calcOriginName),
         ),
 
         // 1b. AMIE 动态计算路由、专家融合、效用弃权与适应机制分类
@@ -133,6 +135,7 @@ class _LearningPageState extends State<LearningPage> with WidgetsBindingObserver
           fullMap: ctl.fullMap,
           observation: obs,
           visitedStations: visited,
+          activeViewport: routeActive,
         ),
 
         // 8. 模型控制中心

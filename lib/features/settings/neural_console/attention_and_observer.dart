@@ -129,6 +129,23 @@ class _AttentionExplorerCardState extends State<AttentionExplorerCard> {
               ],
             ),
             const SizedBox(height: Gap.x3),
+            // Sci-Fi Query -> Memory Attention Beam Ray Visualizer (100% real tensor weights!)
+            Container(
+              height: 98,
+              decoration: BoxDecoration(
+                color: c.isDark ? const Color(0xFF070E1C) : const Color(0xFF0D1728),
+                borderRadius: BorderRadius.circular(Radii.chip),
+                border: Border.all(color: const Color(0x330EA5E9), width: 0.7),
+              ),
+              child: CustomPaint(
+                painter: _AttentionRayBeamPainter(
+                  weights: weights,
+                  labels: obs.memoryLabels,
+                  loopLabel: 'LOOP ${loopIdx + 1} · HEAD $headIdx',
+                ),
+              ),
+            ),
+            const SizedBox(height: Gap.x2),
             // Heatmap cells over real memory tokens (up to 16 most recent displayed clearly)
             _AttentionHeatmapGrid(
               weights: weights,
@@ -223,6 +240,119 @@ class _LayerSpecRow extends StatelessWidget {
       ],
     );
   }
+}
+
+class _AttentionRayBeamPainter extends CustomPainter {
+  _AttentionRayBeamPainter({
+    required this.weights,
+    required this.labels,
+    required this.loopLabel,
+  });
+
+  final List<double> weights;
+  final List<String> labels;
+  final String loopLabel;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final count = math.min(weights.length, math.min(labels.length, 8));
+    if (count == 0) return;
+
+    // Subtle telemetry grid
+    final gPaint = Paint()
+      ..color = const Color(0x126495ED)
+      ..strokeWidth = 0.5;
+    for (var x = 0.0; x < w; x += 22) {
+      canvas.drawLine(Offset(x, 0), Offset(x, h), gPaint);
+    }
+
+    var maxW = 1e-6;
+    var entropy = 0.0;
+    for (var i = 0; i < weights.length; i++) {
+      final p = weights[i];
+      if (p > maxW) maxW = p;
+      if (p > 1e-8) entropy -= p * math.log(p);
+    }
+
+    final qOrigin = Offset(w * 0.5, 22);
+    const padX = 24.0;
+    final span = math.max(1.0, w - padX * 2);
+
+    // Draw luminous Bezier attention rays from Query emitter to top 8 real memory slots
+    for (var i = 0; i < count; i++) {
+      final t = count == 1 ? 0.5 : i / (count - 1);
+      final target = Offset(padX + t * span, h - 24);
+      final p = weights[i];
+      final norm = (p / maxW).clamp(0.0, 1.0);
+
+      final path = Path()
+        ..moveTo(qOrigin.dx, qOrigin.dy)
+        ..cubicTo(qOrigin.dx, h * 0.50, target.dx, h * 0.52, target.dx, target.dy);
+
+      if (norm > 0.45) {
+        canvas.drawPath(
+          path,
+          Paint()
+            ..color = const Color(0xFF38BDF8).withValues(alpha: norm * 0.28)
+            ..strokeWidth = 3.6 + norm * 3.0
+            ..style = PaintingStyle.stroke,
+        );
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = Color.lerp(const Color(0xFF334155), const Color(0xFF38BDF8), 0.18 + norm * 0.82)!
+              .withValues(alpha: 0.25 + norm * 0.75)
+          ..strokeWidth = 0.9 + norm * 2.0
+          ..style = PaintingStyle.stroke,
+      );
+
+      // Memory slot node
+      final nodeCol = Color.lerp(const Color(0xFF475569), const Color(0xFF34D399), norm)!;
+      canvas.drawCircle(target, 2.5 + norm * 2.2, Paint()..color = nodeCol);
+
+      // Compact slot label
+      final shortName = labels[i].length > 3 ? labels[i].substring(0, 3) : labels[i];
+      final tp = TextPainter(
+        text: TextSpan(
+          text: shortName,
+          style: TextStyle(
+            fontSize: 8.2,
+            color: norm > 0.5 ? const Color(0xFFE0F2FE) : const Color(0xFF7D93B2),
+            fontWeight: norm > 0.5 ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset((target.dx - tp.width / 2).clamp(2.0, w - tp.width - 2.0), h - 14));
+    }
+
+    // Query emitter node
+    canvas.drawCircle(qOrigin, 10, Paint()..color = const Color(0x330EA5E9));
+    canvas.drawCircle(qOrigin, 5.2, Paint()..color = const Color(0xFF0EA5E9));
+    canvas.drawCircle(qOrigin, 2.2, Paint()..color = const Color(0xFFFFFFFF));
+
+    // HUD top corners
+    void hud(String txt, double x, bool right) {
+      final tp = TextPainter(
+        text: TextSpan(
+          text: txt,
+          style: const TextStyle(fontFamily: 'DIN', fontSize: 8.6, color: Color(0xFF7DD3FC), fontWeight: FontWeight.w700),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(right ? x - tp.width : x, 6));
+    }
+
+    hud(loopLabel, 8, false);
+    hud('PEAK ${(maxW * 100).toStringAsFixed(0)}% · H=${entropy.toStringAsFixed(2)}', w - 8, true);
+  }
+
+  @override
+  bool shouldRepaint(covariant _AttentionRayBeamPainter old) =>
+      old.weights != weights || old.loopLabel != loopLabel;
 }
 
 class _AttentionHeatmapGrid extends StatelessWidget {

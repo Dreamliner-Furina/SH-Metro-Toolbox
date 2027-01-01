@@ -3,14 +3,17 @@ name: AMIE Verify, AOT Benchmark & Console Render
 on:
   push:
     branches:
+      - main
       - research/trip-transformer-v3
     paths:
       - 'lib/**'
       - 'test/**'
       - 'tool/**'
+      - 'ml/generate_charts.py'
       - 'assets/models/**'
       - 'pubspec.yaml'
       - '.github/workflows/amie-verify.yml'
+  workflow_dispatch:
 
 jobs:
   verify-amie:
@@ -33,9 +36,14 @@ jobs:
           export TZ=Asia/Shanghai
           dart compile exe tool/benchmark_v3.dart -o build/benchmark_v3
           build/benchmark_v3 | tee docs/experiments/amie-linux-aot.txt
-      - name: Render AMIE Console Light & Dark Screenshots
+      - name: Generate Publication-Grade Benchmark Charts (Light & Dark)
         run: |
           timeout 90 bash -c 'sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk' || true
+          python3 -m pip install -q matplotlib numpy
+          python3 ml/generate_charts.py
+          ls -lh docs/charts/*.png
+      - name: Render AMIE Console Light & Dark Screenshots
+        run: |
           FONT=$(find /usr/share/fonts -iname "*NotoSansCJK*" -o -iname "*NotoSansSC*" 2>/dev/null | head -n 1 || true)
           echo "Using CJK font: ${FONT:-default}"
           CJK_FONT="$FONT" SCREENSHOTS=1 flutter test test/visual/console_screenshot_test.dart --update-goldens
@@ -45,4 +53,5 @@ jobs:
           name: amie-verify-artifacts
           path: |
             docs/experiments/amie-linux-aot.txt
+            docs/charts/*.png
             test/visual/goldens/console_*.png

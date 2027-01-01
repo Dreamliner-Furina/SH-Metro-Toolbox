@@ -85,6 +85,9 @@ void main() {
       witness += seed.advance(past96).bayes.bayesUpdates;
     });
     for (var j = 0; j < 20; j++) {
+      rec('rule_baseline', () {
+        witness += historyPolicy(past96, nextTrip.from, nextTrip.time).length;
+      });
       rec('amie_fast_path', () {
         witness += r96.bayes.predict(past96, nextTrip.from, nextTrip.time).pFast.length;
       });
