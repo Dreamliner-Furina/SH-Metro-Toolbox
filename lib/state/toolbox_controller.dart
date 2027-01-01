@@ -9,18 +9,39 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../data/auto_record/transit_notification_parser.dart';
 import '../data/engine/commute_engine.dart';
 import '../data/fleet/fleet_database.dart';
 import '../data/models/models.dart';
 import '../data/network/metro_network.dart';
+import '../services/auto_record_bridge.dart';
 import '../widgets/core.dart' show Haptic;
 
+class AutoRecordSyncResult {
+  const AutoRecordSyncResult({
+    this.autoLogged = const [],
+    this.addedPending = 0,
+    this.busTransferLinked = 0,
+    this.entryDetected = false,
+  });
+
+  final List<PassRideRecord> autoLogged;
+  final int addedPending;
+  final int busTransferLinked;
+  final bool entryDetected;
+
+  bool get hasVisibleChange => autoLogged.isNotEmpty || addedPending > 0 || busTransferLinked > 0;
+}
+
 class ToolboxController extends ChangeNotifier {
-  ToolboxController._(this.network, this.fullMap, this._file) : engine = CommuteEngine(network, fullMap);
+  ToolboxController._(this.network, this.fullMap, this._file)
+    : engine = CommuteEngine(network, fullMap),
+      transitParser = TransitNotificationParser(fullMap);
 
   final MetroCompactNetwork network;
   final MetroFullMapNetwork fullMap;
   final CommuteEngine engine;
+  final TransitNotificationParser transitParser;
   final File? _file;
 
   MetroPersistedData _state = MetroPersistedData();
@@ -60,6 +81,7 @@ class ToolboxController extends ChangeNotifier {
     }
     final c = ToolboxController._(MetroCompactNetwork(compact), MetroFullMapNetwork(full), file);
     c.reloadFromDisk();
+    unawaited(AutoRecordBridge.setNativeEnabled(c.state.preferences.autoRecordEnabled));
     return c;
   }
 
@@ -90,6 +112,270 @@ class ToolboxController extends ChangeNotifier {
   void setShowHomeTrivia(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(showHomeTrivia: v)));
   void setHapticEnabled(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(hapticEnabled: v)));
   void setAutoPopAfterRideLog(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(autoPopAfterRideLog: v)));
+
+  void setAutoRecordEnabled(bool v) {
+    _commit((d) => d.copyWith(preferences: d.preferences.copyWith(autoRecordEnabled: v)));
+    unawaited(AutoRecordBridge.setNativeEnabled(v));
+  }
+
+  void setAutoRecordMode(AutoRecordMode m) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(autoRecordMode: m)));
+  void setAutoRecordBusTransfer(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(autoRecordBusTransfer: v)));
+
+  // MARK: - 自动记录引擎（实验性）
+
+  Future<AutoRecordSyncResult> syncNativeAutoCaptures() async {
+    final events = await AutoRecordBridge.drainCapturedQueue();
+    if (events.isEmpty) return const AutoRecordSyncResult();
+    return ingestAutoCaptureEvents(events);
+  }
+
+  AutoRecordSyncResult ingestAutoCaptureEvents(List<AutoCaptureRawEvent> events) {
+    if (events.isEmpty) return const AutoRecordSyncResult();
+    final ordered = [...events]..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+
+    var working = _state;
+    var ctx = working.autoCaptureContext;
+    final busEnabled = working.preferences.autoRecordBusTransfer;
+    final autoMode = working.preferences.autoRecordMode == AutoRecordMode.auto;
+
+    final autoLogged = <PassRideRecord>[];
+    var addedPending = 0;
+    var busTransferLinked = 0;
+    var entryDetected = false;
+    var dirty = false;
+
+    const busWindowMs = 120 * 60 * 1000;
+    const entryWindowMs = 4 * 60 * 60 * 1000;
+    const dedupeWindowMs = 3 * 60 * 1000;
+
+    for (final raw in ordered) {
+      final ev = transitParser.parse(raw);
+      switch (ev.kind) {
+        case ParsedTransitKind.ignored:
+          continue;
+
+        case ParsedTransitKind.busRide:
+          if (!busEnabled) continue;
+          final busFare = (ev.deductedAmount ?? working.busFare).clamp(1.0, 4.0);
+          var linkedPost = false;
+
+          // 1) 若 120 分钟内刚有一笔地铁出站，自动补挂「出站后公交 -¥1」
+          if (working.rideLogs.isNotEmpty) {
+            final idx = working.rideLogs.indexWhere(
+              (r) => !r.hasBusAfter && ev.timestamp >= r.date && (ev.timestamp - r.date) <= busWindowMs,
+            );
+            if (idx >= 0) {
+              final target = working.rideLogs[idx];
+              working = engine.updateRideRecord(working, target.copyWith(hasBusAfter: true, busFare: busFare));
+              busTransferLinked++;
+              linkedPost = true;
+              dirty = true;
+            }
+          }
+          if (!linkedPost && working.pendingAutoRides.isNotEmpty) {
+            final idx = working.pendingAutoRides.indexWhere(
+              (p) => !p.hasBusAfter && ev.timestamp >= p.timestamp && (ev.timestamp - p.timestamp) <= busWindowMs,
+            );
+            if (idx >= 0) {
+              final nextPending = [...working.pendingAutoRides];
+              nextPending[idx] = nextPending[idx].copyWith(hasBusAfter: true, busFare: busFare);
+              working = working.copyWith(pendingAutoRides: nextPending);
+              busTransferLinked++;
+              dirty = true;
+            }
+          }
+          // 2) 同时缓存本次公交刷卡，若 120 分钟内进站乘地铁则自动挂「进站前公交 -¥1」
+          ctx = AutoCaptureContext(
+            activeEntryStation: ctx.activeEntryStation,
+            activeEntryAt: ctx.activeEntryAt,
+            lastBusTapAt: ev.timestamp,
+            lastBusFare: busFare,
+          );
+          dirty = true;
+
+        case ParsedTransitKind.metroEntry:
+          ctx = AutoCaptureContext(
+            activeEntryStation: ev.originName ?? ctx.activeEntryStation,
+            activeEntryAt: ev.timestamp,
+            lastBusTapAt: ctx.lastBusTapAt,
+            lastBusFare: ctx.lastBusFare,
+          );
+          entryDetected = true;
+          dirty = true;
+
+        case ParsedTransitKind.metroExit:
+          var origin = ev.originName;
+          final dest = ev.destName;
+          if (origin == null &&
+              ctx.activeEntryStation != null &&
+              ctx.activeEntryAt != null &&
+              ev.timestamp >= ctx.activeEntryAt! &&
+              (ev.timestamp - ctx.activeEntryAt!) <= entryWindowMs &&
+              ctx.activeEntryStation != dest) {
+            origin = ctx.activeEntryStation;
+          }
+
+          var hasBusBefore = false;
+          var busFare = working.busFare;
+          int? nextBusTapAt = ctx.lastBusTapAt;
+          double? nextBusFare = ctx.lastBusFare;
+          if (busEnabled && ctx.lastBusTapAt != null) {
+            final refStart = (ctx.activeEntryAt != null &&
+                    ev.timestamp >= ctx.activeEntryAt! &&
+                    (ev.timestamp - ctx.activeEntryAt!) <= entryWindowMs)
+                ? ctx.activeEntryAt!
+                : ev.timestamp;
+            if (refStart >= ctx.lastBusTapAt! && (refStart - ctx.lastBusTapAt!) <= busWindowMs) {
+              hasBusBefore = true;
+              busFare = (ctx.lastBusFare ?? working.busFare).clamp(1.0, 4.0);
+              nextBusTapAt = null;
+              nextBusFare = null;
+              busTransferLinked++;
+            }
+          }
+
+          // 出站后清空进行中的进站缓存
+          ctx = AutoCaptureContext(
+            activeEntryStation: null,
+            activeEntryAt: null,
+            lastBusTapAt: nextBusTapAt,
+            lastBusFare: nextBusFare,
+          );
+
+          final isComplete = origin != null && dest != null && origin != dest;
+
+          // 3 分钟幂等去重
+          if (isComplete) {
+            final dupLog = working.rideLogs.any(
+              (r) => r.originName == origin && r.destName == dest && (r.date - ev.timestamp).abs() <= dedupeWindowMs,
+            );
+            final dupPending = working.pendingAutoRides.any(
+              (p) => p.originName == origin && p.destName == dest && (p.timestamp - ev.timestamp).abs() <= dedupeWindowMs,
+            );
+            if (dupLog || dupPending) {
+              dirty = true;
+              continue;
+            }
+          } else {
+            final dupPartial = working.pendingAutoRides.any(
+              (p) =>
+                  p.originName == origin &&
+                  p.destName == dest &&
+                  p.deductedAmount == ev.deductedAmount &&
+                  (p.timestamp - ev.timestamp).abs() <= dedupeWindowMs,
+            );
+            if (dupPartial) {
+              dirty = true;
+              continue;
+            }
+          }
+
+          if (autoMode && isComplete) {
+            final baseFare = _canonicalMetroFare(origin, dest, ev.deductedAmount);
+            final beforeCount = working.rideLogs.length;
+            working = engine.addRideRecord(
+              working,
+              originName: origin,
+              destName: dest,
+              singleFare: baseFare,
+              hasBusBefore: hasBusBefore,
+              hasBusAfter: false,
+              busFare: busFare,
+              dateMillis: ev.timestamp,
+            );
+            if (working.rideLogs.length > beforeCount) {
+              autoLogged.add(working.rideLogs.first);
+            }
+            dirty = true;
+          } else {
+            final pending = PendingAutoRide(
+              timestamp: ev.timestamp,
+              originName: origin,
+              destName: dest,
+              deductedAmount: ev.deductedAmount,
+              hasBusBefore: hasBusBefore,
+              hasBusAfter: false,
+              busFare: busFare,
+              sourcePackage: ev.sourcePackage,
+              rawSummary: ev.rawSummary,
+            );
+            working = working.copyWith(pendingAutoRides: [pending, ...working.pendingAutoRides].take(20).toList());
+            addedPending++;
+            dirty = true;
+          }
+      }
+    }
+
+    if (dirty) {
+      _commitDirect(working.copyWith(autoCaptureContext: ctx));
+    }
+    return AutoRecordSyncResult(
+      autoLogged: autoLogged,
+      addedPending: addedPending,
+      busTransferLinked: busTransferLinked,
+      entryDetected: entryDetected,
+    );
+  }
+
+  int _canonicalMetroFare(String origin, String dest, double? deductedAmount) {
+    final o = network.stationID(origin);
+    final t = network.stationID(dest);
+    if (o != null && t != null) {
+      final route = network.shortestRoute(o, t);
+      if (route != null) return route.fare2026;
+    }
+    return (deductedAmount?.round() ?? 4).clamp(3, 30);
+  }
+
+  /// 对仅含扣款金额、缺站名的通知（如部分 iOS Apple Pay 交易），优先从历史记录匹配同票价最常坐路线。
+  (String, String)? suggestRouteForPending(PendingAutoRide pending) {
+    if (pending.isComplete) return (pending.originName!, pending.destName!);
+    final amt = pending.deductedAmount;
+    final candidates = <(String, String)>[
+      for (final r in _state.rideLogs) (r.originName, r.destName),
+      for (final q in _state.recentQueries) (q.originName, q.destName),
+      for (final p in _state.savedProfiles)
+        if (p.passInputMode == PassInputMode.station) (p.passOriginName, p.passDestName),
+    ];
+    if (amt != null) {
+      for (final (o, d) in candidates) {
+        if (o == d) continue;
+        final fare = _canonicalMetroFare(o, d, null);
+        if ((fare - amt).abs() <= 0.05 || (fare - 1.0 - amt).abs() <= 0.05 || (fare * 0.9 - amt).abs() <= 0.15) {
+          return (o, d);
+        }
+      }
+    }
+    return candidates.isNotEmpty ? candidates.first : null;
+  }
+
+  PassRideRecord? confirmPendingAutoRide(String id, {String? originOverride, String? destOverride}) {
+    final target = _state.pendingAutoRides.where((p) => p.id == id).firstOrNull;
+    if (target == null) return null;
+    final origin = originOverride ?? target.originName;
+    final dest = destOverride ?? target.destName;
+    if (origin == null || dest == null || origin.isEmpty || dest.isEmpty || origin == dest) return null;
+
+    final baseFare = _canonicalMetroFare(origin, dest, target.deductedAmount);
+    var next = _state.copyWith(pendingAutoRides: _state.pendingAutoRides.where((p) => p.id != id).toList());
+    next = engine.addRideRecord(
+      next,
+      originName: origin,
+      destName: dest,
+      singleFare: baseFare,
+      hasBusBefore: target.hasBusBefore,
+      hasBusAfter: target.hasBusAfter,
+      busFare: target.busFare,
+      dateMillis: target.timestamp,
+    );
+    _commitDirect(next);
+    return next.rideLogs.firstOrNull;
+  }
+
+  void dismissPendingAutoRide(String id) =>
+      _commit((d) => d.copyWith(pendingAutoRides: d.pendingAutoRides.where((p) => p.id != id).toList()));
+
+  void clearPendingAutoRides() => _commit((d) => d.copyWith(pendingAutoRides: const []));
 
   // MARK: - 快速票价
 

@@ -47,6 +47,10 @@ class HomePage extends StatelessWidget {
       bottomInset: bottomInset,
       actions: [SettingsAction(onTap: () => pushPage(context, (_) => const SettingsPage()))],
       children: [
+        if (d.pendingAutoRides.isNotEmpty) ...[
+          _PendingAutoRidesBanner(pending: d.pendingAutoRides),
+          const SizedBox(height: Gap.x3),
+        ],
         if (!pass.isRegistered && !hasMilestonesOnly)
           AppCard(
             child: Column(
@@ -471,6 +475,108 @@ class HomePage extends StatelessWidget {
     final a = p.activationLocalDate, e = p.expirationLocalDate;
     String two(int v) => v.toString().padLeft(2, '0');
     return '${two(a.month)}.${two(a.day)}–${two(e.month)}.${two(e.day)}';
+  }
+}
+
+/// 首页顶部「自动捕获待确认」浮卡（半自动模式，或全自动模式下缺站名降级的行程）。
+class _PendingAutoRidesBanner extends StatelessWidget {
+  const _PendingAutoRidesBanner({required this.pending});
+  final List<PendingAutoRide> pending;
+
+  @override
+  Widget build(BuildContext context) {
+    final ctl = ToolboxScope.read(context);
+    final c = context.c;
+    final first = pending.first;
+    final suggested = ctl.suggestRouteForPending(first);
+    final origin = first.originName ?? suggested?.$1;
+    final dest = first.destName ?? suggested?.$2;
+    final canQuickConfirm = origin != null && dest != null && origin != dest;
+    final dt = DateTime.fromMillisecondsSinceEpoch(first.timestamp);
+    String two(int v) => v.toString().padLeft(2, '0');
+
+    return AppCard(
+      accentBar: c.accent,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              GlyphIcon(G.sparkle, size: 15, color: c.accentText),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  pending.length == 1 ? '自动捕获到 1 笔新行程' : '自动捕获到 ${pending.length} 笔待确认行程',
+                  style: AppText.subhead.copyWith(color: c.accentText, fontWeight: FontWeight.w600),
+                ),
+              ),
+              Text('${two(dt.month)}.${two(dt.day)} ${two(dt.hour)}:${two(dt.minute)}', style: AppText.caption.copyWith(color: c.label2)),
+            ],
+          ),
+          const SizedBox(height: Gap.x2),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  canQuickConfirm
+                      ? '$origin → $dest${first.isComplete ? '' : '（按票价推荐）'}'
+                      : (first.destName != null ? '出站：${first.destName}（请补出发站）' : '捕获到地铁扣款（请补起止站）'),
+                  style: AppText.headline.copyWith(color: c.label),
+                ),
+              ),
+              if (first.deductedAmount != null)
+                Text('实扣 ¥${formatYuan(first.deductedAmount!)}', style: AppText.num(15).copyWith(color: c.label2)),
+            ],
+          ),
+          if (first.hasBusBefore || first.hasBusAfter) ...[
+            const SizedBox(height: 4),
+            Text(
+              first.hasBusBefore && first.hasBusAfter
+                  ? '已自动联动前后 120 分钟公交换乘（−¥2）'
+                  : (first.hasBusBefore ? '已自动联动进站前公交换乘（−¥1）' : '已自动联动出站后公交换乘（−¥1）'),
+              style: AppText.caption.copyWith(color: c.success),
+            ),
+          ],
+          const SizedBox(height: Gap.x3),
+          Row(
+            children: [
+              if (canQuickConfirm) ...[
+                Expanded(
+                  child: MorphButton(
+                    label: '确认入账',
+                    glyph: G.check,
+                    onPressed: () {
+                      final r = ctl.confirmPendingAutoRide(first.id, originOverride: origin, destOverride: dest);
+                      if (r != null) {
+                        context.toast(
+                          '已入账 ${r.originName} → ${r.destName}',
+                          action: ToastAction(label: '撤销', onTap: () => ctl.deleteRideRecord(r.id)),
+                        );
+                      }
+                      return true;
+                    },
+                  ),
+                ),
+                const SizedBox(width: Gap.x2),
+              ],
+              PillButton(
+                label: '修改',
+                onTap: () async {
+                  ctl.dismissPendingAutoRide(first.id);
+                  await pushPage(context, (_) => RideLogPage(initialOrigin: origin, initialDest: dest));
+                },
+              ),
+              const SizedBox(width: 6),
+              PillButton(
+                label: '忽略',
+                tone: ButtonTone.danger,
+                onTap: () => ctl.dismissPendingAutoRide(first.id),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 

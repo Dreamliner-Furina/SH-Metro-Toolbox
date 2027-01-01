@@ -93,12 +93,47 @@ class _Shell extends StatefulWidget {
   State<_Shell> createState() => _ShellState();
 }
 
-class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
+class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final _arrival = AnimationController(vsync: this, duration: Motion.slow, value: 1);
   double _direction = 1;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncAutoCaptures());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _syncAutoCaptures();
+    }
+  }
+
+  Future<void> _syncAutoCaptures() async {
+    if (!mounted) return;
+    final ctl = ToolboxScope.read(context);
+    final res = await ctl.syncNativeAutoCaptures();
+    if (!mounted || !res.hasVisibleChange) return;
+    if (res.autoLogged.length == 1) {
+      final r = res.autoLogged.first;
+      context.toast(
+        '已自动记账 ${r.originName} → ${r.destName}',
+        action: ToastAction(label: '撤销', onTap: () => ctl.deleteRideRecord(r.id)),
+      );
+    } else if (res.autoLogged.length > 1) {
+      context.toast('已自动同步 ${res.autoLogged.length} 笔乘车记录并点亮路网');
+    } else if (res.busTransferLinked > 0) {
+      context.toast('已自动联动 120 分钟公交换乘优惠 −¥1');
+    } else if (res.addedPending > 0) {
+      context.toast('自动捕获到 ${res.addedPending} 笔新行程，请在首页确认', kind: ToastKind.info);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _arrival.dispose();
     super.dispose();
   }

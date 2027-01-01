@@ -103,6 +103,15 @@ enum TrainLiveryPreference {
   final String title;
 }
 
+enum AutoRecordMode {
+  auto('auto', '全自动'),
+  semiAuto('semiAuto', '半自动');
+
+  const AutoRecordMode(this.raw, this.title);
+  final String raw;
+  final String title;
+}
+
 class AppPreferences {
   const AppPreferences({
     this.colorScheme = AppColorSchemeMode.system,
@@ -112,6 +121,9 @@ class AppPreferences {
     this.showHomeTrivia = true,
     this.hapticEnabled = true,
     this.autoPopAfterRideLog = true,
+    this.autoRecordEnabled = false,
+    this.autoRecordMode = AutoRecordMode.auto,
+    this.autoRecordBusTransfer = true,
   });
 
   final AppColorSchemeMode colorScheme;
@@ -121,6 +133,9 @@ class AppPreferences {
   final bool showHomeTrivia;
   final bool hapticEnabled;
   final bool autoPopAfterRideLog;
+  final bool autoRecordEnabled;
+  final AutoRecordMode autoRecordMode;
+  final bool autoRecordBusTransfer;
 
   AppPreferences copyWith({
     AppColorSchemeMode? colorScheme,
@@ -129,6 +144,9 @@ class AppPreferences {
     bool? showHomeTrivia,
     bool? hapticEnabled,
     bool? autoPopAfterRideLog,
+    bool? autoRecordEnabled,
+    AutoRecordMode? autoRecordMode,
+    bool? autoRecordBusTransfer,
   }) =>
       AppPreferences(
         colorScheme: colorScheme ?? this.colorScheme,
@@ -138,6 +156,9 @@ class AppPreferences {
         showHomeTrivia: showHomeTrivia ?? this.showHomeTrivia,
         hapticEnabled: hapticEnabled ?? this.hapticEnabled,
         autoPopAfterRideLog: autoPopAfterRideLog ?? this.autoPopAfterRideLog,
+        autoRecordEnabled: autoRecordEnabled ?? this.autoRecordEnabled,
+        autoRecordMode: autoRecordMode ?? this.autoRecordMode,
+        autoRecordBusTransfer: autoRecordBusTransfer ?? this.autoRecordBusTransfer,
       );
 
   Map<String, dynamic> toJson() => {
@@ -149,6 +170,9 @@ class AppPreferences {
         'showHomeTrivia': showHomeTrivia,
         'hapticEnabled': hapticEnabled,
         'autoPopAfterRideLog': autoPopAfterRideLog,
+        'autoRecordEnabled': autoRecordEnabled,
+        'autoRecordMode': autoRecordMode.raw,
+        'autoRecordBusTransfer': autoRecordBusTransfer,
       };
 
   factory AppPreferences.fromJson(Object? raw) {
@@ -161,6 +185,121 @@ class AppPreferences {
       showHomeTrivia: _bool(j['showHomeTrivia'], true),
       hapticEnabled: _bool(j['hapticEnabled'], true),
       autoPopAfterRideLog: _bool(j['autoPopAfterRideLog'], true),
+      autoRecordEnabled: _bool(j['autoRecordEnabled'], false),
+      autoRecordMode: _enumBy(AutoRecordMode.values, (e) => e.raw, j['autoRecordMode'], AutoRecordMode.auto),
+      autoRecordBusTransfer: _bool(j['autoRecordBusTransfer'], true),
+    );
+  }
+}
+
+/// 自动记录捕获到的待确认行程（半自动模式，或全自动模式下缺少站名的降级记录）。
+class PendingAutoRide {
+  PendingAutoRide({
+    String? id,
+    int? timestamp,
+    this.originName,
+    this.destName,
+    this.deductedAmount,
+    this.hasBusBefore = false,
+    this.hasBusAfter = false,
+    this.busFare = 2.0,
+    this.sourcePackage = '',
+    this.rawSummary = '',
+  })  : id = id ?? newId(),
+        timestamp = timestamp ?? nowMillis();
+
+  final String id;
+  final int timestamp;
+  final String? originName;
+  final String? destName;
+  final double? deductedAmount;
+  final bool hasBusBefore;
+  final bool hasBusAfter;
+  final double busFare;
+  final String sourcePackage;
+  final String rawSummary;
+
+  bool get isComplete => originName != null && destName != null && originName!.isNotEmpty && destName!.isNotEmpty && originName != destName;
+
+  PendingAutoRide copyWith({
+    String? originName,
+    String? destName,
+    double? deductedAmount,
+    bool? hasBusBefore,
+    bool? hasBusAfter,
+    double? busFare,
+  }) =>
+      PendingAutoRide(
+        id: id,
+        timestamp: timestamp,
+        originName: originName ?? this.originName,
+        destName: destName ?? this.destName,
+        deductedAmount: deductedAmount ?? this.deductedAmount,
+        hasBusBefore: hasBusBefore ?? this.hasBusBefore,
+        hasBusAfter: hasBusAfter ?? this.hasBusAfter,
+        busFare: busFare ?? this.busFare,
+        sourcePackage: sourcePackage,
+        rawSummary: rawSummary,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'timestamp': encodeAppleDate(timestamp),
+        'originName': originName,
+        'destName': destName,
+        'deductedAmount': deductedAmount,
+        'hasBusBefore': hasBusBefore,
+        'hasBusAfter': hasBusAfter,
+        'busFare': busFare,
+        'sourcePackage': sourcePackage,
+        'rawSummary': rawSummary,
+      };
+
+  factory PendingAutoRide.fromJson(Object? raw) {
+    final j = _map(raw);
+    return PendingAutoRide(
+      id: _str(j['id'], newId()),
+      timestamp: decodeAppleDate(j['timestamp']),
+      originName: j['originName'] is String ? j['originName'] as String : null,
+      destName: j['destName'] is String ? j['destName'] as String : null,
+      deductedAmount: j['deductedAmount'] is num ? (j['deductedAmount'] as num).toDouble() : null,
+      hasBusBefore: _bool(j['hasBusBefore'], false),
+      hasBusAfter: _bool(j['hasBusAfter'], false),
+      busFare: _dbl(j['busFare'], 2.0),
+      sourcePackage: _str(j['sourcePackage'], ''),
+      rawSummary: _str(j['rawSummary'], ''),
+    );
+  }
+}
+
+/// 跨重启保存的轻量自动记录上下文：正在进行的地铁进站 + 最近一次公交刷卡（120 分钟换乘窗口）。
+class AutoCaptureContext {
+  const AutoCaptureContext({
+    this.activeEntryStation,
+    this.activeEntryAt,
+    this.lastBusTapAt,
+    this.lastBusFare,
+  });
+
+  final String? activeEntryStation;
+  final int? activeEntryAt;
+  final int? lastBusTapAt;
+  final double? lastBusFare;
+
+  Map<String, dynamic> toJson() => {
+        'activeEntryStation': activeEntryStation,
+        'activeEntryAt': activeEntryAt == null ? null : encodeAppleDate(activeEntryAt!),
+        'lastBusTapAt': lastBusTapAt == null ? null : encodeAppleDate(lastBusTapAt!),
+        'lastBusFare': lastBusFare,
+      };
+
+  factory AutoCaptureContext.fromJson(Object? raw) {
+    final j = _map(raw);
+    return AutoCaptureContext(
+      activeEntryStation: j['activeEntryStation'] is String ? j['activeEntryStation'] as String : null,
+      activeEntryAt: decodeAppleDateOrNull(j['activeEntryAt']),
+      lastBusTapAt: decodeAppleDateOrNull(j['lastBusTapAt']),
+      lastBusFare: j['lastBusFare'] is num ? (j['lastBusFare'] as num).toDouble() : null,
     );
   }
 }
@@ -765,6 +904,8 @@ class MetroPersistedData {
     this.currentPassCheckedSegments = const [],
     this.archivedPasses = const [],
     this.trainCheckIns = const [],
+    this.pendingAutoRides = const [],
+    this.autoCaptureContext = const AutoCaptureContext(),
     this.preferences = const AppPreferences(),
     this.lastSavedAt,
   }) : purchasedPass = purchasedPass ?? PurchasedMetroPass();
@@ -792,6 +933,8 @@ class MetroPersistedData {
   final List<String> currentPassCheckedSegments;
   final List<ArchivedMetroPass> archivedPasses;
   final List<TrainCheckInRecord> trainCheckIns;
+  final List<PendingAutoRide> pendingAutoRides;
+  final AutoCaptureContext autoCaptureContext;
   final AppPreferences preferences;
   final int? lastSavedAt;
 
@@ -819,6 +962,8 @@ class MetroPersistedData {
     List<String>? currentPassCheckedSegments,
     List<ArchivedMetroPass>? archivedPasses,
     List<TrainCheckInRecord>? trainCheckIns,
+    List<PendingAutoRide>? pendingAutoRides,
+    AutoCaptureContext? autoCaptureContext,
     AppPreferences? preferences,
     int? lastSavedAt,
   }) =>
@@ -846,6 +991,8 @@ class MetroPersistedData {
         currentPassCheckedSegments: currentPassCheckedSegments ?? this.currentPassCheckedSegments,
         archivedPasses: archivedPasses ?? this.archivedPasses,
         trainCheckIns: trainCheckIns ?? this.trainCheckIns,
+        pendingAutoRides: pendingAutoRides ?? this.pendingAutoRides,
+        autoCaptureContext: autoCaptureContext ?? this.autoCaptureContext,
         preferences: preferences ?? this.preferences,
         lastSavedAt: lastSavedAt ?? this.lastSavedAt,
       );
@@ -874,6 +1021,8 @@ class MetroPersistedData {
         'currentPassCheckedSegments': currentPassCheckedSegments,
         'archivedPasses': archivedPasses.map((e) => e.toJson()).toList(),
         'trainCheckIns': trainCheckIns.map((e) => e.toJson()).toList(),
+        'pendingAutoRides': pendingAutoRides.map((e) => e.toJson()).toList(),
+        'autoCaptureContext': autoCaptureContext.toJson(),
         'preferences': preferences.toJson(),
         'lastSavedAt': lastSavedAt == null ? null : encodeAppleDate(lastSavedAt!),
       };
@@ -905,6 +1054,8 @@ class MetroPersistedData {
       currentPassCheckedSegments: _strList(j['currentPassCheckedSegments']),
       archivedPasses: list('archivedPasses', ArchivedMetroPass.fromJson),
       trainCheckIns: list('trainCheckIns', TrainCheckInRecord.fromJson),
+      pendingAutoRides: list('pendingAutoRides', PendingAutoRide.fromJson),
+      autoCaptureContext: AutoCaptureContext.fromJson(j['autoCaptureContext']),
       preferences: AppPreferences.fromJson(j['preferences']),
       lastSavedAt: decodeAppleDateOrNull(j['lastSavedAt']),
     );

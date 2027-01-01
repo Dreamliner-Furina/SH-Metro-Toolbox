@@ -15,6 +15,7 @@ import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
 import '../policy/policy_page.dart';
+import 'auto_record_page.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -86,6 +87,16 @@ class _SettingsPageState extends State<SettingsPage> {
                 subtitle: '提交乘车记录后自动跳回首页或票价页',
                 value: prefs.autoPopAfterRideLog,
                 onChanged: ctl.setAutoPopAfterRideLog,
+              ),
+              Container(height: 0.5, color: c.separator),
+              NavRow(
+                glyph: G.sparkle,
+                tint: prefs.autoRecordEnabled ? c.success : c.warning,
+                title: '自动记录行程（实验性）',
+                subtitle: prefs.autoRecordEnabled
+                    ? '已开启 · ${prefs.autoRecordMode.title}模式${prefs.autoRecordBusTransfer ? ' · 含公交换乘' : ''}'
+                    : '捕获 NFC / 钱包通知或 iOS 快捷指令，零后台耗电',
+                onTap: () => pushPage(context, (_) => const AutoRecordPage()),
               ),
               Container(height: 0.5, color: c.separator),
               Semantics(
@@ -228,7 +239,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: Gap.x6),
         Center(
           child: Text(
-            '申通工具箱 2.2 · 24 线全路网 · 57 种在役车型 · 100% 离线',
+            '申通工具箱 2.3 Beta · 24 线全路网 · 57 种在役车型 · 100% 离线',
             textAlign: TextAlign.center,
             style: AppText.footnote.copyWith(color: c.label3),
           ),
