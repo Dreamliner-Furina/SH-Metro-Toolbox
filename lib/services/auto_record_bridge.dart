@@ -54,11 +54,7 @@ class AutoRecordBridge {
     } catch (_) {}
   }
 
-  static Future<void> setNativeConfig({
-    required bool enabled,
-    required bool locationAssist,
-    required bool passiveLocation,
-  }) async {
+  static Future<void> setNativeConfig({required bool enabled, required bool locationAssist, required bool passiveLocation}) async {
     if (!isSupported) return;
     try {
       await _channel.invokeMethod<void>('setNativeConfig', {
@@ -73,10 +69,7 @@ class AutoRecordBridge {
     if (!isSupported) return const NativeLocationStatus(foregroundGranted: false, backgroundGranted: false);
     try {
       final raw = await _channel.invokeMethod<Map<Object?, Object?>>('getLocationStatus');
-      return NativeLocationStatus(
-        foregroundGranted: raw?['foreground'] == true,
-        backgroundGranted: raw?['background'] == true,
-      );
+      return NativeLocationStatus(foregroundGranted: raw?['foreground'] == true, backgroundGranted: raw?['background'] == true);
     } catch (_) {
       return const NativeLocationStatus(foregroundGranted: false, backgroundGranted: false);
     }
@@ -100,27 +93,36 @@ class AutoRecordBridge {
       final lon = raw['lon'];
       if (lat is! num || lon is! num) return null;
       final acc = raw['acc'];
-      return NativeLocationFix(
-        lat: lat.toDouble(),
-        lon: lon.toDouble(),
-        accuracy: acc is num ? acc.toDouble() : null,
+      return NativeLocationFix(lat: lat.toDouble(), lon: lon.toDouble(), accuracy: acc is num ? acc.toDouble() : null);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<(String, List<AutoCaptureRawEvent>)?> readCaptureBatch() async {
+    if (!isSupported) return null;
+    try {
+      final raw = await _channel.invokeMapMethod<String, Object?>('readCaptureBatch');
+      final id = raw?['id'];
+      final events = raw?['events'];
+      if (id is! String || events is! List) return null;
+      return (
+        id,
+        [
+          for (final item in events)
+            if (item is Map) AutoCaptureRawEvent.fromMap(item),
+        ],
       );
     } catch (_) {
       return null;
     }
   }
 
-  static Future<List<AutoCaptureRawEvent>> drainCapturedQueue() async {
-    if (!isSupported) return const [];
+  static Future<bool> ackCaptureBatch(String id) async {
     try {
-      final raw = await _channel.invokeMethod<List<Object?>>('drainCapturedQueue');
-      if (raw == null || raw.isEmpty) return const [];
-      return [
-        for (final item in raw)
-          if (item is Map) AutoCaptureRawEvent.fromMap(item),
-      ];
+      return await _channel.invokeMethod<bool>('ackCaptureBatch', id) ?? false;
     } catch (_) {
-      return const [];
+      return false;
     }
   }
 

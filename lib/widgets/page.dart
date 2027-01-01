@@ -24,6 +24,7 @@ class AppPage extends StatefulWidget {
     this.bottomInset = 0,
     this.header,
     this.floatingBottom,
+    this.revealKey,
     this.maxWidth = LayoutToken.maxPage,
   });
 
@@ -35,6 +36,7 @@ class AppPage extends StatefulWidget {
   final double bottomInset;
   final Widget? header; // 标题下方的固定区域（如线路选择条）
   final Widget? floatingBottom; // 悬浮于底栏上方的操作条（如批量打卡状态条）
+  final Object? revealKey;
   final double maxWidth;
 
   @override
@@ -44,11 +46,32 @@ class AppPage extends StatefulWidget {
 class _AppPageState extends State<AppPage> {
   final _scroll = ScrollController();
   final _collapse = ValueNotifier<double>(0);
+  bool _entering = true;
+
+  // Recycled slivers should be visible immediately when scrolling back.
+  Widget _item(int i) => Entrance(index: _entering ? i : 5, child: widget.children[i]);
 
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(() => _collapse.value = (_scroll.offset / 56).clamp(0.0, 1.0));
+    _scroll.addListener(() {
+      if (_scroll.offset.abs() > 16) _entering = false;
+      _collapse.value = (_scroll.offset / 56).clamp(0.0, 1.0);
+    });
+  }
+
+  @override
+  void didUpdateWidget(AppPage old) {
+    super.didUpdateWidget(old);
+    if (widget.revealKey == null || old.revealKey == widget.revealKey) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients || _scroll.offset <= 0) return;
+      if (context.reduceMotion || _scroll.offset > MediaQuery.sizeOf(context).height * 1.5) {
+        _scroll.jumpTo(0);
+      } else {
+        _scroll.animateTo(0, duration: Motion.slow, curve: Motion.emphasized);
+      }
+    });
   }
 
   @override
@@ -110,9 +133,7 @@ class _AppPageState extends State<AppPage> {
               if (widget.header != null) SliverToBoxAdapter(child: widget.header!),
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(side + Gap.page, 0, side + Gap.page, bottom + Gap.x8),
-                sliver: SliverList.list(
-                  children: [for (var i = 0; i < widget.children.length; i++) Entrance(index: i, child: widget.children[i])],
-                ),
+                sliver: SliverList.list(children: [for (var i = 0; i < widget.children.length; i++) _item(i)]),
               ),
             ],
           ),
@@ -192,12 +213,7 @@ class _AppPageState extends State<AppPage> {
             ),
           ),
           if (widget.floatingBottom != null)
-            Positioned(
-              left: side + Gap.page,
-              right: side + Gap.page,
-              bottom: bottom + Gap.x2,
-              child: widget.floatingBottom!,
-            ),
+            Positioned(left: side + Gap.page, right: side + Gap.page, bottom: bottom + Gap.x2, child: widget.floatingBottom!),
         ],
       ),
     );
@@ -253,12 +269,7 @@ Future<T?> openSheet<T>(BuildContext context, WidgetBuilder builder) {
 }
 
 /// 紧凑悬浮确认弹窗：按内容自适应高度，不再撑满半屏；采用「向右滑动确认」防误触。
-Future<bool> confirmRemoval(
-  BuildContext context,
-  String action, {
-  String? message,
-  String confirmLabel = '滑动确认清除',
-}) async {
+Future<bool> confirmRemoval(BuildContext context, String action, {String? message, String confirmLabel = '滑动确认清除'}) async {
   final toaster = Toaster.maybeOf(context);
   toaster?.pushOverlay(isModal: true);
   final reduce = context.reduceMotion;
@@ -354,10 +365,7 @@ Future<bool> confirmRemoval(
                           ),
                         ],
                         const SizedBox(height: Gap.x4),
-                        SlideToConfirm(
-                          label: confirmLabel,
-                          onConfirmed: () => Navigator.of(ctx).pop(true),
-                        ),
+                        SlideToConfirm(label: confirmLabel, onConfirmed: () => Navigator.of(ctx).pop(true)),
                         const SizedBox(height: Gap.x2),
                         MorphButton(
                           label: '取消',
@@ -578,12 +586,7 @@ class ToasterState extends State<Toaster> {
                       child: AnimatedOpacity(
                         opacity: _leaving.contains(_toasts[i].id) ? 0 : 1,
                         duration: Motion.fast,
-                        child: _ToastCard(
-                          toast: _toasts[i],
-                          depth: i,
-                          fromTop: useTop,
-                          onDismiss: () => dismiss(_toasts[i].id),
-                        ),
+                        child: _ToastCard(toast: _toasts[i], depth: i, fromTop: useTop, onDismiss: () => dismiss(_toasts[i].id)),
                       ),
                     ),
                 ],
@@ -765,10 +768,7 @@ class KeyValue extends StatelessWidget {
           ),
           Text(
             v,
-            style: AppText.num(
-              strong ? 17 : 15,
-              weight: strong ? FontWeight.w700 : FontWeight.w400,
-            ).copyWith(color: vColor ?? c.label),
+            style: AppText.num(strong ? 17 : 15, weight: strong ? FontWeight.w700 : FontWeight.w400).copyWith(color: vColor ?? c.label),
           ),
         ],
       ),

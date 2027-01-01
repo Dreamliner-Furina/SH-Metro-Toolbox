@@ -488,9 +488,14 @@ class MetroFleetDatabase {
 
   static TrainLookupMatch? _find(String k) => _exact[k] ?? _alias[k];
 
+  /// 车号始终保留前导零。兼容中文输入法、粘贴的空格和不同横线。
+  static String normalize(String raw) => String.fromCharCodes(
+    raw.codeUnits.map((u) => u >= 0xff01 && u <= 0xff5e ? u - 0xfee0 : u),
+  ).toUpperCase().replaceAll(RegExp(r'\s+'), '').replaceAll(RegExp('[‐‑‒–—−]'), '-');
+
   static TrainLookupMatch? lookup(String rawInput) {
     ensureIndexed();
-    final cleaned = rawInput.trim().toUpperCase().replaceAll(' ', '');
+    final cleaned = normalize(rawInput);
     if (cleaned.isEmpty) return null;
     final direct = _find(cleaned);
     if (direct != null) return direct;
@@ -525,20 +530,25 @@ class MetroFleetDatabase {
     return null;
   }
 
-  static (TrainLookupMatch?, List<MetroTrainSeries>) search(String rawQuery) {
-    final q = rawQuery.trim().toUpperCase().replaceAll(' ', '');
-    if (q.isEmpty) return (null, const []);
-    final exact = lookup(q);
-    final matched = _allSeries
-        .where((s) =>
-            s.modelCode.toUpperCase().contains(q) ||
-            s.lineName.toUpperCase().contains(q) ||
-            (s.legacyCode?.toUpperCase().contains(q) ?? false) ||
-            s.manufacturer.toUpperCase().contains(q) ||
-            s.rangeLabel.toUpperCase().contains(q) ||
-            exact?.series.id == s.id)
-        .toList();
-    return (exact, matched);
+  static (TrainLookupMatch?, List<MetroTrainSeries>) search(String rawQuery) => searchCatalog(_allSeries, rawQuery, lookup(rawQuery));
+
+  static (TrainLookupMatch?, List<MetroTrainSeries>) searchCatalog(
+    List<MetroTrainSeries> catalog,
+    String rawQuery,
+    TrainLookupMatch? exact,
+  ) {
+    final q = normalize(rawQuery).replaceAll('-', '');
+    if (q.isEmpty) return (exact, const []);
+    final matches = <MetroTrainSeries>[];
+    for (final s in catalog) {
+      final fields = [s.id, s.modelCode, ?s.legacyCode, s.lineName, s.manufacturer, s.formation, s.features, s.rangeLabel];
+      if (exact?.series.id == s.id ||
+          fields.any((field) => normalize(field).replaceAll('-', '').contains(q)) ||
+          (q.length >= 3 && s.trainNumbers.any((n) => n.replaceAll('-', '').startsWith(q)))) {
+        matches.add(s);
+      }
+    }
+    return (exact, matches);
   }
 
   static MetroTrainSeries? series(String modelCode) {
@@ -575,6 +585,14 @@ class MetroFleetDatabase {
       switch (key) {
         case '03A02' || '04A02':
           return '03A02_04A02';
+        case 'DKZ4':
+          return 'BJ01';
+        case 'GZ18D':
+          return 'GZ18';
+        case 'SZ14A':
+          return 'SZ14';
+        case 'PM0G':
+          return 'HZ01';
         case 'APM300':
           return 'T01';
         case 'TR-08':

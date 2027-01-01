@@ -18,7 +18,7 @@ class ArchivePage extends StatelessWidget {
   Widget build(BuildContext context) {
     final ctl = ToolboxScope.of(context);
     final d = ctl.state;
-    final canArchive = d.purchasedPass.isRegistered || d.rideLogs.isNotEmpty;
+    final canArchive = d.purchasedPass.isRegistered || d.rideLogs.any((r) => r.cityId == 'SH');
     return AppPage(
       title: '留存卡',
       showBack: true,
@@ -36,7 +36,12 @@ class ArchivePage extends StatelessWidget {
         ],
         if (d.archivedPasses.isEmpty)
           const AppCard(
-            child: EmptyHint(glyph: G.archive, title: '还没有留存卡', message: '次卡到期或用完后，在这里生成一张纪念卡'),
+            child: Column(
+              children: [
+                SceneBanner('keepsake'),
+                EmptyHint(glyph: G.archive, title: '还没有留存卡', message: '次卡到期或用完后，在这里生成一张纪念卡'),
+              ],
+            ),
           )
         else
           for (final p in d.archivedPasses)
@@ -126,6 +131,8 @@ class _KeepsakeDetail extends StatelessWidget {
       subtitle: p.periodText,
       showBack: true,
       children: [
+        const SceneBanner('keepsake'),
+        const SizedBox(height: Gap.x3),
         AppCard(
           child: Column(
             children: [
@@ -175,12 +182,7 @@ class _KeepsakeDetail extends StatelessWidget {
           label: '删除这张留存卡',
           tone: ButtonTone.danger,
           onPressed: () async {
-            if (!await confirmRemoval(
-                  context,
-                  '删除这张留存卡',
-                  message: '删除后将无法找回该次卡的纪念汇总与附带行程记录。',
-                ) ||
-                !context.mounted) {
+            if (!await confirmRemoval(context, '删除这张留存卡', message: '删除后将无法找回该次卡的纪念汇总与附带行程记录。') || !context.mounted) {
               return false;
             }
             ctl.deleteArchivedPass(p.id);
@@ -234,7 +236,7 @@ class _ArchiveSheetState extends State<_ArchiveSheet> {
             InputBox(controller: _note, hint: '这张卡陪你走过了什么？', maxLines: 3),
             if (editing == null) ...[
               const SizedBox(height: Gap.x2),
-              ToggleRow(title: '同时开始一张新卡', subtitle: '清空当前次卡与乘车记录', value: _reset, onChanged: (v) => setState(() => _reset = v)),
+              ToggleRow(title: '同时开始一张新卡', subtitle: '归档这张卡对应的上海行程，保留其他记录', value: _reset, onChanged: (v) => setState(() => _reset = v)),
             ],
             const SizedBox(height: Gap.x4),
             MorphButton(
@@ -247,7 +249,7 @@ class _ArchiveSheetState extends State<_ArchiveSheet> {
                 } else {
                   ctl.updateArchivedPass(editing.id, _title.text, _note.text);
                 }
-                await Future<void>.delayed(const Duration(milliseconds: 480));
+
                 if (context.mounted) Navigator.of(context).pop();
                 return true;
               },

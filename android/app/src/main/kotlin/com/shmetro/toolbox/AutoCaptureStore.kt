@@ -107,17 +107,36 @@ internal object AutoCaptureStore {
         }
     }
 
-    fun drainQueue(context: Context): List<Map<String, Any>> {
+    // Keep the batch until Flutter has atomically saved both the ledger and the receipt.
+    // Later taps append to a fresh queue, so acknowledging this batch cannot erase them.
+    fun readBatch(context: Context): Map<String, Any>? {
         return try {
             withLock(context) { d ->
-                val f = File(d, QUEUE_FILE)
-                if (!f.exists()) return@withLock emptyList()
-                val items = readLinesAsMaps(f)
-                f.writeText("", StandardCharsets.UTF_8)
-                items
+                val existing = d.listFiles()?.firstOrNull {
+                    it.name.startsWith("pending_capture_") && it.name.endsWith(".jsonl")
+                }
+                val file = existing ?: run {
+                    val queue = File(d, QUEUE_FILE)
+                    if (queue.length() == 0L) return@withLock null
+                    val next = File(d, "pending_capture_${java.util.UUID.randomUUID()}.jsonl")
+                    if (!queue.renameTo(next)) return@withLock null
+                    next
+                }
+                mapOf("id" to file.name, "events" to readLinesAsMaps(file))
             }
-        } catch (_: Throwable) {
-            emptyList()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun acknowledgeBatch(context: Context, id: String): Boolean {
+        if (!id.startsWith("pending_capture_") || !id.endsWith(".jsonl")) return false
+        return try {
+            withLock(context) { d ->
+                d.listFiles()?.firstOrNull { it.name == id }?.delete() == true
+            }
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -151,7 +170,9 @@ internal object AutoCaptureStore {
         }
         lines.add(jsonLine)
         val trimmed = if (lines.size > maxLines) lines.subList(lines.size - maxLines, lines.size) else lines
-        file.writeText(trimmed.joinToString("\n") + "\n", StandardCharsets.UTF_8)
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.writeText(trimmed.joinToString("\n") + "\n", StandardCharsets.UTF_8)
+        if (!tmp.renameTo(file)) tmp.delete()
     }
 
     private fun readLinesAsMaps(file: File): List<Map<String, Any>> {

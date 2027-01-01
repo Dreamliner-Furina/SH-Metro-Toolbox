@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import '../data/auto_record/transit_notification_parser.dart';
 import '../data/engine/commute_engine.dart';
 import '../data/engine/commute_mental_model.dart';
+import '../data/engine/local_destination_ranker.dart';
 import '../data/fleet/fleet_database.dart';
 import '../data/models/models.dart';
 import '../data/network/city_station_atlas.dart';
@@ -23,6 +24,7 @@ import '../widgets/core.dart' show Haptic;
 class AutoRecordSyncResult {
   const AutoRecordSyncResult({
     this.autoLogged = const [],
+    this.undoLogged,
     this.addedPending = 0,
     this.busTransferLinked = 0,
     this.entryDetected = false,
@@ -30,6 +32,7 @@ class AutoRecordSyncResult {
   });
 
   final List<PassRideRecord> autoLogged;
+  final VoidCallback? undoLogged;
   final int addedPending;
   final int busTransferLinked;
   final bool entryDetected;
@@ -39,11 +42,7 @@ class AutoRecordSyncResult {
 }
 
 class NationalFootprintSummary {
-  const NationalFootprintSummary({
-    required this.visitedCityIds,
-    required this.nonShanghaiRideCount,
-    required this.rideCountByCity,
-  });
+  const NationalFootprintSummary({required this.visitedCityIds, required this.nonShanghaiRideCount, required this.rideCountByCity});
 
   final List<String> visitedCityIds;
   final int nonShanghaiRideCount;
@@ -65,91 +64,89 @@ class ToolboxController extends ChangeNotifier {
   MetroPersistedData _state = MetroPersistedData();
   MetroPersistedData get state => _state;
   // 切换区间、记账等操作无需重新生成两套主题。
-  late final appearance = ValueNotifier((_state.preferences.colorScheme, _state.preferences.relayPalette));
+  late final appearance = ValueNotifier((_state.preferences.colorScheme, _state.preferences.relayPalette, _state.preferences.reduceMotion));
 
   @override
   void notifyListeners() {
     Haptic.enabled = _state.preferences.hapticEnabled;
-    appearance.value = (_state.preferences.colorScheme, _state.preferences.relayPalette);
+    appearance.value = (_state.preferences.colorScheme, _state.preferences.relayPalette, _state.preferences.reduceMotion);
     super.notifyListeners();
   }
 
   @override
   void dispose() {
+    _disposed = true;
     appearance.dispose();
     super.dispose();
   }
 
   int? storageFileSizeBytes;
   String? loadError;
+  bool saveFailed = false;
+  void retrySave() => _commitDirect(_state);
 
-  /// GPS + IP 复合定位实时状态（内存态，不污染持久化备份，不阻塞启动）。
   CompositeLocationResult? liveLocation;
-  bool _userEditedCalcRouteThisSession = false;
   bool _locating = false;
+  bool _disposed = false;
   bool get isLocating => _locating;
 
-  /// 当前检测或活跃城市（优先实时定位城市，否则默认上海 SH）。
-  String get detectedCityId => liveLocation?.city.id ?? _state.autoCaptureContext.lastLocCityId ?? 'SH';
+  bool _recent(int? time) => time != null && nowMillis() - time >= 0 && nowMillis() - time <= 15 * 60000;
+  String get detectedCityId =>
+      liveLocation?.city.id ?? (_recent(_state.autoCaptureContext.lastLocAt) ? _state.autoCaptureContext.lastLocCityId : null) ?? 'SH';
 
-  /// 当前最近上海车站（若在 25km 内定位到上海某站，优先用于默认出发站与就近提示）。
   String? get nearestShanghaiStation {
     final loc = liveLocation;
-    if (loc != null && loc.city.id == 'SH' && loc.nearestStation != null) {
-      return loc.nearestStation!.name;
-    }
-    if (_state.autoCaptureContext.lastLocCityId == 'SH') {
-      return _state.autoCaptureContext.lastLocStation;
-    }
-    return null;
+    if (loc == null || loc.city.id != 'SH' || !_recent(loc.timestamp)) return null;
+    final name = loc.nearestStation?.name;
+    return name != null && network.stationID(name) != null ? name : null;
   }
 
-  /// 刷新 GPS + IP 复合定位；若定位到上海某站且本会话用户尚未手动改过起止站，自动将票价页默认出发站切到最近站。
-  Future<CompositeLocationResult?> refreshCompositeLocation({
-    bool requestPermissionIfNeeded = false,
-    bool allowIpFallback = true,
-    bool autoApplyNearestOrigin = true,
-  }) async {
-    if (_locating) return liveLocation;
+  /// 只更新候选，不改写用户所选路线。
+  Future<CompositeLocationResult?> refreshCompositeLocation({bool requestPermissionIfNeeded = false}) async {
+    if (_locating || _disposed) return null;
     _locating = true;
     notifyListeners();
     try {
-      final res = await CompositeLocationService.resolve(
-        cityAtlas,
-        requestPermissionIfNeeded: requestPermissionIfNeeded,
-        allowIpFallback: allowIpFallback,
-      );
-      if (res != null) {
-        liveLocation = res;
-        if (autoApplyNearestOrigin &&
-            !_userEditedCalcRouteThisSession &&
-            res.city.id == 'SH' &&
-            res.nearestStation != null) {
-          final nearName = res.nearestStation!.name;
-          if (network.stationID(nearName) != null && _state.calcOriginName != nearName) {
-            var nextDest = _state.calcDestName;
-            if (nextDest == nearName) {
-              final preds = predictDestinations(cityId: 'SH', origin: nearName, limit: 1);
-              if (preds.isNotEmpty) nextDest = preds.first.stationName;
-            }
-            if (nextDest != nearName) {
-              _state = _state.copyWith(calcOriginName: nearName, calcDestName: nextDest, calcFareOffset: 0);
-            }
-          }
-        }
-      }
-      return res;
+      liveLocation = await CompositeLocationService.resolve(cityAtlas, requestPermissionIfNeeded: requestPermissionIfNeeded);
+      return liveLocation;
     } finally {
       _locating = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
+  }
+
+  List<PassRideRecord>? _trainedOn;
+  LocalDestinationRanker? _ranker;
+  bool get rankerReady => identical(_trainedOn, _state.rideLogs) && (_ranker?.ready ?? false);
+  void setRecommendations({bool? personalized, bool? neural}) {
+    _ranker = null;
+    _trainedOn = null;
+    _commit(
+      (d) => d.copyWith(
+        preferences: d.preferences.copyWith(personalized: personalized, neuralRanking: neural),
+      ),
+    );
   }
 
   /// 出行心智模型预测此刻最可能的目的地（融合时段节律、10 小时返程、历史频率衰减、同线换乘枢纽与城市枢纽）。
   List<SmartDestination> predictDestinations({String? cityId, String? origin, DateTime? now, int limit = 6}) {
     final cid = cityId ?? 'SH';
     final orig = origin ?? (cid == 'SH' ? _state.calcOriginName : (liveLocation?.nearestStation?.name ?? ''));
+    final useModel = _state.preferences.personalized && _state.preferences.neuralRanking && cid == 'SH' && now == null;
+    if (useModel && !identical(_trainedOn, _state.rideLogs)) {
+      final time = nowMillis();
+      _trainedOn = _state.rideLogs;
+      _ranker = LocalDestinationRanker.train(
+        _state.rideLogs
+            .where(
+              (r) => r.cityId == 'SH' && r.date <= time && network.stationID(r.originName) != null && network.stationID(r.destName) != null,
+            )
+            .take(96)
+            .toList(),
+      );
+    }
     return CommuteMentalModel.predictDestinations(
+      ranker: useModel ? _ranker : null,
       data: _state,
       network: network,
       fullMap: fullMap,
@@ -184,6 +181,7 @@ class ToolboxController extends ChangeNotifier {
     }
     final c = ToolboxController._(MetroCompactNetwork(compact), MetroFullMapNetwork(full), atlas, file);
     c.reloadFromDisk();
+    if (file == null) c.loadError = "本机存储目录暂时不可用，本次操作仅在内存中保留，请及时导出备份。";
     c._syncNativeAutoRecordConfig();
     return c;
   }
@@ -206,7 +204,8 @@ class ToolboxController extends ChangeNotifier {
   PurchasedPassUsageSummary purchasedPassSummary() => engine.purchasedPassSummary(_state);
   RideMilestoneSummary rideMilestoneSummary() => engine.rideMilestoneSummary(_state);
   MetroFootprintSummary footprintSummary() => engine.footprintSummary(_state.checkedInSegments.toSet());
-  (List<String>, List<String>) currentPassFootprint() => engine.footprintFromRides(_state.rideLogs);
+  (List<String>, List<String>) currentPassFootprint() =>
+      engine.footprintFromRides(_state.rideLogs.where((r) => engine.belongsToPass(r, _state.purchasedPass)).toList());
 
   // MARK: - 偏好
 
@@ -214,6 +213,7 @@ class ToolboxController extends ChangeNotifier {
   void setPalette(RelayAccentPalette p) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(relayPalette: p)));
   void setTrainLivery(TrainLiveryPreference l) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(trainLivery: l)));
   void setShowHomeTrivia(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(showHomeTrivia: v)));
+  void setReduceMotion(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(reduceMotion: v)));
   void setHapticEnabled(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(hapticEnabled: v)));
   void setAutoPopAfterRideLog(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(autoPopAfterRideLog: v)));
 
@@ -276,14 +276,37 @@ class ToolboxController extends ChangeNotifier {
 
   // MARK: - 自动记录引擎（支持全国 26 城、NFC/焦点通知、微信支付宝乘车码与隧道低功耗定位）
 
+  bool _syncing = false;
+  // This is a file-local receipt, deliberately excluded from portable backups.
+  String? _lastBatch;
   Future<AutoRecordSyncResult> syncNativeAutoCaptures() async {
-    final events = await AutoRecordBridge.drainCapturedQueue();
-    if (events.isEmpty) return const AutoRecordSyncResult();
-    return ingestAutoCaptureEvents(events);
+    const empty = AutoRecordSyncResult();
+    if (_syncing || _file == null || loadError != null || saveFailed) return empty;
+    _syncing = true;
+    try {
+      // A previously saved but unacknowledged batch can precede new notifications.
+      for (var i = 0; i < 2; i++) {
+        final batch = await AutoRecordBridge.readCaptureBatch();
+        if (batch == null || _disposed || loadError != null || saveFailed) return empty;
+        if (batch.$1 == _lastBatch) {
+          if (!await AutoRecordBridge.ackCaptureBatch(batch.$1)) return empty;
+          continue;
+        }
+        final result = ingestAutoCaptureEvents(batch.$2, batchId: batch.$1);
+        await _writeChain;
+        if (saveFailed || _disposed || loadError != null) return empty;
+        await AutoRecordBridge.ackCaptureBatch(batch.$1);
+        return result;
+      }
+      return empty;
+    } finally {
+      _syncing = false;
+    }
   }
 
-  AutoRecordSyncResult ingestAutoCaptureEvents(List<AutoCaptureRawEvent> events) {
-    if (events.isEmpty) return const AutoRecordSyncResult();
+  AutoRecordSyncResult ingestAutoCaptureEvents(List<AutoCaptureRawEvent> events, {bool preview = false, String? batchId}) {
+    if (events.isEmpty && batchId == null) return const AutoRecordSyncResult();
+    final before = _state;
     final ordered = [...events]..sort((a, b) => a.timestamp.compareTo(b.timestamp));
 
     var working = _state;
@@ -314,17 +337,15 @@ class ToolboxController extends ChangeNotifier {
           final station = ev.originName;
           if (station == null) continue;
           // 隧道失星复星启发式：上一站 4~95 分钟前且同城不同站、直线距离 >= 0.8 km、合理速度 10~115 km/h → 仅入待确认（标注「定位推测」）
-          if (ctx.lastLocStation != null &&
-              ctx.lastLocAt != null &&
-              ctx.lastLocCityId == ev.cityId &&
-              ctx.lastLocStation != station) {
+          if (ctx.lastLocStation != null && ctx.lastLocAt != null && ctx.lastLocCityId == ev.cityId && ctx.lastLocStation != station) {
             final dtMs = ev.timestamp - ctx.lastLocAt!;
             if (dtMs >= minTunnelTravelMs && dtMs <= maxTunnelTravelMs) {
               final distKm = cityAtlas.estimateDistanceKm(ev.cityId, ctx.lastLocStation!, station) ?? 0.0;
               final hours = dtMs / 3600000.0;
               final speedKmh = hours > 0 ? distKm / hours : 0.0;
               if (distKm >= 0.9 && speedKmh >= 10.0 && speedKmh <= 115.0) {
-                final dup = working.rideLogs.any(
+                final dup =
+                    working.rideLogs.any(
                       (r) =>
                           r.cityId == ev.cityId &&
                           r.originName == ctx.lastLocStation &&
@@ -356,9 +377,11 @@ class ToolboxController extends ChangeNotifier {
             }
           }
           ctx = AutoCaptureContext(
+            inferredEntry: ctx.inferredEntry,
             activeEntryCityId: ctx.activeEntryCityId,
             activeEntryStation: ctx.activeEntryStation,
             activeEntryAt: ctx.activeEntryAt,
+            busCityId: ctx.busCityId,
             lastBusTapAt: ctx.lastBusTapAt,
             lastBusFare: ctx.lastBusFare,
             lastLocCityId: ev.cityId,
@@ -392,16 +415,19 @@ class ToolboxController extends ChangeNotifier {
               final nextPending = [...working.pendingAutoRides];
               nextPending[idx] = nextPending[idx].copyWith(hasBusAfter: true, busFare: busFare);
               working = working.copyWith(pendingAutoRides: nextPending);
+              linkedPost = true;
               busTransferLinked++;
               dirty = true;
             }
           }
           ctx = AutoCaptureContext(
+            inferredEntry: ctx.inferredEntry,
             activeEntryCityId: ctx.activeEntryCityId,
             activeEntryStation: ctx.activeEntryStation,
             activeEntryAt: ctx.activeEntryAt,
-            lastBusTapAt: ev.timestamp,
-            lastBusFare: busFare,
+            busCityId: linkedPost ? null : ev.cityId,
+            lastBusTapAt: linkedPost ? null : ev.timestamp,
+            lastBusFare: linkedPost ? null : busFare,
             lastLocCityId: ctx.lastLocCityId,
             lastLocStation: ctx.lastLocStation,
             lastLocAt: ctx.lastLocAt,
@@ -410,9 +436,11 @@ class ToolboxController extends ChangeNotifier {
 
         case ParsedTransitKind.metroEntry:
           ctx = AutoCaptureContext(
+            inferredEntry: ev.fromLocation,
             activeEntryCityId: ev.cityId,
-            activeEntryStation: ev.originName ?? ctx.activeEntryStation,
+            activeEntryStation: ev.originName,
             activeEntryAt: ev.timestamp,
+            busCityId: ctx.busCityId,
             lastBusTapAt: ctx.lastBusTapAt,
             lastBusFare: ctx.lastBusFare,
             lastLocCityId: ev.originName != null ? ev.cityId : ctx.lastLocCityId,
@@ -425,6 +453,7 @@ class ToolboxController extends ChangeNotifier {
         case ParsedTransitKind.metroExit:
           final cityId = ev.cityId;
           var origin = ev.originName;
+          var usedPassiveOrigin = ev.fromLocation;
           final dest = ev.destName;
           if (origin == null &&
               ctx.activeEntryStation != null &&
@@ -434,9 +463,10 @@ class ToolboxController extends ChangeNotifier {
               (ev.timestamp - ctx.activeEntryAt!) <= entryWindowMs &&
               ctx.activeEntryStation != dest) {
             origin = ctx.activeEntryStation;
+            usedPassiveOrigin = usedPassiveOrigin || ctx.inferredEntry;
           }
           // 若进站通知没带站名但被动定位曾记录过上车前所在地铁站（95 分钟内），也可补出出发站（此时走待确认防误判）
-          var usedPassiveOrigin = false;
+
           if (origin == null &&
               dest != null &&
               ctx.lastLocStation != null &&
@@ -453,10 +483,9 @@ class ToolboxController extends ChangeNotifier {
           var busFare = working.busFare;
           int? nextBusTapAt = ctx.lastBusTapAt;
           double? nextBusFare = ctx.lastBusFare;
-          if (busEnabled && ctx.lastBusTapAt != null) {
-            final refStart = (ctx.activeEntryAt != null &&
-                    ev.timestamp >= ctx.activeEntryAt! &&
-                    (ev.timestamp - ctx.activeEntryAt!) <= entryWindowMs)
+          if (busEnabled && ctx.lastBusTapAt != null && ctx.busCityId == cityId) {
+            final refStart =
+                (ctx.activeEntryAt != null && ev.timestamp >= ctx.activeEntryAt! && (ev.timestamp - ctx.activeEntryAt!) <= entryWindowMs)
                 ? ctx.activeEntryAt!
                 : ev.timestamp;
             if (refStart >= ctx.lastBusTapAt! && (refStart - ctx.lastBusTapAt!) <= busWindowMs) {
@@ -472,6 +501,7 @@ class ToolboxController extends ChangeNotifier {
             activeEntryCityId: null,
             activeEntryStation: null,
             activeEntryAt: null,
+            busCityId: nextBusTapAt == null ? null : ctx.busCityId,
             lastBusTapAt: nextBusTapAt,
             lastBusFare: nextBusFare,
             lastLocCityId: dest != null ? cityId : ctx.lastLocCityId,
@@ -486,7 +516,11 @@ class ToolboxController extends ChangeNotifier {
               (r) => r.cityId == cityId && r.originName == origin && r.destName == dest && (r.date - ev.timestamp).abs() <= dedupeWindowMs,
             );
             final dupPending = working.pendingAutoRides.any(
-              (p) => p.cityId == cityId && p.originName == origin && p.destName == dest && (p.timestamp - ev.timestamp).abs() <= dedupeWindowMs,
+              (p) =>
+                  p.cityId == cityId &&
+                  p.originName == origin &&
+                  p.destName == dest &&
+                  (p.timestamp - ev.timestamp).abs() <= dedupeWindowMs,
             );
             if (dupLog || dupPending) {
               dirty = true;
@@ -507,11 +541,12 @@ class ToolboxController extends ChangeNotifier {
             }
           }
 
-          if (autoMode && isComplete && !usedPassiveOrigin) {
+          if (autoMode && isComplete && !usedPassiveOrigin && canPriceRide(cityId, origin, dest, ev.deductedAmount)) {
             final baseFare = _canonicalMetroFare(cityId, origin, dest, ev.deductedAmount);
-            final beforeCount = working.rideLogs.length;
+            final recordId = newId();
             working = engine.addRideRecord(
               working,
+              recordId: recordId,
               cityId: cityId,
               originName: origin,
               destName: dest,
@@ -521,9 +556,7 @@ class ToolboxController extends ChangeNotifier {
               busFare: busFare,
               dateMillis: ev.timestamp,
             );
-            if (working.rideLogs.length > beforeCount) {
-              autoLogged.add(working.rideLogs.first);
-            }
+            autoLogged.add(working.rideLogs.firstWhere((r) => r.id == recordId));
             dirty = true;
           } else {
             final pending = PendingAutoRide(
@@ -546,16 +579,24 @@ class ToolboxController extends ChangeNotifier {
       }
     }
 
-    if (dirty) {
+    if ((dirty || batchId != null) && !preview) {
+      if (batchId != null) _lastBatch = batchId;
       _commitDirect(working.copyWith(autoCaptureContext: ctx));
     }
     return AutoRecordSyncResult(
       autoLogged: autoLogged,
+      undoLogged: autoLogged.isEmpty || preview ? null : undoRegistration(before),
       addedPending: addedPending,
       busTransferLinked: busTransferLinked,
       entryDetected: entryDetected,
       locationInferredCount: locationInferredCount,
     );
+  }
+
+  bool canPriceRide(String city, String origin, String dest, double? paid) {
+    if (city != 'SH') return paid != null && paid >= 2 && paid <= 40 && paid == paid.roundToDouble();
+    final a = network.stationID(origin), b = network.stationID(dest);
+    return a != null && b != null && a != b && network.shortestRoute(a, b) != null;
   }
 
   int _canonicalMetroFare(String cityId, String origin, String dest, double? deductedAmount) {
@@ -572,6 +613,7 @@ class ToolboxController extends ChangeNotifier {
 
   (String, String)? suggestRouteForPending(PendingAutoRide pending) {
     if (pending.isComplete) return (pending.originName!, pending.destName!);
+    if (!_state.preferences.personalized) return null;
     final amt = pending.deductedAmount;
     final candidates = <(String, String)>[
       for (final r in _state.rideLogs.where((x) => x.cityId == pending.cityId)) (r.originName, r.destName),
@@ -581,9 +623,15 @@ class ToolboxController extends ChangeNotifier {
           if (p.passInputMode == PassInputMode.station) (p.passOriginName, p.passDestName),
       ],
     ];
-    if (amt != null) {
+    candidates.removeWhere(
+      (p) =>
+          p.$1 == p.$2 ||
+          (pending.originName != null && p.$1 != pending.originName) ||
+          (pending.destName != null && p.$2 != pending.destName),
+    );
+    if (amt != null && pending.cityId == 'SH') {
       for (final (o, d) in candidates) {
-        if (o == d) continue;
+        if (!canPriceRide('SH', o, d, null)) continue;
         final fare = _canonicalMetroFare(pending.cityId, o, d, null);
         if ((fare - amt).abs() <= 0.05 || (fare - 1.0 - amt).abs() <= 0.05 || (fare * 0.9 - amt).abs() <= 0.15) {
           return (o, d);
@@ -593,28 +641,56 @@ class ToolboxController extends ChangeNotifier {
     return candidates.isNotEmpty ? candidates.first : null;
   }
 
-  PassRideRecord? confirmPendingAutoRide(String id, {String? originOverride, String? destOverride}) {
+  PassRideRecord? confirmPendingAutoRide(String id, {String? originOverride, String? destOverride, PassRideRecord? edited}) {
     final target = _state.pendingAutoRides.where((p) => p.id == id).firstOrNull;
     if (target == null) return null;
-    final origin = originOverride ?? target.originName;
-    final dest = destOverride ?? target.destName;
+    final origin = edited?.originName ?? originOverride ?? target.originName;
+    final dest = edited?.destName ?? destOverride ?? target.destName;
     if (origin == null || dest == null || origin.isEmpty || dest.isEmpty || origin == dest) return null;
 
-    final baseFare = _canonicalMetroFare(target.cityId, origin, dest, target.deductedAmount);
+    if (edited == null && !canPriceRide(target.cityId, origin, dest, target.deductedAmount)) return null;
+    final recordId = newId();
+    final baseFare = edited?.singleFare ?? _canonicalMetroFare(target.cityId, origin, dest, target.deductedAmount);
     var next = _state.copyWith(pendingAutoRides: _state.pendingAutoRides.where((p) => p.id != id).toList());
     next = engine.addRideRecord(
       next,
+      recordId: recordId,
       cityId: target.cityId,
       originName: origin,
       destName: dest,
       singleFare: baseFare,
-      hasBusBefore: target.hasBusBefore,
-      hasBusAfter: target.hasBusAfter,
+      hasBusBefore: edited?.hasBusBefore ?? target.hasBusBefore,
+      hasBusAfter: edited?.hasBusAfter ?? target.hasBusAfter,
       busFare: target.busFare,
-      dateMillis: target.timestamp,
+      dateMillis: edited?.date ?? target.timestamp,
+      actualLineNames: edited?.actualLineNames ?? const [],
+      viaStationNames: edited?.viaStationNames ?? const [],
     );
     _commitDirect(next);
-    return next.rideLogs.firstOrNull;
+    return next.rideLogs.firstWhere((r) => r.id == recordId);
+  }
+
+  // Capture only the transaction delta. A later ride or a prior manual check-in must survive undo.
+  VoidCallback undoRegistration(MetroPersistedData before, {PendingAutoRide? restore}) {
+    final oldIds = before.rideLogs.map((r) => r.id).toSet();
+    final added = _state.rideLogs.where((r) => !oldIds.contains(r.id)).toSet();
+    final lit = _state.checkedInSegments.toSet()..removeAll(before.checkedInSegments);
+    return () => _commit((d) {
+      if (added.any((r) => !d.rideLogs.contains(r))) return d;
+      final kept = d.rideLogs.where((r) => !added.contains(r)).toList();
+      if (lit.isNotEmpty) {
+        for (final r in kept) {
+          if (!oldIds.contains(r.id)) lit.removeAll(engine.rideSegmentKeys(r));
+        }
+      }
+      return d.copyWith(
+        rideLogs: kept,
+        checkedInSegments: d.checkedInSegments.where((k) => !lit.contains(k)).toList(),
+        pendingAutoRides: restore == null || d.pendingAutoRides.any((p) => p.id == restore.id)
+            ? d.pendingAutoRides
+            : [restore, ...d.pendingAutoRides],
+      );
+    });
   }
 
   void dismissPendingAutoRide(String id) =>
@@ -628,7 +704,6 @@ class ToolboxController extends ChangeNotifier {
   void setCalcDest(String name) => setCalcRoute(_state.calcOriginName, name);
 
   void setCalcRoute(String origin, String dest, [int offset = 0]) {
-    _userEditedCalcRouteThisSession = true;
     final value = offset.clamp(-5, 5);
     final entry = RecentFareQuery(originName: origin, destName: dest, fareOffset: value);
     _commit(
@@ -655,6 +730,20 @@ class ToolboxController extends ChangeNotifier {
       passFareOffset: d.calcFareOffset,
     ),
   );
+
+  void togglePin(String origin, String dest, [int offset = 0]) {
+    final route = RecentFareQuery(originName: origin, destName: dest, fareOffset: offset);
+    _commit((d) {
+      final remaining = d.pinnedRoutes.where((q) => q.routeKey != route.routeKey).toList();
+      if (remaining.length == d.pinnedRoutes.length &&
+          origin != dest &&
+          network.stationID(origin) != null &&
+          network.stationID(dest) != null) {
+        remaining.insert(0, route);
+      }
+      return d.copyWith(pinnedRoutes: remaining);
+    });
+  }
 
   void clearRecentQueries() => _commit((d) => d.copyWith(recentQueries: const []));
 
@@ -712,9 +801,8 @@ class ToolboxController extends ChangeNotifier {
 
   void deleteProfile(String id) => _commit((d) => d.copyWith(savedProfiles: d.savedProfiles.where((p) => p.id != id).toList()));
 
-  void restoreProfile(SavedCommuteProfile p) => _commit(
-    (d) => d.copyWith(savedProfiles: [p, ...d.savedProfiles.where((x) => x.id != p.id)].take(24).toList()),
-  );
+  void restoreProfile(SavedCommuteProfile p) =>
+      _commit((d) => d.copyWith(savedProfiles: [p, ...d.savedProfiles.where((x) => x.id != p.id)].take(24).toList()));
 
   MonthlyPassSnapshot recordCurrentPassSnapshot([String note = '']) {
     final d = _state;
@@ -737,9 +825,8 @@ class ToolboxController extends ChangeNotifier {
 
   void deletePassSnapshot(String id) => _commit((d) => d.copyWith(passSnapshots: d.passSnapshots.where((s) => s.id != id).toList()));
 
-  void restorePassSnapshot(MonthlyPassSnapshot s) => _commit(
-    (d) => d.copyWith(passSnapshots: [s, ...d.passSnapshots.where((x) => x.id != s.id)].take(36).toList()),
-  );
+  void restorePassSnapshot(MonthlyPassSnapshot s) =>
+      _commit((d) => d.copyWith(passSnapshots: [s, ...d.passSnapshots.where((x) => x.id != s.id)].take(36).toList()));
 
   // MARK: - 已购次卡与乘车登记
 
@@ -764,14 +851,19 @@ class ToolboxController extends ChangeNotifier {
           activationDate: activationDateMillis,
           validDays: validDays.clamp(1, 365),
         ),
-        rideLogs: resetRideLogs ? const [] : w.rideLogs,
+        rideLogs: resetRideLogs ? w.rideLogs.where((r) => !engine.belongsToPass(r, d.purchasedPass)).toList() : w.rideLogs,
         currentPassCheckedSegments: resetRideLogs ? const [] : w.currentPassCheckedSegments,
       );
     });
   }
 
-  void resetPurchasedPass() =>
-      _commit((d) => d.copyWith(purchasedPass: PurchasedMetroPass(), rideLogs: const [], currentPassCheckedSegments: const []));
+  void resetPurchasedPass() => _commit(
+    (d) => d.copyWith(
+      purchasedPass: PurchasedMetroPass(),
+      rideLogs: d.rideLogs.where((r) => !engine.belongsToPass(r, d.purchasedPass)).toList(),
+      currentPassCheckedSegments: const [],
+    ),
+  );
 
   void addRideRecord({
     required String originName,
@@ -817,12 +909,7 @@ class ToolboxController extends ChangeNotifier {
   // MARK: - 到期留存卡
 
   ArchivedMetroPass? archiveCurrentPass({String? customTitle, String note = '', bool resetForNewPass = true}) {
-    final (updated, archived) = engine.archiveCurrentPass(
-      _state,
-      customTitle: customTitle,
-      note: note,
-      resetForNewPass: resetForNewPass,
-    );
+    final (updated, archived) = engine.archiveCurrentPass(_state, customTitle: customTitle, note: note, resetForNewPass: resetForNewPass);
     if (archived != null) _commitDirect(updated);
     return archived;
   }
@@ -838,6 +925,13 @@ class ToolboxController extends ChangeNotifier {
   void deleteArchivedPass(String id) => _commit((d) => d.copyWith(archivedPasses: d.archivedPasses.where((p) => p.id != id).toList()));
 
   // MARK: - 全路网打卡
+
+  void setSegmentCheckIns(Iterable<String> keys, bool checked) {
+    final valid = keys.where(fullMap.segmentByKey.containsKey);
+    final next = {..._state.checkedInSegments};
+    checked ? next.addAll(valid) : next.removeAll(valid);
+    _commit((d) => d.copyWith(checkedInSegments: next.toList()..sort()));
+  }
 
   void toggleSegmentCheckIn(String key) {
     if (!fullMap.segmentByKey.containsKey(key)) return;
@@ -882,39 +976,41 @@ class ToolboxController extends ChangeNotifier {
 
   // MARK: - 车号打卡
 
-  TrainCheckInRecord? trainCheckIn(String number) {
+  TrainCheckInRecord? trainCheckIn(String number, {String cityId = 'SH'}) {
     final clean = number.trim().toUpperCase();
     for (final r in _state.trainCheckIns) {
-      if (r.trainNumber.toUpperCase() == clean) return r;
+      if (r.cityId == cityId && r.trainNumber.toUpperCase() == clean) return r;
     }
     return null;
   }
 
-  TrainCheckInRecord checkInTrain(String number, String modelCode, String lineName) {
+  TrainCheckInRecord checkInTrain(String number, String modelCode, String lineName, {String cityId = 'SH'}) {
     final clean = number.trim().toUpperCase();
-    final existing = trainCheckIn(clean);
+    final existing = trainCheckIn(clean, cityId: cityId);
     if (existing != null) return existing;
-    final rec = TrainCheckInRecord(trainNumber: clean, modelCode: modelCode, lineName: lineName);
+    final rec = TrainCheckInRecord(cityId: cityId, trainNumber: clean, modelCode: modelCode, lineName: lineName);
     _commit((d) => d.copyWith(trainCheckIns: engine.sortTrainCheckIns([...d.trainCheckIns, rec])));
     return rec;
   }
 
-  void updateTrainNote(String number, String note) {
+  void updateTrainNote(String number, String note, {String cityId = 'SH'}) {
     final clean = number.trim().toUpperCase();
     _commit(
       (d) => d.copyWith(
-        trainCheckIns: d.trainCheckIns.map((r) => r.trainNumber.toUpperCase() == clean ? r.copyWith(note: note.trim()) : r).toList(),
+        trainCheckIns: d.trainCheckIns
+            .map((r) => r.cityId == cityId && r.trainNumber.toUpperCase() == clean ? r.copyWith(note: note.trim()) : r)
+            .toList(),
       ),
     );
   }
 
-  void incrementTrainRideCount(String number, [int delta = 1]) {
+  void incrementTrainRideCount(String number, [int delta = 1, String cityId = 'SH']) {
     final clean = number.trim().toUpperCase();
     _commit(
       (d) => d.copyWith(
         trainCheckIns: d.trainCheckIns
             .map(
-              (r) => r.trainNumber.toUpperCase() == clean
+              (r) => r.cityId == cityId && r.trainNumber.toUpperCase() == clean
                   ? r.copyWith(rideCount: (r.rideCount + delta).clamp(1, 999), lastRiddenAt: nowMillis())
                   : r,
             )
@@ -923,9 +1019,11 @@ class ToolboxController extends ChangeNotifier {
     );
   }
 
-  void removeTrainCheckIn(String number) {
+  void removeTrainCheckIn(String number, {String cityId = 'SH'}) {
     final clean = number.trim().toUpperCase();
-    _commit((d) => d.copyWith(trainCheckIns: d.trainCheckIns.where((r) => r.trainNumber.toUpperCase() != clean).toList()));
+    _commit(
+      (d) => d.copyWith(trainCheckIns: d.trainCheckIns.where((r) => r.cityId != cityId || r.trainNumber.toUpperCase() != clean).toList()),
+    );
   }
 
   // MARK: - 备份
@@ -936,6 +1034,7 @@ class ToolboxController extends ChangeNotifier {
   void restoreBackup(MetroBackup backup) {
     loadError = null;
     _commitDirect(engine.normalizeLoadedData(backup.data), ignoreLoadError: true);
+    _syncNativeAutoRecordConfig();
   }
 
   /// 清空全部业务数据（次卡、乘车记录、留存卡、路网与车辆打卡、常用方案与快照），保留当前外观偏好。
@@ -954,7 +1053,10 @@ class ToolboxController extends ChangeNotifier {
     }
     try {
       final raw = f.readAsStringSync();
-      _state = engine.normalizeLoadedData(MetroPersistedData.fromJson(jsonDecode(raw)));
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) throw const FormatException('Expected a ledger');
+      _lastBatch = decoded['_captureReceipt'] as String?;
+      _state = engine.normalizeLoadedData(MetroPersistedData.fromJson(decoded));
       storageFileSizeBytes = utf8.encode(raw).length;
       loadError = null;
     } catch (_) {
@@ -966,22 +1068,32 @@ class ToolboxController extends ChangeNotifier {
   void _commit(MetroPersistedData Function(MetroPersistedData) transform) => _commitDirect(transform(_state));
 
   void _commitDirect(MetroPersistedData next, {bool ignoreLoadError = false}) {
+    if (!identical(next.rideLogs, _state.rideLogs) || !next.preferences.personalized || !next.preferences.neuralRanking) {
+      _ranker = null;
+      _trainedOn = null;
+    }
     _state = next.copyWith(lastSavedAt: nowMillis());
     notifyListeners();
     if (!ignoreLoadError && loadError != null) return;
     final f = _file;
     if (f == null) return;
-    final encoded = jsonEncode(_state.toJson());
+    final encoded = jsonEncode({..._state.toJson(), if (_lastBatch != null) '_captureReceipt': _lastBatch});
     _writeChain = _writeChain.then((_) async {
       try {
         final tmp = File('${f.path}.tmp');
         await tmp.writeAsString(encoded, flush: true);
         await tmp.rename(f.path);
         storageFileSizeBytes = utf8.encode(encoded).length;
+        if (saveFailed && !_disposed) {
+          saveFailed = false;
+          notifyListeners();
+        }
       } catch (_) {
-        try {
-          await f.writeAsString(encoded, flush: true);
-        } catch (_) {}
+        // Never truncate the good copy when there is insufficient storage.
+        if (!saveFailed && !_disposed) {
+          saveFailed = true;
+          notifyListeners();
+        }
       }
     });
   }

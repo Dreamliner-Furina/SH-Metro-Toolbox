@@ -19,6 +19,16 @@ import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
 
+/// One instance per map tab. Search results may arrive while the sliver is offscreen.
+class MetroMapMemory {
+  int? focusStation;
+  int? selected;
+  _MapCamera? _camera;
+  Size? size;
+  bool litOnly = false;
+  bool showBasemap = true;
+}
+
 class MetroMapCanvas extends StatefulWidget {
   const MetroMapCanvas({
     super.key,
@@ -26,12 +36,16 @@ class MetroMapCanvas extends StatefulWidget {
     required this.onJumpToStation,
     this.height = 420,
     this.fullScreen = false,
+    this.memory,
+    this.onOpenFare,
   });
 
   final Set<String> checked;
   final void Function(int lineID, int stationID) onJumpToStation;
   final double? height;
   final bool fullScreen;
+  final MetroMapMemory? memory;
+  final VoidCallback? onOpenFare;
 
   @override
   State<MetroMapCanvas> createState() => _MetroMapCanvasState();
@@ -182,13 +196,7 @@ abstract final class _ShanghaiBasemap {
 }
 
 class _MapRenderCache {
-  _MapRenderCache({
-    required this.fm,
-    required this.isDark,
-    required this.labelColor,
-    required this.label2Color,
-    required this.accentText,
-  }) {
+  _MapRenderCache({required this.fm, required this.isDark, required this.labelColor, required this.label2Color, required this.accentText}) {
     final pairGroups = <(int, int), List<MetroTrackSegment>>{};
     for (final seg in fm.allSegments) {
       final pair = seg.fromID < seg.toID ? (seg.fromID, seg.toID) : (seg.toID, seg.fromID);
@@ -211,11 +219,7 @@ class _MapRenderCache {
         () {
           final a = fm.station(seg.fromID)!;
           final b = fm.station(seg.toID)!;
-          final rawPts = <Offset>[
-            Offset(a.x, a.y),
-            for (final wp in seg.waypoints) Offset(wp.$1, wp.$2),
-            Offset(b.x, b.y),
-          ];
+          final rawPts = <Offset>[Offset(a.x, a.y), for (final wp in seg.waypoints) Offset(wp.$1, wp.$2), Offset(b.x, b.y)];
           final pair = seg.fromID < seg.toID ? (seg.fromID, seg.toID) : (seg.toID, seg.fromID);
           final group = pairGroups[pair]!;
           List<Offset> pts = rawPts;
@@ -235,13 +239,7 @@ class _MapRenderCache {
               final pb = rawPts.last;
               final shA = Offset(pa.dx + dx * 0.14 + nx, pa.dy + dy * 0.14 + ny);
               final shB = Offset(pb.dx - dx * 0.14 + nx, pb.dy - dy * 0.14 + ny);
-              pts = <Offset>[
-                pa,
-                shA,
-                for (var i = 1; i < rawPts.length - 1; i++) Offset(rawPts[i].dx + nx, rawPts[i].dy + ny),
-                shB,
-                pb,
-              ];
+              pts = <Offset>[pa, shA, for (var i = 1; i < rawPts.length - 1; i++) Offset(rawPts[i].dx + nx, rawPts[i].dy + ny), shB, pb];
             }
           }
           final line = fm.line(seg.lineID);
@@ -506,10 +504,48 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
   void initState() {
     super.initState();
     _anim.addListener(_onAnimTick);
+    _litOnly = widget.memory?.litOnly ?? false;
+    _showBasemap = widget.memory?.showBasemap ?? true;
+    _selectedStationId = widget.memory?.selected;
+    _camera.addListener(_saveView);
+    _focusSearch();
+  }
+
+  @override
+  void didUpdateWidget(MetroMapCanvas oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _focusSearch();
+  }
+
+  void _focusSearch() {
+    final id = widget.memory?.focusStation;
+    if (id == null) return;
+    widget.memory?.focusStation = null;
+    _selectedStationId = id;
+    _litOnly = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _selectedStationId != id || _viewport.isEmpty) return;
+      final st = _cache?.fm.station(id);
+      if (st == null) return;
+      final zoom = math.max(_camera.value.scale, math.max(0.85, _fitScale * 3.4));
+      final focus = Offset(_viewport.width * .47, _viewport.height * .36);
+      _animateCameraTo(_MapCamera(focus - Offset(st.x, st.y) * zoom, zoom), duration: const Duration(milliseconds: 360));
+    });
+  }
+
+  void _saveView() {
+    final m = widget.memory;
+    if (m == null || _viewport.isEmpty) return;
+    m._camera = _camera.value;
+    m.size = _viewport;
+    m.selected = _selectedStationId;
+    m.showBasemap = _showBasemap;
+    m.litOnly = _litOnly;
   }
 
   @override
   void dispose() {
+    _saveView();
     _anim.removeListener(_onAnimTick);
     _anim.dispose();
     _camera.dispose();
@@ -520,10 +556,7 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
 
   void _onAnimTick() {
     final t = _animCurve.transform(_anim.value);
-    _camera.value = _MapCamera(
-      Offset.lerp(_animFrom.offset, _animTo.offset, t)!,
-      lerp(_animFrom.scale, _animTo.scale, t),
-    );
+    _camera.value = _MapCamera(Offset.lerp(_animFrom.offset, _animTo.offset, t)!, lerp(_animFrom.scale, _animTo.scale, t));
   }
 
   void _animateCameraTo(_MapCamera target, {Duration duration = const Duration(milliseconds: 260), Curve curve = Motion.standard}) {
@@ -707,10 +740,24 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
     final cache = _ensureCache(fm, c);
     final fp = ctl.footprintSummary();
     final visited = _visitedStationIds(fm);
-    final effectiveSelectedId =
-        (_litOnly && _selectedStationId != null && !visited.contains(_selectedStationId)) ? null : _selectedStationId;
+    final effectiveSelectedId = (_litOnly && _selectedStationId != null && !visited.contains(_selectedStationId))
+        ? null
+        : _selectedStationId;
     final selected = effectiveSelectedId == null ? null : fm.station(effectiveSelectedId);
 
+    void useStation(String name, bool origin) {
+      final d = ctl.state;
+      if (name == (origin ? d.calcDestName : d.calcOriginName)) {
+        ctl.swapCalcStations();
+      } else if (origin) {
+        ctl.setCalcOrigin(name);
+      } else {
+        ctl.setCalcDest(name);
+      }
+      widget.onOpenFare?.call();
+    }
+
+    if (widget.fullScreen) _saveView();
     final mapSurface = LayoutBuilder(
       builder: (context, box) {
         final viewport = Size(box.maxWidth, box.maxHeight);
@@ -721,7 +768,11 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
           _fitScale = fit.scale;
           if (wasEmpty) {
             _initialized = true;
-            _camera.value = fit;
+            final old = widget.memory?._camera;
+            final oldSize = widget.memory?.size;
+            _camera.value = old == null || oldSize == null
+                ? fit
+                : _clampCamera(_MapCamera(old.offset + viewport.center(Offset.zero) - oldSize.center(Offset.zero), old.scale));
           } else {
             _camera.value = _clampCamera(_camera.value);
           }
@@ -733,15 +784,14 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
             RawGestureDetector(
               behavior: HitTestBehavior.opaque,
               gestures: <Type, GestureRecognizerFactory>{
-                _EagerMapScaleRecognizer: GestureRecognizerFactoryWithHandlers<_EagerMapScaleRecognizer>(
-                  () => _EagerMapScaleRecognizer(),
-                  (instance) {
-                    instance
-                      ..onStart = _onScaleStart
-                      ..onUpdate = _onScaleUpdate
-                      ..onEnd = (d) => _onScaleEnd(d, fm);
-                  },
-                ),
+                _EagerMapScaleRecognizer: GestureRecognizerFactoryWithHandlers<_EagerMapScaleRecognizer>(() => _EagerMapScaleRecognizer(), (
+                  instance,
+                ) {
+                  instance
+                    ..onStart = _onScaleStart
+                    ..onUpdate = _onScaleUpdate
+                    ..onEnd = (d) => _onScaleEnd(d, fm);
+                }),
               },
               child: RepaintBoundary(
                 child: CustomPaint(
@@ -796,15 +846,38 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
                     _MapHudIcon(
                       glyph: G.expand,
                       label: '全屏查看路网图',
-                      onTap: () => pushPage(
-                        context,
-                        (_) => FullScreenMetroMapPage(
-                          onJumpToStation: (lid, sid) {
-                            Navigator.of(context).pop();
-                            widget.onJumpToStation(lid, sid);
-                          },
-                        ),
-                      ),
+                      onTap: () async {
+                        _saveView();
+                        final memory = widget.memory ?? MetroMapMemory();
+                        await pushPage<void>(
+                          context,
+                          (_) => FullScreenMetroMapPage(
+                            memory: memory,
+                            onOpenFare: widget.onOpenFare == null
+                                ? null
+                                : () {
+                                    Navigator.of(context).pop();
+                                    widget.onOpenFare!();
+                                  },
+                            onJumpToStation: (lid, sid) {
+                              Navigator.of(context).pop();
+                              widget.onJumpToStation(lid, sid);
+                            },
+                          ),
+                        );
+                        if (!mounted || memory._camera == null || memory.size == null) return;
+                        setState(() {
+                          _litOnly = memory.litOnly;
+                          _showBasemap = memory.showBasemap;
+                          _selectedStationId = memory.selected;
+                        });
+                        _animateCameraTo(
+                          _MapCamera(
+                            memory._camera!.offset + _viewport.center(Offset.zero) - memory.size!.center(Offset.zero),
+                            memory._camera!.scale,
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ],
@@ -813,7 +886,7 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
             // 右侧单手 +/- 缩放按钮
             Positioned(
               right: Gap.x2,
-              bottom: (widget.fullScreen ? MediaQuery.paddingOf(context).bottom : 0) + (selected != null ? 132 : Gap.x2),
+              bottom: (widget.fullScreen ? MediaQuery.paddingOf(context).bottom : 0) + (selected != null ? 178 : Gap.x2),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -866,10 +939,7 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
                     radius: 16,
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                      child: Text(
-                        '拖动平移 · 双击/双指缩放',
-                        style: AppText.caption.copyWith(color: c.label2),
-                      ),
+                      child: Text('拖动平移 · 双击/双指缩放', style: AppText.caption.copyWith(color: c.label2)),
                     ),
                   ),
                 ),
@@ -952,12 +1022,13 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
                                         scale: 0.94,
                                         child: LineBadge(label: l.shortName, color: Color(l.colorArgb)),
                                       ),
+                                  if (widget.onOpenFare != null && ctl.network.stationID(selected.name) != null) ...[
+                                    PillButton(label: '从这出发', onTap: () => useStation(selected.name, true)),
+                                    PillButton(label: '到这里', onTap: () => useStation(selected.name, false)),
+                                  ],
                                   if (selected.lineIDs.isNotEmpty) ...[
                                     const SizedBox(width: 4),
-                                    PillButton(
-                                      label: '去打卡 ›',
-                                      onTap: () => widget.onJumpToStation(selected.lineIDs.first, selected.id),
-                                    ),
+                                    PillButton(label: '去打卡 ›', onTap: () => widget.onJumpToStation(selected.lineIDs.first, selected.id)),
                                   ],
                                 ],
                               ),
@@ -992,7 +1063,9 @@ class _EagerMapScaleRecognizer extends ScaleGestureRecognizer {
 }
 
 class FullScreenMetroMapPage extends StatelessWidget {
-  const FullScreenMetroMapPage({super.key, required this.onJumpToStation});
+  const FullScreenMetroMapPage({super.key, required this.onJumpToStation, this.memory, this.onOpenFare});
+  final MetroMapMemory? memory;
+  final VoidCallback? onOpenFare;
   final void Function(int lineID, int stationID) onJumpToStation;
 
   @override
@@ -1003,6 +1076,8 @@ class FullScreenMetroMapPage extends StatelessWidget {
       onJumpToStation: onJumpToStation,
       height: null,
       fullScreen: true,
+      memory: memory,
+      onOpenFare: onOpenFare,
     );
   }
 }
@@ -1025,11 +1100,7 @@ class _MapSurface extends StatelessWidget {
           side: BorderSide(color: c.separator, width: 0.5),
         ),
         shadows: [
-          BoxShadow(
-            color: c.isDark ? const Color(0x44000000) : const Color(0x140E2238),
-            blurRadius: 12,
-            offset: const Offset(0, 3),
-          ),
+          BoxShadow(color: c.isDark ? const Color(0x44000000) : const Color(0x140E2238), blurRadius: 12, offset: const Offset(0, 3)),
         ],
       ),
       child: child,
@@ -1083,7 +1154,9 @@ class _MapHudIcon extends StatelessWidget {
       child: SizedBox(
         width: size,
         height: size,
-        child: Center(child: GlyphIcon(glyph, size: size >= 40 ? 20 : 16, color: context.c.label)),
+        child: Center(
+          child: GlyphIcon(glyph, size: size >= 40 ? 20 : 16, color: context.c.label),
+        ),
       ),
     ),
   );

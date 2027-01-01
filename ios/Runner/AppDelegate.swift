@@ -56,8 +56,10 @@ import AppIntents
               result(nil)
             }
           }
-        case "drainCapturedQueue":
-          result(AutoCaptureFileStore.shared.drainQueue())
+        case "readCaptureBatch":
+          result(AutoCaptureFileStore.shared.readBatch())
+        case "ackCaptureBatch":
+          result(AutoCaptureFileStore.shared.acknowledgeBatch(call.arguments as? String ?? ""))
         case "readDiagnosticLog":
           result(AutoCaptureFileStore.shared.readDiag())
         case "clearDiagnosticLog":
@@ -300,16 +302,40 @@ final class AutoCaptureFileStore: @unchecked Sendable {
     }
   }
 
-  func drainQueue() -> [[String: Any]] {
+  func readBatch() -> [String: Any]? {
     lock.lock()
     defer { lock.unlock() }
-    guard let file = dirURL()?.appendingPathComponent("auto_capture_queue.jsonl"),
-          FileManager.default.fileExists(atPath: file.path) else {
-      return []
+    guard let dir = dirURL() else { return nil }
+    let manager = FileManager.default
+    do {
+      let files = try manager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+      let batch: URL
+      if let existing = files.first(where: { $0.lastPathComponent.hasPrefix("pending_capture_") && $0.pathExtension == "jsonl" }) {
+        batch = existing
+      } else {
+        let queue = dir.appendingPathComponent("auto_capture_queue.jsonl")
+        guard manager.fileExists(atPath: queue.path) else { return nil }
+        batch = dir.appendingPathComponent("pending_capture_\(UUID().uuidString).jsonl")
+        try manager.moveItem(at: queue, to: batch)
+      }
+      guard manager.isReadableFile(atPath: batch.path) else { return nil }
+      return ["id": batch.lastPathComponent, "events": readMaps(from: batch)]
+    } catch {
+      return nil
     }
-    let items = readMaps(from: file)
-    try? "".write(to: file, atomically: true, encoding: .utf8)
-    return items
+  }
+
+  func acknowledgeBatch(_ id: String) -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    guard let dir = dirURL(), id.hasPrefix("pending_capture_"), id.hasSuffix(".jsonl"),
+          !id.contains("/") else { return false }
+    do {
+      try FileManager.default.removeItem(at: dir.appendingPathComponent(id))
+      return true
+    } catch {
+      return false
+    }
   }
 
   func readDiag() -> [[String: Any]] {

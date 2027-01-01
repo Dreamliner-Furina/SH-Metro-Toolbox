@@ -21,6 +21,8 @@ class PlannerPage extends StatelessWidget {
     final ctl = ToolboxScope.of(context);
     final d = ctl.state;
     final c = context.c;
+    final route = ctl.passRoute();
+    final valid = d.passInputMode == PassInputMode.manual || (route != null && route.stops > 0);
     final ev = ctl.evaluate();
     final hike = ctl.priceHikeComparison();
     final fare = ctl.passEffectiveFare();
@@ -40,68 +42,75 @@ class PlannerPage extends StatelessWidget {
       title: '次卡精算',
       showBack: true,
       children: [
-        AppCard(
-          padding: const EdgeInsets.all(LayoutToken.heroInset),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(child: Text('每月最省方案', style: AppText.plate.copyWith(color: c.label2))),
-                  if (ev.bestPlan.tier case final tier?)
-                    PillButton(
-                      label: '按此录卡',
-                      glyph: G.plus,
-                      onTap: () => openPassEditor(context, initialRides: tier.rides),
+        if (!valid)
+          const AppCard(
+            child: EmptyHint(glyph: G.route, title: '暂时不能估算', message: '请更换起止站，或选择手动输入均价'),
+          )
+        else
+          AppCard(
+            padding: const EdgeInsets.all(LayoutToken.heroInset),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text('每月最省方案', style: AppText.plate.copyWith(color: c.label2)),
                     ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              AnimatedSwitcher(
-                duration: context.reduceMotion ? Duration.zero : Motion.slow,
-                transitionBuilder: (child, a) => FadeTransition(
-                  opacity: a,
-                  child: SlideTransition(
-                    position: Tween(begin: const Offset(0, 0.3), end: Offset.zero).animate(a),
-                    child: child,
-                  ),
+                    if (ev.bestPlan.tier case final tier?)
+                      PillButton(
+                        label: '按此录卡',
+                        glyph: G.plus,
+                        onTap: () => openPassEditor(context, initialRides: tier.rides),
+                      ),
+                  ],
                 ),
-                child: Text(
-                  ev.bestPlan.title,
-                  key: ValueKey(ev.bestPlan.id),
-                  style: AppText.title.copyWith(color: c.label),
-                ),
-              ),
-              const SizedBox(height: Gap.x2),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Money(ev.bestPlan.total, size: LayoutToken.monthlyCost),
+                const SizedBox(height: 6),
+                AnimatedSwitcher(
+                  duration: context.reduceMotion ? Duration.zero : Motion.slow,
+                  transitionBuilder: (child, a) => FadeTransition(
+                    opacity: a,
+                    child: SlideTransition(
+                      position: Tween(begin: const Offset(0, 0.3), end: Offset.zero).animate(a),
+                      child: child,
                     ),
                   ),
-                  if (ev.savingsVsRegular > 0.05)
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        Text('比常规每月省', style: AppText.caption.copyWith(color: c.label2)),
-                        Money(ev.savingsVsRegular, size: 24, color: c.success),
-                        Text(
-                          '一年约 ¥${formatYuan(ev.annualSavingsVsRegular)}',
-                          style: AppText.caption.copyWith(color: c.label3, fontWeight: FontWeight.w400),
-                        ),
-                      ],
+                  child: Text(
+                    ev.bestPlan.title,
+                    key: ValueKey(ev.bestPlan.id),
+                    style: AppText.title.copyWith(color: c.label),
+                  ),
+                ),
+                const SizedBox(height: Gap.x2),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Money(ev.bestPlan.total, size: LayoutToken.monthlyCost),
+                      ),
                     ),
-                ],
-              ),
-              const TicketFold(),
-              Text(ev.bestPlan.detailNote, style: AppText.footnote.copyWith(color: c.label2)),
-            ],
+                    if (ev.savingsVsRegular > 0.05)
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text('比常规每月省', style: AppText.caption.copyWith(color: c.label2)),
+                          Money(ev.savingsVsRegular, size: 24, color: c.success),
+                          Text(
+                            '一年约 ¥${formatYuan(ev.annualSavingsVsRegular)}',
+                            style: AppText.caption.copyWith(color: c.label3, fontWeight: FontWeight.w400),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+                const TicketFold(),
+                Text(ev.bestPlan.detailNote, style: AppText.footnote.copyWith(color: c.label2)),
+              ],
+            ),
           ),
-        ),
         const SectionLabel('通勤参数'),
         AppCard(
           child: Column(
@@ -126,11 +135,11 @@ class PlannerPage extends StatelessWidget {
                             originLines: linesOf(d.passOriginName),
                             destLines: linesOf(d.passDestName),
                             onPickOrigin: () async {
-                              final s = await pickStation(context, title: '选择出发站', current: d.passOriginName);
+                              final s = await pickStation(context, title: '选择出发站', current: d.passOriginName, isOrigin: true);
                               if (s != null) ctl.setPassOrigin(s);
                             },
                             onPickDest: () async {
-                              final s = await pickStation(context, title: '选择到达站', current: d.passDestName);
+                              final s = await pickStation(context, title: '选择到达站', current: d.passDestName, origin: d.passOriginName);
                               if (s != null) ctl.setPassDest(s);
                             },
                             onSwap: ctl.swapPassStations,
@@ -138,10 +147,10 @@ class PlannerPage extends StatelessWidget {
                           const SizedBox(height: Gap.x2),
                           _StepRow(
                             label: '单程票价',
-                            value: '¥${formatYuan(fare)}',
+                            value: valid ? '¥${formatYuan(fare)}' : '待选站',
                             onStep: ctl.adjustPassFareOffset,
-                            canDec: d.passFareOffset > -5 && fare > 3,
-                            canInc: d.passFareOffset < 5,
+                            canDec: valid && d.passFareOffset > -5 && fare > 3,
+                            canInc: valid && d.passFareOffset < 5,
                           ),
                         ],
                       )
@@ -243,82 +252,115 @@ class PlannerPage extends StatelessWidget {
             ],
           ),
         ),
-        const SectionLabel('方案对比'),
-        AppCard(
-          child: Column(
-            children: [for (final p in ev.plans) _PlanRow(plan: p, best: p.id == ev.bestPlan.id, max: maxTotal)],
-          ),
-        ),
-        if (hike != null) ...[
-          const SectionLabel('2026 调价对冲'),
+        if (valid) ...[
+          const SectionLabel('上下浮动 4 次会怎样？'),
           AppCard(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Metric(label: '调价前每月', value: formatYuan(hike.oldTotal), unit: '元'),
-                    ),
-                    const SizedBox(width: Gap.x2),
-                    Expanded(
-                      child: Metric(label: '调价后常规', value: formatYuan(hike.newRegularTotal), unit: '元', color: c.warning),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: Gap.x3),
-                Text('换成最优方案后', style: AppText.footnote.copyWith(color: c.label2)),
-                const SizedBox(height: 4),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Text('对冲涨幅 ', style: AppText.body.copyWith(color: c.label)),
-                    RollingNumber('${hike.hedgePercent}', style: AppText.num(28), color: c.success),
-                    Text(' %', style: AppText.body.copyWith(color: c.label)),
-                    Expanded(
-                      child: Text(
-                        hike.netDelta <= 0 ? '反而每月省 ¥${formatYuan(-hike.netDelta)}' : '仍多花 ¥${formatYuan(hike.netDelta)}',
-                        textAlign: TextAlign.right,
-                        style: AppText.subhead.copyWith(color: hike.netDelta <= 0 ? c.success : c.warning),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: Gap.x2),
-                ProgressTrack(value: hike.hedgePercent / 100, color: c.success),
+                for (final rides in {(d.monthlyRides - 4).clamp(1, 150), d.monthlyRides, (d.monthlyRides + 4).clamp(1, 150)})
+                  Builder(
+                    builder: (_) {
+                      final best = rides == d.monthlyRides ? ev.bestPlan : ctl.evaluate(rides: rides).bestPlan;
+                      return AnimatedContainer(
+                        duration: context.reduceMotion ? Duration.zero : Motion.base,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 9),
+                        decoration: BoxDecoration(
+                          color: rides == d.monthlyRides ? c.accentSoft : null,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          children: [
+                            Text('$rides 次', style: AppText.subhead.copyWith(color: c.label2)),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(best.shortTitle, style: AppText.bodyStrong.copyWith(color: c.label)),
+                            ),
+                            Money(best.total, size: 19),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
               ],
             ),
           ),
-        ],
-        const SizedBox(height: Gap.x4),
-        Row(
-          children: [
-            Expanded(
-              child: MorphButton(
-                label: '保存为常用方案',
-                tone: ButtonTone.secondary,
-                successLabel: '已保存',
-                onPressed: () {
-                  ctl.saveCurrentProfile('');
-                  return true;
-                },
-              ),
+          const SectionLabel('方案对比'),
+          AppCard(
+            child: Column(
+              children: [for (final p in ev.plans) _PlanRow(plan: p, best: p.id == ev.bestPlan.id, max: maxTotal)],
             ),
-            const SizedBox(width: Gap.x2),
-            Expanded(
-              child: MorphButton(
-                label: '记录本月快照',
-                tone: ButtonTone.secondary,
-                successLabel: '已记录',
-                onPressed: () {
-                  ctl.recordCurrentPassSnapshot();
-                  return true;
-                },
+          ),
+          if (hike != null) ...[
+            const SectionLabel('2026 调价对冲'),
+            AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Metric(label: '调价前每月', value: formatYuan(hike.oldTotal), unit: '元'),
+                      ),
+                      const SizedBox(width: Gap.x2),
+                      Expanded(
+                        child: Metric(label: '调价后常规', value: formatYuan(hike.newRegularTotal), unit: '元', color: c.warning),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: Gap.x3),
+                  Text('换成最优方案后', style: AppText.footnote.copyWith(color: c.label2)),
+                  const SizedBox(height: 4),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text('对冲涨幅 ', style: AppText.body.copyWith(color: c.label)),
+                      RollingNumber('${hike.hedgePercent}', style: AppText.num(28), color: c.success),
+                      Text(' %', style: AppText.body.copyWith(color: c.label)),
+                      Expanded(
+                        child: Text(
+                          hike.netDelta <= 0 ? '反而每月省 ¥${formatYuan(-hike.netDelta)}' : '仍多花 ¥${formatYuan(hike.netDelta)}',
+                          textAlign: TextAlign.right,
+                          style: AppText.subhead.copyWith(color: hike.netDelta <= 0 ? c.success : c.warning),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: Gap.x2),
+                  ProgressTrack(value: hike.hedgePercent / 100, color: c.success),
+                ],
               ),
             ),
           ],
-        ),
+          const SizedBox(height: Gap.x4),
+          Row(
+            children: [
+              Expanded(
+                child: MorphButton(
+                  label: '保存为常用方案',
+                  tone: ButtonTone.secondary,
+                  successLabel: '已保存',
+                  onPressed: () {
+                    ctl.saveCurrentProfile('');
+                    return true;
+                  },
+                ),
+              ),
+              const SizedBox(width: Gap.x2),
+              Expanded(
+                child: MorphButton(
+                  label: '记录本月快照',
+                  tone: ButtonTone.secondary,
+                  successLabel: '已记录',
+                  onPressed: () {
+                    ctl.recordCurrentPassSnapshot();
+                    return true;
+                  },
+                ),
+              ),
+            ],
+          ),
+        ],
         if (d.savedProfiles.isNotEmpty) ...[
           const SectionLabel('常用方案'),
           AppCard(

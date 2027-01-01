@@ -15,10 +15,12 @@ import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
 import '../settings/settings_page.dart';
+import '../fleet/fleet_page.dart' show LineFleetPreview;
 import 'metro_map_canvas.dart';
 
 class MapPage extends StatefulWidget {
-  const MapPage({super.key, required this.bottomInset});
+  const MapPage({super.key, required this.bottomInset, this.onOpenFare});
+  final VoidCallback? onOpenFare;
   final double bottomInset;
   @override
   State<MapPage> createState() => _MapPageState();
@@ -34,6 +36,139 @@ class _MapPageState extends State<MapPage> {
   final _search = TextEditingController();
   GlobalKey? _target;
   int? _located;
+  final _mapKey = GlobalKey();
+  final _view = MetroMapMemory();
+
+  void _locateOnMap(int stationID) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    _search.clear();
+    setState(() {
+      _q = '';
+      _view.focusStation = stationID;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _mode != _MapMode.networkMap) return;
+      final node = _mapKey.currentContext;
+      if (node != null) {
+        Scrollable.ensureVisible(
+          node,
+          alignment: .38,
+          duration: context.reduceMotion ? Duration.zero : Motion.slow,
+          curve: Motion.standard,
+        );
+      }
+    });
+  }
+
+  // 只撤销这次实际变动的区间，混合选区中之前已点亮的部分保持原状。
+  void _applySegments(List<MetroTrackSegment> segments, {bool? checked}) {
+    if (segments.isEmpty) return;
+    final ctl = ToolboxScope.read(context);
+    final before = ctl.state.checkedInSegments.toSet();
+    final keys = segments.map((s) => s.key).toSet();
+    final add = checked ?? !keys.every(before.contains);
+    final changed = keys.where((k) => before.contains(k) != add).toList();
+    if (changed.isEmpty) return;
+    ctl.setSegmentCheckIns(changed, add);
+    final after = ctl.state.checkedInSegments;
+    final message = add ? '新增点亮 ${changed.length} 段' : '取消点亮 ${changed.length} 段';
+    context.toast(
+      keys.length == changed.length ? message : '选中 ${keys.length} 段，$message',
+      kind: add ? ToastKind.success : ToastKind.info,
+      action: ToastAction(
+        label: '撤销',
+        onTap: () {
+          // 期间若有新一笔路网编辑或还原备份，避免过期动作改写新状态。
+          if (!identical(after, ctl.state.checkedInSegments)) {
+            if (mounted) context.toast('路网已有新变化，已保留最新足迹', kind: ToastKind.info);
+            return;
+          }
+          ctl.setSegmentCheckIns(changed, !add);
+        },
+      ),
+    );
+  }
+
+  Future<void> _checkRange(int start, int end) async {
+    final line = _line;
+    final ctl = ToolboxScope.read(context);
+    final fm = ctl.fullMap;
+    final loop = fm.sections(line).where((s) => s.isLoop).firstOrNull;
+    List<MetroTrackSegment>? selected;
+    if (loop == null) {
+      selected = fm.linePathSegments(line, start, end);
+    } else {
+      final ids = loop.stationIDs;
+      final n = ids.length;
+      final from = ids.indexOf(start), to = ids.indexOf(end);
+      if (from < 0 || to < 0 || loop.segments.length != n) return;
+      final beforeChoice = ctl.state.checkedInSegments;
+      final checked = beforeChoice.toSet();
+      final arcs = <(String, List<MetroTrackSegment>)>[];
+      for (final step in [1, -1]) {
+        final path = <MetroTrackSegment>[];
+        for (var i = from; i != to; i = (i + step) % n) {
+          path.add(loop.segments[step == 1 ? i : (i - 1) % n]);
+        }
+        final next = fm.station(ids[(from + step) % n])!.name;
+        arcs.add((next, path));
+      }
+      selected = await openSheet<List<MetroTrackSegment>>(
+        context,
+        (ctx) => SheetBody(
+          title: '选择环线方向',
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(Gap.page, 0, Gap.page, Gap.x4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('${fm.station(start)!.name} → ${fm.station(end)!.name}', style: AppText.bodyStrong.copyWith(color: ctx.c.label)),
+                const SizedBox(height: Gap.x2),
+                for (final (next, path) in arcs) ...[
+                  Builder(
+                    builder: (_) {
+                      final count = path.where((s) => !checked.contains(s.key)).length;
+                      final km = path.fold<double>(0, (sum, s) => sum + s.distanceKm);
+                      return Pressable(
+                        onTap: () => Navigator.of(ctx).pop(path),
+                        child: Inset(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('下一站 · $next', style: AppText.headline.copyWith(color: ctx.c.label)),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${path.length} 段 · ${km.toStringAsFixed(1)} km · ${count > 0 ? '新增 $count 段' : '取消点亮 ${path.length} 段'}',
+                                style: AppText.subhead.copyWith(color: count > 0 ? ctx.c.accentText : ctx.c.danger),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                  const SizedBox(height: Gap.x2),
+                ],
+                PillButton(label: '取消', onTap: () => Navigator.of(ctx).pop()),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (!mounted || selected == null || _line != line || _rangeStart != start) return;
+      if (!identical(ctl.state.checkedInSegments, beforeChoice)) {
+        context.toast('路网已更新，请重新选择方向', kind: ToastKind.info);
+        return;
+      }
+    }
+    setState(() => _rangeStart = null);
+    if (selected.isEmpty) {
+      context.toast('所选两站之间没有可用区间', kind: ToastKind.info);
+      return;
+    }
+    _applySegments(selected);
+  }
 
   @override
   void dispose() {
@@ -60,7 +195,7 @@ class _MapPageState extends State<MapPage> {
         Scrollable.ensureVisible(
           node,
           alignment: station == null ? .15 : .42,
-          duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 460),
+          duration: context.reduceMotion ? Duration.zero : Motion.slow,
           curve: Motion.standard,
         );
       }
@@ -88,10 +223,19 @@ class _MapPageState extends State<MapPage> {
       return 2;
     }
 
-    searchHits.sort((a, b) => rank(a).compareTo(rank(b)));
+    searchHits.sort((a, b) {
+      final byRank = rank(a).compareTo(rank(b));
+      return byRank != 0 ? byRank : a.id.compareTo(b.id);
+    });
     final sections = fm.sections(_line);
     final targetSection = sections.where((s) => s.stationIDs.contains(_located)).firstOrNull;
-    void locate(FullMapStation s) => _showLine(s.lineIDs.contains(_line) ? _line : s.lineIDs.first, s.id);
+    void locate(FullMapStation s) {
+      if (_mode == _MapMode.networkMap) {
+        _locateOnMap(s.id);
+      } else {
+        _showLine(s.lineIDs.contains(_line) ? _line : s.lineIDs.first, s.id);
+      }
+    }
 
     return AppPage(
       title: '线路',
@@ -210,8 +354,12 @@ class _MapPageState extends State<MapPage> {
             if (searchHits.isNotEmpty) locate(searchHits.first);
           },
         ),
-        if (q.isNotEmpty && searchHits.isEmpty) const EmptyHint(glyph: G.search, title: '没有找到车站'),
-        if (searchHits.isNotEmpty)
+        // 始终占用一个 sliver 子项，输入文字时地图不会因列表索引变化而被销毁。
+        if (q.isEmpty)
+          const SizedBox.shrink()
+        else if (searchHits.isEmpty)
+          const EmptyHint(glyph: G.search, title: '没有找到车站')
+        else
           Column(
             children: [
               for (final s in searchHits.take(6))
@@ -258,7 +406,7 @@ class _MapPageState extends State<MapPage> {
         if (_mode == _MapMode.networkMap)
           Entrance(
             index: 0,
-            child: MetroMapCanvas(checked: checked, onJumpToStation: _showLine),
+            child: MetroMapCanvas(key: _mapKey, checked: checked, memory: _view, onJumpToStation: _showLine, onOpenFare: widget.onOpenFare),
           )
         else if (_mode == _MapMode.overview)
           Entrance(
@@ -322,17 +470,12 @@ class _MapPageState extends State<MapPage> {
                           tone: pct == 100 ? ButtonTone.danger : ButtonTone.secondary,
                           onTap: () async {
                             if (pct == 100 &&
-                                !await confirmRemoval(
-                                  context,
-                                  '清空${line.name}打卡',
-                                  message: '将取消 ${line.name} 全部区间的点亮状态，不影响已登记的乘车日志。',
-                                )) {
+                                !await confirmRemoval(context, '清空${line.name}打卡', message: '将取消 ${line.name} 全部区间的点亮状态，不影响已登记的乘车日志。')) {
                               return;
                             }
                             if (!context.mounted || _line != line.id) return;
                             setState(() => _rangeStart = null);
-                            ctl.setEntireLineCheckIn(_line, pct != 100);
-                            context.toast(pct == 100 ? '已清空 ${line.name}' : '${line.name} 全线点亮');
+                            _applySegments(fm.segments(_line), checked: pct != 100);
                           },
                         ),
                       ],
@@ -386,15 +529,14 @@ class _MapPageState extends State<MapPage> {
                       } else if (_rangeStart == sid) {
                         setState(() => _rangeStart = null);
                       } else {
-                        final (on, n) = ctl.toggleLineRangeCheckIn(_line, _rangeStart!, sid);
-                        context.toast(on ? '已点亮 $n 个区间' : '已取消 $n 个区间', kind: on ? ToastKind.success : ToastKind.info);
-                        setState(() => _rangeStart = null);
+                        _checkRange(_rangeStart!, sid);
                       }
                     },
                     onSegment: (key) => ctl.toggleSegmentCheckIn(key),
                   ),
                 ),
               ],
+              LineFleetPreview(line.name),
               const SizedBox(height: Gap.x4),
               MorphButton(
                 label: '清空全部路网打卡',
@@ -402,17 +544,17 @@ class _MapPageState extends State<MapPage> {
                 onPressed: checked.isEmpty
                     ? null
                     : () async {
-                        if (!await confirmRemoval(
-                              context,
-                              '清空全部路网打卡',
-                              message: '将重置全部 24 条线路的 ${checked.length} 个已点亮区间，此操作不可撤销。',
-                            ) ||
+                        if (!await confirmRemoval(context, '清空全部路网打卡', message: '将重置全部 24 条线路的 ${checked.length} 个已点亮区间，已登记的行程不会删除。') ||
                             !context.mounted) {
                           return false;
                         }
                         setState(() => _rangeStart = null);
                         ctl.clearAllMapCheckIns();
-                        context.toast('已清空全部路网打卡', kind: ToastKind.info);
+                        context.toast(
+                          '已清空全部路网打卡',
+                          kind: ToastKind.info,
+                          action: ToastAction(label: '撤销', onTap: () => ctl.setSegmentCheckIns(checked, true)),
+                        );
                         return false;
                       },
               ),
@@ -496,10 +638,7 @@ class _OverviewState extends State<_Overview> {
             children: [
               Text('24 条线路探索进度', style: AppText.subhead.copyWith(color: c.label2)),
               const Spacer(),
-              PillButton(
-                label: _byProgress ? '按进度排序' : '按线路排序',
-                onTap: () => setState(() => _byProgress = !_byProgress),
-              ),
+              PillButton(label: _byProgress ? '按进度排序' : '按线路排序', onTap: () => setState(() => _byProgress = !_byProgress)),
             ],
           ),
           const SizedBox(height: Gap.x2),
@@ -528,10 +667,7 @@ class _OverviewState extends State<_Overview> {
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.end,
                           children: [
-                            if (p == 100) ...[
-                              GlyphIcon(G.check, size: 13, color: c.success),
-                              const SizedBox(width: 2),
-                            ],
+                            if (p == 100) ...[GlyphIcon(G.check, size: 13, color: c.success), const SizedBox(width: 2)],
                             Text(
                               '$p%',
                               textAlign: TextAlign.right,
@@ -580,7 +716,11 @@ class _StationRail extends StatelessWidget {
     final rows = <Widget>[];
     for (var i = 0; i < ids.length; i++) {
       final st = fm.station(ids[i])!;
-      final prevSeg = i > 0 && i - 1 < section.segments.length ? section.segments[i - 1] : null;
+      final prevSeg = i == 0 && section.isLoop
+          ? section.segments.lastOrNull
+          : i > 0 && i - 1 < section.segments.length
+          ? section.segments[i - 1]
+          : null;
       final nextSeg = i < section.segments.length ? section.segments[i] : null;
       final litAbove = prevSeg != null && checked.contains(prevSeg.key);
       final litBelow = nextSeg != null && checked.contains(nextSeg.key);
@@ -603,7 +743,7 @@ class _StationRail extends StatelessWidget {
             ? node
             : TweenAnimationBuilder<double>(
                 key: target,
-                duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 1800),
+                duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 950),
                 tween: Tween(begin: 1, end: 0),
                 curve: const Interval(.35, 1, curve: Curves.easeOut),
                 builder: (_, t, child) => DecoratedBox(

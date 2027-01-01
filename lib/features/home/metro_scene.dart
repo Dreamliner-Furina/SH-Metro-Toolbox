@@ -49,12 +49,13 @@ class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
     if (context.reduceMotion) {
       _train.value = 1.0;
       _ambient.stop();
+      _departing = false;
     } else {
       if (_train.status == AnimationStatus.dismissed && _train.value == 0.0) {
         _train.animateTo(1.0, duration: const Duration(milliseconds: 1900), curve: Curves.linear);
       }
-      if (!_ambient.isAnimating) {
-        _ambient.repeat();
+      if (_ambient.isDismissed) {
+        _ambient.forward();
       }
     }
   }
@@ -67,7 +68,12 @@ class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
   }
 
   Future<void> _replay() async {
-    if (context.reduceMotion || _departing) return;
+    if (_departing) return;
+    if (context.reduceMotion) {
+      setState(() => _liveryIndex = (_liveryIndex + 1) % _liveries.length);
+      return;
+    }
+    if (_ambient.isCompleted) _ambient.forward(from: 0);
     Haptic.light();
     setState(() => _departing = true);
     await _train.animateTo(1.75, duration: const Duration(milliseconds: 820), curve: Curves.easeInCubic);
@@ -90,9 +96,10 @@ class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
     return RepaintBoundary(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: reduce ? null : _replay,
+        onTap: _replay,
         child: Semantics(
-          label: '上海地铁${livery.$1}列车驶过陆家嘴高架插画，轻点发车并切换涂装',
+          button: true,
+          label: '上海地铁${livery.$1}列车与陆家嘴，轻点切换涂装',
           child: ClipRSuperellipse(
             borderRadius: BorderRadius.circular(14),
             child: AspectRatio(
@@ -213,10 +220,7 @@ class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
                                           decoration: BoxDecoration(color: livery.$3, shape: BoxShape.circle),
                                         ),
                                         const SizedBox(width: 5),
-                                        Text(
-                                          '${livery.$1} · 轻点发车',
-                                          style: AppText.caption.copyWith(color: c.label2, fontSize: 10.5),
-                                        ),
+                                        Text('${livery.$1} · 轻点发车', style: AppText.caption.copyWith(color: c.label2, fontSize: 10.5)),
                                       ],
                                     ),
                                   ),
@@ -327,11 +331,10 @@ class _SceneAtmospherePainter extends CustomPainter {
       canvas.drawPath(
         cone,
         Paint()
-          ..shader = ui.Gradient.linear(
-            Offset(noseX, noseY),
-            Offset(noseX + beamLen, noseY),
-            [warm.withValues(alpha: beamAlpha), warm.withValues(alpha: 0)],
-          ),
+          ..shader = ui.Gradient.linear(Offset(noseX, noseY), Offset(noseX + beamLen, noseY), [
+            warm.withValues(alpha: beamAlpha),
+            warm.withValues(alpha: 0),
+          ]),
       );
       canvas.drawCircle(
         Offset(noseX, noseY + 0.5),
@@ -385,53 +388,58 @@ class MiniMetroRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = progress.clamp(0.0, 1.0);
     final c = context.c;
-    return SizedBox(
-      height: 18,
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final w = box.maxWidth;
-          final trainW = 46.0;
-          final x = ((w - trainW) * p).clamp(0.0, (w - trainW).clamp(0.0, double.infinity));
-          return Stack(
-            alignment: Alignment.bottomLeft,
-            children: [
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 2,
-                height: 2.5,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(color: c.elev2, borderRadius: BorderRadius.circular(2)),
-                ),
-              ),
-              Positioned(
-                left: 0,
-                bottom: 2,
-                width: (x + trainW * 0.85).clamp(0.0, w),
-                height: 2.5,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(color: color.withValues(alpha: 0.75), borderRadius: BorderRadius.circular(2)),
-                ),
-              ),
-              AnimatedPositioned(
-                duration: context.reduceMotion ? Duration.zero : Motion.slow,
-                curve: Motion.standard,
-                left: x,
-                bottom: 4,
-                width: trainW,
-                height: 12,
+    final reduce = context.reduceMotion;
+    return Semantics(
+      value: '${(p * 100).round()}%',
+      child: RepaintBoundary(
+        child: SizedBox(
+          height: 24,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final w = box.maxWidth;
+              final trainW = math.min(76.0, w);
+              return TweenAnimationBuilder<double>(
+                duration: reduce ? Duration.zero : const Duration(milliseconds: 480),
+                curve: Curves.easeOutCubic,
+                tween: Tween(begin: reduce ? p : 0, end: p),
                 child: Image.asset(
                   useGreenLivery ? 'assets/scenes/train_side_green.png' : 'assets/scenes/train_side.png',
+                  excludeFromSemantics: true,
                   fit: BoxFit.contain,
                   filterQuality: FilterQuality.medium,
-                  errorBuilder: (_, _, _) => Container(
-                    decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(4)),
-                  ),
+                  errorBuilder: (_, _, _) => ColoredBox(color: color),
                 ),
-              ),
-            ],
-          );
-        },
+                builder: (_, value, train) {
+                  final left = ((w - trainW) * value).clamp(0.0, w);
+                  return Stack(
+                    alignment: Alignment.bottomLeft,
+                    children: [
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 2,
+                        height: 3,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(color: c.elev2, borderRadius: BorderRadius.circular(2)),
+                        ),
+                      ),
+                      Positioned(
+                        left: 0,
+                        bottom: 2,
+                        width: w * value,
+                        height: 3,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
+                        ),
+                      ),
+                      Positioned(left: left, bottom: 5, width: trainW, height: trainW * 139 / 1040, child: train!),
+                    ],
+                  );
+                },
+              );
+            },
+          ),
+        ),
       ),
     );
   }

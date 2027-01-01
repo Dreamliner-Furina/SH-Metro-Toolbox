@@ -38,14 +38,15 @@ class _PassEditorState extends State<_PassEditor> {
     _price = preset != null ? PurchasedMetroPass.suggestedPrice(preset) : p.price;
     _act = p.isRegistered ? p.activationLocalDate : DateTime.now();
     _days = p.validDays;
-    // 无卡期间已有里程碑记录时，默认新卡从 0 开始重新计次，后续新登记自动计入次卡。
-    _resetPrePassLogs = !p.isRegistered && state.rideLogs.isNotEmpty;
+    // 默认保留历史。有效期前后的行程由统计层自动排除。
+    _resetPrePassLogs = false;
   }
 
   @override
   Widget build(BuildContext context) {
     final ctl = ToolboxScope.read(context);
     final registered = ctl.state.purchasedPass.isRegistered;
+    final shCount = ctl.state.rideLogs.where((r) => r.cityId == 'SH').length;
     final c = context.c;
     const tiers = [35, 45, 60, 90];
     return SheetBody(
@@ -136,15 +137,15 @@ class _PassEditorState extends State<_PassEditor> {
               const SizedBox(height: Gap.x3),
               ToggleRow(
                 title: '这是一张新卡',
-                subtitle: '旧卡自动生成留存卡，并清空当前乘车记录',
+                subtitle: '归档旧卡有效期内的上海行程，保留其他行程',
                 value: _startFresh,
                 onChanged: (v) => setState(() => _startFresh = v),
               ),
             ] else if (ctl.state.rideLogs.isNotEmpty) ...[
               const SizedBox(height: Gap.x3),
               ToggleRow(
-                title: '从新卡开始重新计次',
-                subtitle: '清空无卡期间的 ${ctl.state.rideLogs.length} 笔记录（已点亮路网足迹保留），后续新乘车将同步计入此卡',
+                title: '清除以往上海记录',
+                subtitle: '默认只统计有效期内的上海行程。开启将删除已有的 $shCount 笔上海记录，保留点亮的足迹。',
                 value: _resetPrePassLogs,
                 onChanged: (v) => setState(() => _resetPrePassLogs = v),
               ),
@@ -155,6 +156,11 @@ class _PassEditorState extends State<_PassEditor> {
               glyph: G.check,
               successLabel: '已保存',
               onPressed: () async {
+                if (!registered &&
+                    _resetPrePassLogs &&
+                    (!await confirmRemoval(context, '清除 $shCount 笔上海记录', message: '保留历史也能按次卡有效期统计。删除后无法恢复。') || !context.mounted)) {
+                  return false;
+                }
                 ctl.updatePurchasedPass(
                   totalRides: _rides,
                   price: _price,
@@ -163,7 +169,7 @@ class _PassEditorState extends State<_PassEditor> {
                   resetRideLogs: registered ? _startFresh : _resetPrePassLogs,
                   archivePreviousFirst: registered && _startFresh,
                 );
-                await Future<void>.delayed(const Duration(milliseconds: 520));
+
                 if (context.mounted) Navigator.of(context).pop();
                 return true;
               },
@@ -174,12 +180,7 @@ class _PassEditorState extends State<_PassEditor> {
                 label: '清除当前次卡与乘车记录',
                 tone: ButtonTone.danger,
                 onPressed: () async {
-                  if (!await confirmRemoval(
-                        context,
-                        '清除次卡及乘车记录',
-                        message: '当前次卡与未归档的乘车日志将被清空，建议先在「次卡留存」保存纪念卡。',
-                      ) ||
-                      !context.mounted) {
+                  if (!await confirmRemoval(context, '清除次卡及乘车记录', message: '将移除本卡及有效期内的上海记录。其他城市和有效期外的记录保留。') || !context.mounted) {
                     return false;
                   }
                   ctl.resetPurchasedPass();

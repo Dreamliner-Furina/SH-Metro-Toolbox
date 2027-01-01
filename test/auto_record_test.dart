@@ -58,16 +58,8 @@ void main() {
 
     final exitTs = t0 + 45 * 60 * 1000;
     final rExit = ctl.ingestAutoCaptureEvents([
-      AutoCaptureRawEvent(
-        timestamp: exitTs,
-        packageName: 'com.miui.tsmclient',
-        text: '上海公共交通卡 · 人民广场-世纪大道 扣款 ¥3.00 余额 42.00元',
-      ),
-      AutoCaptureRawEvent(
-        timestamp: exitTs + 15 * 1000,
-        packageName: 'com.miui.tsmclient',
-        text: '上海公共交通卡 · 人民广场到世纪大道 实付 3.00元',
-      ),
+      AutoCaptureRawEvent(timestamp: exitTs, packageName: 'com.miui.tsmclient', text: '上海公共交通卡 · 人民广场-世纪大道 扣款 ¥3.00 余额 42.00元'),
+      AutoCaptureRawEvent(timestamp: exitTs + 15 * 1000, packageName: 'com.miui.tsmclient', text: '上海公共交通卡 · 人民广场到世纪大道 实付 3.00元'),
     ]);
     expect(rExit.autoLogged.length, 1);
     expect(ctl.state.rideLogs.length, 1);
@@ -95,11 +87,7 @@ void main() {
     ctl.setAutoRecordMode(AutoRecordMode.auto);
 
     final res = ctl.ingestAutoCaptureEvents(const [
-      AutoCaptureRawEvent(
-        timestamp: 1767230000000,
-        packageName: 'com.miui.tsmclient',
-        text: '贵阳轨道交通 · 喷水池-林城西路 扣款 ¥4.00',
-      ),
+      AutoCaptureRawEvent(timestamp: 1767230000000, packageName: 'com.miui.tsmclient', text: '贵阳轨道交通 · 喷水池-林城西路 扣款 ¥4.00'),
     ]);
     expect(res.autoLogged.length, 1);
     expect(ctl.state.rideLogs.first.cityId, 'GY');
@@ -152,11 +140,7 @@ void main() {
     );
 
     final res = ctl.ingestAutoCaptureEvents(const [
-      AutoCaptureRawEvent(
-        timestamp: 1767240000000,
-        packageName: 'com.tencent.mm',
-        text: '微信支付凭证：上海地铁乘车码 付款4.00元',
-      ),
+      AutoCaptureRawEvent(timestamp: 1767240000000, packageName: 'com.tencent.mm', text: '微信支付凭证：上海地铁乘车码 付款4.00元'),
     ]);
     expect(res.autoLogged, isEmpty);
     expect(res.addedPending, 1);
@@ -186,6 +170,56 @@ void main() {
     expect(ret.first.reasonTag, '一键返程');
   });
 
+  test('同里程直达优先，可比较换乘更少的线路', () {
+    final net = _makeController().network;
+    int id(String name) => net.stationID(name)!;
+    expect(net.shortestRoute(id('中山公园'), id('上海体育馆'))!.transferCount, 0);
+    final short = net.shortestRoute(id('莘庄'), id('龙华'))!;
+    final fewer = net.fewestTransfersRoute(id('莘庄'), id('龙华'))!;
+    expect(fewer.transferCount, lessThan(short.transferCount));
+    expect(fewer.distanceKm, greaterThan(short.distanceKm));
+  });
+
+  test('车型图资源与跨城市同号车辆独立存储', () {
+    final ctl = _makeController();
+    for (final city in CityFleetDatabase.supportedFleetCities) {
+      for (final s in CityFleetDatabase.seriesForCity(city)) {
+        expect(File('assets/train_heads/${s.headAssetName}.png').existsSync(), isTrue, reason: s.id);
+        expect(CityFleetDatabase.cityForModel(s.id), city);
+      }
+    }
+    ctl.checkInTrain('18001', '18A01', '18号线');
+    ctl.checkInTrain('18001', 'GZ18D', '18号线', cityId: 'GZ');
+    ctl.updateTrainNote('18001', '广州', cityId: 'GZ');
+    expect(ctl.trainCheckIn('18001')!.note, isEmpty);
+    expect(ctl.trainCheckIn('18001', cityId: 'GZ')!.note, '广州');
+  });
+
+  test('端侧排序有样本才启用，关闭释放，手动清空的足迹重载不回填', () {
+    final ctl = _makeController();
+    final now = DateTime.now();
+    for (var i = 15; i > 0; i--) {
+      ctl.addRideRecord(
+        originName: '人民广场',
+        destName: i.isEven ? '张江高科' : '世纪大道',
+        dateMillis: now.subtract(Duration(days: i)).millisecondsSinceEpoch,
+        singleFare: 4,
+        hasBusBefore: false,
+        hasBusAfter: false,
+        busFare: 2,
+      );
+    }
+    ctl.predictDestinations(origin: '人民广场');
+    expect(ctl.rankerReady, isTrue);
+    ctl.setRecommendations(personalized: false);
+    ctl.predictDestinations(origin: '人民广场');
+    expect(ctl.rankerReady, isFalse);
+    ctl.clearAllMapCheckIns();
+    final backup = ctl.encodeBackup().$1;
+    ctl.restoreBackup(ctl.inspectBackup(backup).$1);
+    expect(ctl.state.checkedInSegments, isEmpty);
+  });
+
   testWidgets('AutoRecordPage simulation, multi-city Fleet switcher & HomePage pending banner work smoothly', (tester) async {
     final ctl = _makeController();
     ctl.setAutoRecordMode(AutoRecordMode.semiAuto);
@@ -204,21 +238,19 @@ void main() {
     // 1) 进入设置 -> 自动记录行程（实验性），模拟出站通知
     await tester.tap(find.bySemanticsLabel('设置'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('自动记录行程（实验性）'),
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
+    await tester.scrollUntilVisible(find.text('自动记录行程（实验性）'), 200, scrollable: find.byType(Scrollable).last);
     await tester.tap(find.text('自动记录行程（实验性）'));
     await tester.pumpAndSettle();
 
     expect(find.text('实验性引擎'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('沪：人民广场→世纪大道'),
-      300,
-      scrollable: find.byType(Scrollable).last,
-    );
+    await tester.scrollUntilVisible(find.text('沪：人民广场→世纪大道'), 300, scrollable: find.byType(Scrollable).last);
     await tester.tap(find.text('沪：人民广场→世纪大道'));
+    await tester.pumpAndSettle();
+    expect(ctl.state.pendingAutoRides, isEmpty);
+    expect(ctl.state.rideLogs, isEmpty);
+    ctl.ingestAutoCaptureEvents([
+      AutoCaptureRawEvent(timestamp: nowMillis(), packageName: 'com.miui.tsmclient', text: '上海地铁 已出站 人民广场 → 世纪大道 扣款 4.00元'),
+    ]);
     await tester.pumpAndSettle();
     expect(ctl.state.pendingAutoRides.length, 1);
 

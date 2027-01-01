@@ -17,23 +17,36 @@ import '../planner/planner_page.dart';
 import '../policy/policy_page.dart';
 import '../ride_log/ride_log_page.dart';
 import '../settings/settings_page.dart';
+import '../fleet/fleet_page.dart' show LineFleetPreview;
 
-class FarePage extends StatelessWidget {
+class FarePage extends StatefulWidget {
   const FarePage({super.key, required this.bottomInset});
   final double bottomInset;
+  @override
+  State<FarePage> createState() => _FarePageState();
+}
+
+class _FarePageState extends State<FarePage> {
+  bool _preferFewer = false;
 
   @override
   Widget build(BuildContext context) {
     final ctl = ToolboxScope.of(context);
     final d = ctl.state;
     final c = context.c;
-    final route = ctl.calcRoute();
+    final shortest = ctl.calcRoute();
+    final fewer = shortest == null ? null : ctl.network.fewestTransfersRoute(shortest.originID, shortest.destinationID);
+    final canCompare = shortest != null && fewer != null && fewer.transferCount < shortest.transferCount;
+    final route = _preferFewer && canCompare ? fewer : shortest;
     final fare = ctl.calcEffectiveFare();
-    final delta = route == null ? 0 : route.fare2026 - route.fareOld;
+    final delta = shortest == null ? 0 : shortest.fare2026 - shortest.fareOld;
+    final pinned = d.pinnedRoutes.any((q) => q.originName == d.calcOriginName && q.destName == d.calcDestName);
     // 月度参考联动精算页设置的月乘车次数（默认 44 次）
     final refRides = d.monthlyRides;
     final ref = ctl.engine.evaluate(d, rides: refRides, fare: fare.toDouble());
-    final estMinutes = route == null ? 0 : (route.distanceKm / 34.0 * 60 + route.stops * 0.55 + route.transferCount * 4.0).round().clamp(2, 240);
+    final estMinutes = route == null
+        ? 0
+        : (route.distanceKm / 34.0 * 60 + route.stops * 0.55 + route.transferCount * 4.0).round().clamp(2, 240);
 
     List<(String, Color)> linesOf(String stationName) {
       final sid = ctl.fullMap.stationID(stationName);
@@ -50,7 +63,8 @@ class FarePage extends StatelessWidget {
 
     return AppPage(
       title: '票价',
-      bottomInset: bottomInset,
+      revealKey: (d.calcOriginName, d.calcDestName),
+      bottomInset: widget.bottomInset,
       actions: [SettingsAction(onTap: () => pushPage(context, (_) => const SettingsPage()))],
       children: [
         _LocationQuickStrip(
@@ -58,36 +72,23 @@ class FarePage extends StatelessWidget {
           locating: ctl.isLocating,
           currentOrigin: d.calcOriginName,
           onRefresh: () async {
-            final res = await ctl.refreshCompositeLocation(requestPermissionIfNeeded: true, allowIpFallback: true);
+            final res = await ctl.refreshCompositeLocation(requestPermissionIfNeeded: true);
             if (!context.mounted) return;
             if (res == null) {
-              context.toast('未能获取定位，请检查系统定位权限', kind: ToastKind.info);
-            } else if (res.city.id == 'SH' && res.nearestStation != null && ctl.network.stationID(res.nearestStation!.name) != null) {
-              final near = res.nearestStation!.name;
-              var dest = d.calcDestName;
-              if (dest == near) {
-                final pred = ctl.predictDestinations(cityId: 'SH', origin: near, limit: 1);
-                if (pred.isNotEmpty) dest = pred.first.stationName;
-              }
-              ctl.setCalcRoute(near, dest);
-              context.toast('已定位到最近车站：$near');
-            } else {
-              context.toast('当前位于 ${res.shortLabel}', kind: ToastKind.info);
+              context.toast('未获取到位置，可直接输入站名', kind: ToastKind.info);
+            } else if (ctl.nearestShanghaiStation == null) {
+              context.toast('${res.shortLabel} · 本页仅估算上海计价网', kind: ToastKind.info);
             }
           },
-          onUseNearest: liveLoc != null &&
-                  liveLoc.city.id == 'SH' &&
-                  liveLoc.nearestStation != null &&
-                  liveLoc.nearestStation!.name != d.calcOriginName &&
-                  ctl.network.stationID(liveLoc.nearestStation!.name) != null
+          onUseNearest: ctl.nearestShanghaiStation != null && ctl.nearestShanghaiStation != d.calcOriginName
               ? () {
-                  final near = liveLoc.nearestStation!.name;
-                  var dest = d.calcDestName;
-                  if (dest == near) {
-                    final pred = ctl.predictDestinations(cityId: 'SH', origin: near, limit: 1);
-                    if (pred.isNotEmpty) dest = pred.first.stationName;
+                  final near = ctl.nearestShanghaiStation;
+                  if (near == null) return;
+                  if (near == ctl.state.calcDestName) {
+                    ctl.swapCalcStations();
+                  } else {
+                    ctl.setCalcOrigin(near);
                   }
-                  ctl.setCalcRoute(near, dest);
                 }
               : null,
         ),
@@ -98,11 +99,11 @@ class FarePage extends StatelessWidget {
           originLines: linesOf(d.calcOriginName),
           destLines: linesOf(d.calcDestName),
           onPickOrigin: () async {
-            final s = await pickStation(context, title: '选择出发站', current: d.calcOriginName);
+            final s = await pickStation(context, title: '选择出发站', current: d.calcOriginName, isOrigin: true);
             if (s != null) ctl.setCalcOrigin(s);
           },
           onPickDest: () async {
-            final s = await pickStation(context, title: '选择到达站', current: d.calcDestName);
+            final s = await pickStation(context, title: '选择到达站', current: d.calcDestName, origin: d.calcOriginName);
             if (s != null) ctl.setCalcDest(s);
           },
           onSwap: ctl.swapCalcStations,
@@ -110,7 +111,11 @@ class FarePage extends StatelessWidget {
         const SizedBox(height: Gap.x3),
         if (route == null || route.stops == 0)
           AppCard(
-            child: EmptyHint(glyph: G.route, title: route == null ? '暂无可用路线' : '请选择不同的起止站'),
+            child: EmptyHint(
+              glyph: G.route,
+              title: d.calcOriginName == d.calcDestName ? '请选择不同的起止站' : '当前计价网没有这条路线',
+              message: '点击上方站名即可重选',
+            ),
           )
         else ...[
           AppCard(
@@ -120,8 +125,20 @@ class FarePage extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Text('单程票价', style: AppText.plate.copyWith(color: c.label2)),
-                    const Spacer(),
+                    Expanded(
+                      child: Text('单程票价', style: AppText.plate.copyWith(color: c.label2)),
+                    ),
+                    PillButton(
+                      label: pinned ? '已固定' : '固定路线',
+                      glyph: pinned ? G.check : G.plus,
+                      onTap: () {
+                        ctl.togglePin(d.calcOriginName, d.calcDestName, d.calcFareOffset);
+                        context.toast(
+                          pinned ? '已取消固定' : '已固定到首页',
+                          action: ToastAction(label: '撤销', onTap: () => ctl.togglePin(d.calcOriginName, d.calcDestName, d.calcFareOffset)),
+                        );
+                      },
+                    ),
                     Transform.translate(
                       offset: const Offset(10, 0),
                       child: Pressable(
@@ -176,18 +193,30 @@ class FarePage extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _Fact(value: '~$estMinutes', unit: '分', label: '约在途', align: CrossAxisAlignment.start),
-                    _Fact(value: route.distanceKm.toStringAsFixed(1), unit: 'km', label: '最短里程', align: CrossAxisAlignment.center),
-                    _Fact(value: '${route.stops}', unit: '站', label: '途经', align: CrossAxisAlignment.center),
+                    _Fact(value: '~$estMinutes', unit: '分', label: '估算在途', align: CrossAxisAlignment.start),
+                    _Fact(value: route.distanceKm.toStringAsFixed(1), unit: 'km', label: '本程里程', align: CrossAxisAlignment.center),
+                    _Fact(value: '${route.stops}', unit: '站', label: '乘坐', align: CrossAxisAlignment.center),
                     _Fact(value: '${route.transferCount}', unit: '次', label: '换乘', align: CrossAxisAlignment.center),
-                    _Fact(value: '¥${route.fareOld}', unit: '', label: '调价前', align: CrossAxisAlignment.end),
+                    _Fact(value: '¥${shortest!.fareOld}', unit: '', label: '调价前', align: CrossAxisAlignment.end),
                   ],
                 ),
                 const TicketFold(),
-                _RouteStrip(route: route, network: ctl.network),
+                if (canCompare) ...[
+                  Segmented<bool>(
+                    segments: const [(false, '里程最短'), (true, '换乘最少')],
+                    value: _preferFewer,
+                    onChanged: (v) => setState(() => _preferFewer = v),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '少换 ${shortest.transferCount - fewer.transferCount} 次，多行 ${((fewer.distanceKm - shortest.distanceKm) * 1000).round()} 米 · 票价按最短里程估算',
+                    style: AppText.footnote.copyWith(color: c.label2),
+                  ),
+                ],
+                _RouteStrip(key: ObjectKey(route), route: route, network: ctl.network),
                 () {
                   final virtualHits = <String>[
-                    for (final sid in route.stationIDs)
+                    for (final sid in route.transferStationIDs)
                       if (ctl.network.station(sid)?.name case final n? when MetroTrivia.virtualTransferStations.contains(n)) n,
                   ];
                   if (virtualHits.isEmpty || route.transferCount == 0) return const SizedBox.shrink();
@@ -202,7 +231,7 @@ class FarePage extends StatelessWidget {
                           const SizedBox(width: 6),
                           Expanded(
                             child: Text(
-                              '途经虚拟换乘站（${virtualHits.join(' / ')}）：30 分钟内出站换乘连续计费，计次票仅扣 1 次。',
+                              '在${virtualHits.join('、')}换线，部分线路需出站换乘，请留意站内指引。',
                               style: AppText.caption.copyWith(color: c.accentText, height: 1.4),
                             ),
                           ),
@@ -213,6 +242,44 @@ class FarePage extends StatelessWidget {
                 }(),
               ],
             ),
+          ),
+          const SizedBox(height: Gap.x3),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: MorphButton(
+                  label: '次卡精算',
+                  glyph: G.chart,
+                  onPressed: () async {
+                    ctl.applyCalcRouteToPassPlanner();
+                    await pushPage(context, (_) => const PlannerPage());
+                    return false;
+                  },
+                ),
+              ),
+              const SizedBox(width: Gap.x2),
+              Expanded(
+                flex: 2,
+                child: MorphButton(
+                  label: '登记此程',
+                  tone: ButtonTone.secondary,
+                  onPressed: () async {
+                    await pushPage(
+                      context,
+                      (_) => RideLogPage(
+                        initialOrigin: d.calcOriginName,
+                        initialDest: d.calcDestName,
+                        fareOffset: d.calcFareOffset,
+                        initialLineNames: [for (final leg in route.segments) ctl.network.line(leg.lineID)!.name],
+                        initialViaStationNames: [for (final id in route.transferStationIDs) ctl.network.station(id)!.name],
+                      ),
+                    );
+                    return false;
+                  },
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: Gap.x3),
           AppCard(
@@ -248,40 +315,49 @@ class FarePage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: Gap.x3),
-          Row(
-            children: [
-              Expanded(
-                flex: 3,
-                child: MorphButton(
-                  label: '次卡精算',
-                  glyph: G.chart,
-                  onPressed: () async {
-                    ctl.applyCalcRouteToPassPlanner();
-                    await pushPage(context, (_) => const PlannerPage());
-                    return false;
-                  },
-                ),
-              ),
-              const SizedBox(width: Gap.x2),
-              Expanded(
-                flex: 2,
-                child: MorphButton(
-                  label: '登记此程',
-                  tone: ButtonTone.secondary,
-                  onPressed: () async {
-                    await pushPage(
-                      context,
-                      (_) => RideLogPage(initialOrigin: d.calcOriginName, initialDest: d.calcDestName, fareOffset: d.calcFareOffset),
-                    );
-                    return false;
-                  },
-                ),
-              ),
-            ],
+        ],
+        if (d.pinnedRoutes.isNotEmpty) ...[
+          const SectionLabel('固定路线'),
+          _RouteChips(
+            routes: [for (final q in d.pinnedRoutes) (q.originName, q.destName)],
+            onTap: (o, t) => ctl.setCalcRoute(o, t, d.pinnedRoutes.firstWhere((q) => q.originName == o && q.destName == t).fareOffset),
           ),
         ],
         if (smartDests.isNotEmpty) ...[
-          const SectionLabel('智能目的地 · 结合位置与节律'),
+          SectionLabel(
+            '从${d.calcOriginName}出发',
+            trailing: Pressable(
+              semanticLabel: '了解选站建议',
+              onTap: () => openSheet<void>(
+                context,
+                (_) => SheetBody(
+                  title: '建议是怎么来的？',
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(Gap.page, 0, Gap.page, Gap.x5),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          !d.preferences.personalized ? '个性化已关闭，只推荐同线换乘站和常用枢纽。' : '根据出发站、时段、乘车记录、固定路线和近期查询推荐。到达一站后的 10 小时内，也会考虑返程。',
+                          style: AppText.body.copyWith(color: c.label),
+                        ),
+                        const SizedBox(height: Gap.x2),
+                        Text(
+                          ctl.rankerReady ? '本机神经网络已参与排序。只学习已登记的行程，不上传记录。' : '目前使用规则排序。可在设置中管理个性化和本机学习。',
+                          style: AppText.footnote.copyWith(color: c.label2),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              child: SizedBox(
+                width: Gap.hit,
+                height: Gap.hit,
+                child: Center(child: GlyphIcon(G.info, size: 16, color: c.label2)),
+              ),
+            ),
+          ),
           Wrap(
             spacing: Gap.x2,
             runSpacing: Gap.x2,
@@ -296,7 +372,12 @@ class FarePage extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(s.stationName, style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w600)),
+                        Flexible(
+                          child: Text(
+                            s.stationName,
+                            style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w600),
+                          ),
+                        ),
                         const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
@@ -331,8 +412,7 @@ class FarePage extends StatelessWidget {
           ),
           _RouteChips(
             routes: [for (final q in d.recentQueries.take(8)) (q.originName, q.destName)],
-            onTap: (o, t) =>
-                ctl.setCalcRoute(o, t, d.recentQueries.firstWhere((q) => q.originName == o && q.destName == t).fareOffset),
+            onTap: (o, t) => ctl.setCalcRoute(o, t, d.recentQueries.firstWhere((q) => q.originName == o && q.destName == t).fareOffset),
           ),
         ],
       ],
@@ -359,9 +439,7 @@ class _LocationQuickStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     final loc = location;
-    final label = locating
-        ? '正在定位附近车站…'
-        : (loc != null ? loc.shortLabel : '点此开启 GPS / IP 复合定位，默认就近选站');
+    final label = locating ? '正在定位附近车站…' : (loc != null ? loc.shortLabel : '查找附近车站 · 仅在本机匹配');
     return AppCard(
       padding: const EdgeInsets.symmetric(horizontal: Gap.x3, vertical: Gap.x2),
       child: Row(
@@ -383,14 +461,17 @@ class _LocationQuickStrip extends StatelessWidget {
               style: AppText.footnote.copyWith(color: loc == null ? c.label2 : c.label, fontWeight: FontWeight.w500),
             ),
           ),
-          if (onUseNearest != null) ...[
+          if (onUseNearest != null && !locating) ...[
             const SizedBox(width: Gap.x1),
             Pressable(
               onTap: onUseNearest,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                 decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(10) as OutlinedBorder),
-                child: Text('设为出发', style: AppText.caption.copyWith(color: c.accentText, fontWeight: FontWeight.w600)),
+                child: Text(
+                  '设为出发',
+                  style: AppText.caption.copyWith(color: c.accentText, fontWeight: FontWeight.w600),
+                ),
               ),
             ),
           ],
@@ -399,8 +480,8 @@ class _LocationQuickStrip extends StatelessWidget {
             onTap: locating ? null : onRefresh,
             semanticLabel: '刷新定位',
             child: SizedBox(
-              width: 34,
-              height: 34,
+              width: Gap.hit,
+              height: 36,
               child: Center(child: GlyphIcon(G.sync, size: 15, color: c.accentText)),
             ),
           ),
@@ -489,7 +570,7 @@ class _Fact extends StatelessWidget {
 
 /// 轨道按区间数等比分配，换乘站共用一个节点。
 class _RouteStrip extends StatelessWidget {
-  const _RouteStrip({required this.route, required this.network});
+  const _RouteStrip({super.key, required this.route, required this.network});
   final MetroRouteResult route;
   final MetroCompactNetwork network;
 
@@ -521,10 +602,9 @@ class _RouteStrip extends StatelessWidget {
           child: TweenAnimationBuilder<double>(
             key: ValueKey((route.originID, route.destinationID)),
             tween: Tween(begin: 0, end: 1),
-            duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 820),
+            duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 390),
             curve: Curves.easeInOutCubic,
-            builder: (_, t, _) =>
-                CustomPaint(size: const Size(double.infinity, 20), painter: _JourneyPainter(route, colors, context.c, t)),
+            builder: (_, t, _) => CustomPaint(size: const Size(double.infinity, 20), painter: _JourneyPainter(route, colors, context.c, t)),
           ),
         ),
         ...rows,
@@ -582,14 +662,7 @@ class _JourneyPainter extends CustomPainter {
 }
 
 class _Leg extends StatefulWidget {
-  const _Leg({
-    super.key,
-    required this.stations,
-    required this.lineID,
-    required this.network,
-    required this.color,
-    required this.label,
-  });
+  const _Leg({super.key, required this.stations, required this.lineID, required this.network, required this.color, required this.label});
   final List<MetroStation> stations;
   final int lineID;
   final MetroCompactNetwork network;
@@ -685,6 +758,7 @@ class _LegState extends State<_Leg> {
                               ),
                         ],
                       ),
+                    LineFleetPreview(widget.network.line(widget.lineID)!.name),
                   ],
                 ),
         ),

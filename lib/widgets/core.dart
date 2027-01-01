@@ -94,6 +94,7 @@ class _PressableState extends State<Pressable> with SingleTickerProviderStateMix
       builder: (_, child) => Transform.scale(scale: _c.value, child: child),
       child: widget.child,
     );
+    if (context.reduceMotion) child = widget.child;
     if (widget.elastic && enabled && !context.reduceMotion) {
       child = ElasticPress(child: child);
     }
@@ -137,11 +138,7 @@ class _PressableState extends State<Pressable> with SingleTickerProviderStateMix
             onTapUp: enabled ? (_) => _to(1, Motion.gentle) : null,
             onTap: widget.onTap == null ? null : _activate,
             onLongPress: widget.onLongPress,
-            child: AnimatedOpacity(
-              duration: context.reduceMotion ? Duration.zero : Motion.base,
-              opacity: enabled ? 1 : 0.38,
-              child: child,
-            ),
+            child: AnimatedOpacity(duration: context.reduceMotion ? Duration.zero : Motion.base, opacity: enabled ? 1 : 0.38, child: child),
           ),
         ),
       ),
@@ -170,9 +167,7 @@ class Glass extends StatelessWidget {
       style: LiquidGlassStyle.regular(context.colorScheme),
       borderRadius: BorderRadius.circular(radius),
       pressed: pressed,
-      shadows: [
-        BoxShadow(color: c.isDark ? const Color(0x55000000) : const Color(0x1A000000), blurRadius: 18, offset: const Offset(0, 6)),
-      ],
+      shadows: [BoxShadow(color: c.isDark ? const Color(0x55000000) : const Color(0x1A000000), blurRadius: 18, offset: const Offset(0, 6))],
       child: child,
     );
   }
@@ -306,6 +301,8 @@ class RollingNumber extends StatelessWidget {
     final s = style.copyWith(color: color ?? context.c.label);
     if (context.reduceMotion) return Text(text, style: s);
     final chars = text.split('');
+    final split = text.contains('.') ? text.indexOf('.') : chars.length;
+    final numeric = double.tryParse(text.replaceAll(',', ''));
     return Semantics(
       label: text,
       excludeSemantics: true,
@@ -316,7 +313,7 @@ class RollingNumber extends StatelessWidget {
         children: [
           for (var i = 0; i < chars.length; i++)
             _isDigit(chars[i])
-                ? _Digit(key: ValueKey('d${chars.length - i}'), char: chars[i], style: s, place: chars.length - 1 - i)
+                ? _Digit(key: ValueKey(split - i), char: chars[i], style: s, place: math.max(0, split - 1 - i), number: numeric)
                 : Text(chars[i], style: s),
         ],
       ),
@@ -327,7 +324,8 @@ class RollingNumber extends StatelessWidget {
 }
 
 class _Digit extends StatefulWidget {
-  const _Digit({super.key, required this.char, required this.style, required this.place});
+  const _Digit({super.key, required this.char, required this.style, required this.place, required this.number});
+  final double? number;
   final int place;
   final String char;
   final TextStyle style;
@@ -347,11 +345,17 @@ class _DigitState extends State<_Digit> with SingleTickerProviderStateMixin {
     if (old.char != widget.char) {
       _from = _c.value < .45 ? _from : old.char;
       _to = widget.char;
-      _up = widget.char.compareTo(old.char) > 0;
+      final wasUp = _up;
+      _up = widget.number != null && old.number != null ? widget.number! > old.number! : widget.char.compareTo(old.char) > 0;
+      if (_to == _from) {
+        _c.value = 1;
+        return;
+      }
+      final velocity = wasUp == _up ? _c.velocity.clamp(0.0, 6.0) : 0.0;
       _c.value = 0;
       // 高位稍慢，快速连按时沿用当前占比更高的字形。
       final mass = 1.0 + math.min(4, widget.place) * .16;
-      _c.animateWith(SpringSimulation(SpringDescription.withDampingRatio(mass: mass, stiffness: 500, ratio: .84), 0, 1, 0));
+      _c.animateWith(SpringSimulation(SpringDescription.withDampingRatio(mass: mass, stiffness: 590, ratio: .91), 0, 1, velocity));
     }
   }
 
@@ -467,6 +471,15 @@ class _ProgressTrackState extends State<ProgressTrack> with TickerProviderStateM
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (context.reduceMotion) {
+      _shine.stop();
+      _v.value = widget.value.clamp(0.0, 1.0);
+    }
+  }
+
+  @override
   void didUpdateWidget(ProgressTrack old) {
     super.didUpdateWidget(old);
     if (old.value != widget.value) _go(widget.value);
@@ -503,13 +516,7 @@ class _ProgressTrackState extends State<ProgressTrack> with TickerProviderStateM
           child: AnimatedBuilder(
             animation: Listenable.merge([_v, _shine]),
             builder: (_, _) => CustomPaint(
-              painter: _TrackPainter(
-                _v.value.clamp(0.0, 1.0),
-                color,
-                c.elev2,
-                _shine.isAnimating ? _shine.value : -1,
-                widget.divisions,
-              ),
+              painter: _TrackPainter(_v.value.clamp(0.0, 1.0), color, c.elev2, _shine.isAnimating ? _shine.value : -1, widget.divisions),
               size: Size.infinite,
             ),
           ),
@@ -569,8 +576,7 @@ class _TrackPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_TrackPainter o) =>
-      o.divisions != divisions || o.v != v || o.color != color || o.shine != shine || o.track != track;
+  bool shouldRepaint(_TrackPainter o) => o.divisions != divisions || o.v != v || o.color != color || o.shine != shine || o.track != track;
 }
 
 // MARK: - 入场节奏：列表逐项错峰浮现（每项 24ms，最多 8 项）
@@ -584,17 +590,21 @@ class Entrance extends StatefulWidget {
 }
 
 class _EntranceState extends State<Entrance> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 245));
   Timer? _t;
 
   @override
   void initState() {
     super.initState();
-    if (widget.index >= 8 || context.getInheritedWidgetOfExactType<AppTheme>()?.reduceMotion == true) {
+    if (widget.index >= 5 || context.getInheritedWidgetOfExactType<AppTheme>()?.reduceMotion == true) {
       _c.value = 1;
       return;
     }
-    _t = Timer(Motion.stagger * widget.index, () {
+    if (widget.index == 0) {
+      _c.forward();
+      return;
+    }
+    _t = Timer(Duration(milliseconds: 16 * widget.index), () {
       if (mounted) _c.forward();
     });
   }
@@ -608,16 +618,13 @@ class _EntranceState extends State<Entrance> with SingleTickerProviderStateMixin
 
   @override
   Widget build(BuildContext context) {
-    if (context.reduceMotion || widget.index >= 8) return widget.child;
+    if (context.reduceMotion || widget.index >= 5) return widget.child;
     final a = _c.drive(CurveTween(curve: Motion.emphasized));
     return AnimatedBuilder(
       animation: a,
       builder: (_, child) => Opacity(
         opacity: a.value,
-        child: Transform.translate(
-          offset: Offset(0, 10 * (1 - a.value)),
-          child: Transform.scale(scale: 0.98 + 0.02 * a.value, child: child),
-        ),
+        child: Transform.translate(offset: Offset(0, 6 * (1 - a.value)), child: child),
       ),
       child: widget.child,
     );
@@ -698,4 +705,35 @@ class _Perforation extends CustomPainter {
 
   @override
   bool shouldRepaint(_Perforation old) => old.colors != colors;
+}
+
+/// Decorative artwork has a reserved aspect ratio, including while the WebP decodes.
+class SceneBanner extends StatelessWidget {
+  const SceneBanner(this.asset, {super.key});
+  final String asset;
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: ClipRSuperellipse(
+      borderRadius: BorderRadius.circular(16),
+      child: AspectRatio(
+        aspectRatio: 2.65,
+        child: ColoredBox(
+          color: context.c.elev2,
+          child: Image.asset(
+            'assets/scenes/$asset.webp',
+            excludeFromSemantics: true,
+            fit: BoxFit.cover,
+            color: context.c.isDark ? const Color(0x44121E37) : null,
+            colorBlendMode: BlendMode.srcATop,
+            cacheWidth: (MediaQuery.sizeOf(context).width * MediaQuery.devicePixelRatioOf(context)).round().clamp(360, 1440),
+            errorBuilder: (_, _, _) => Center(child: GlyphIcon(G.train, size: 36, color: context.c.label2)),
+            frameBuilder: (_, child, frame, cached) => cached || context.reduceMotion
+                ? child
+                : AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: Motion.base, curve: Motion.standard, child: child),
+          ),
+        ),
+      ),
+    ),
+  );
 }

@@ -124,7 +124,8 @@ class MainActivity : FlutterActivity() {
                         }
                     }
                 }
-                "drainCapturedQueue" -> result.success(AutoCaptureStore.drainQueue(applicationContext))
+                "readCaptureBatch" -> result.success(AutoCaptureStore.readBatch(applicationContext))
+                "ackCaptureBatch" -> result.success(AutoCaptureStore.acknowledgeBatch(applicationContext, call.arguments as? String ?: ""))
                 "readDiagnosticLog" -> result.success(AutoCaptureStore.readDiag(applicationContext))
                 "clearDiagnosticLog" -> {
                     AutoCaptureStore.clearDiag(applicationContext)

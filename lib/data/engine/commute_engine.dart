@@ -46,32 +46,34 @@ class CommuteEngine {
   // MARK: - 路线与票价
 
   MetroRouteResult? calcRoute(MetroPersistedData d) {
-    final o = network.stationID(d.calcOriginName) ?? 0;
-    final t = network.stationID(d.calcDestName) ?? math.min(1, math.max(0, network.stations.length - 1));
+    final o = network.stationID(d.calcOriginName);
+    final t = network.stationID(d.calcDestName);
+    if (o == null || t == null) return null;
     return network.shortestRoute(o, t);
   }
 
-  int calcEffectiveFare(MetroPersistedData d) => math.max(3, (calcRoute(d)?.fare2026 ?? 6) + d.calcFareOffset);
+  int calcEffectiveFare(MetroPersistedData d) => _adjustedFare(calcRoute(d), d.calcFareOffset);
+
+  int _adjustedFare(MetroRouteResult? route, int offset) => route == null || route.stops == 0 ? 0 : math.max(3, route.fare2026 + offset);
 
   MetroRouteResult? passRoute(MetroPersistedData d) {
-    final o = network.stationID(d.passOriginName) ?? 0;
-    final t = network.stationID(d.passDestName) ?? math.min(1, math.max(0, network.stations.length - 1));
+    final o = network.stationID(d.passOriginName);
+    final t = network.stationID(d.passDestName);
+    if (o == null || t == null || o == t) return null;
     return network.shortestRoute(o, t);
   }
 
-  double passEffectiveFare(MetroPersistedData d) => d.passInputMode == PassInputMode.station
-      ? math.max(3, (passRoute(d)?.fare2026 ?? 6) + d.passFareOffset).toDouble()
-      : d.manualFare.clamp(3.0, 20.0);
+  double passEffectiveFare(MetroPersistedData d) =>
+      d.passInputMode == PassInputMode.station ? _adjustedFare(passRoute(d), d.passFareOffset).toDouble() : d.manualFare.clamp(3.0, 20.0);
 
   bool isBusActive(MetroPersistedData d) => switch (d.busMode) {
-        BusTransferMode.none => false,
-        BusTransferMode.perTrip => d.busPerTrip > 0.0,
-        BusTransferMode.monthly => d.busMonthlyCount > 0,
-      };
+    BusTransferMode.none => false,
+    BusTransferMode.perTrip => d.busPerTrip > 0.0,
+    BusTransferMode.monthly => d.busMonthlyCount > 0,
+  };
 
-  String passRouteTitle(MetroPersistedData d) => d.passInputMode == PassInputMode.station
-      ? '${d.passOriginName} ↔ ${d.passDestName}'
-      : '自定义均价 ¥${formatYuan(passEffectiveFare(d))}/次';
+  String passRouteTitle(MetroPersistedData d) =>
+      d.passInputMode == PassInputMode.station ? '${d.passOriginName} ↔ ${d.passDestName}' : '自定义均价 ¥${formatYuan(passEffectiveFare(d))}/次';
 
   String busModeSummary(MetroPersistedData d) {
     if (!isBusActive(d)) return '无公交接驳';
@@ -181,8 +183,8 @@ class CommuteEngine {
     final regNote = busOn
         ? '地铁 ¥${_f1(reg.metroCost)} + 公交 ¥${_f1(reg.busCost)}（换乘省 ¥${_f1(reg.transferSaved)}）'
         : reg.metroAfterTransfer > 90.0
-            ? '已触发满 90 元 9 折（约第 $discN 次起）'
-            : '未满 90 元，距 9 折还差 ¥${_f1(90.0 - reg.metroAfterTransfer)}';
+        ? '已触发满 90 元 9 折（约第 $discN 次起）'
+        : '未满 90 元，距 9 折还差 ¥${_f1(90.0 - reg.metroAfterTransfer)}';
 
     final regEval = PlanEvaluation(
       id: 'regular',
@@ -208,8 +210,8 @@ class CommuteEngine {
       final note = n < tier.rides
           ? '余 ${tier.rides - n} 次未用$busSuffix'
           : n == tier.rides
-              ? '恰好用满套餐最低单价$busSuffix'
-              : '超出 ${n - tier.rides} 次，地铁补差 ¥${_f1(bd.overflowMetroCost)}$busSuffix';
+          ? '恰好用满套餐最低单价$busSuffix'
+          : '超出 ${n - tier.rides} 次，地铁补差 ¥${_f1(bd.overflowMetroCost)}$busSuffix';
       return PlanEvaluation(
         id: tier.raw,
         tier: tier,
@@ -233,7 +235,14 @@ class CommuteEngine {
     for (final p in all.skip(1)) {
       if (p.total < best.total - 1e-6) best = p;
     }
-    return CommuteEvaluationSummary(plans: all, bestPlan: best, regularPlan: regEval, regularBreakdown: reg, rawTotal: rawTotal, busActive: busOn);
+    return CommuteEvaluationSummary(
+      plans: all,
+      bestPlan: best,
+      regularPlan: regEval,
+      regularBreakdown: reg,
+      rawTotal: rawTotal,
+      busActive: busOn,
+    );
   }
 
   PriceHikeComparison? priceHikeComparison(MetroPersistedData d) {
@@ -255,13 +264,26 @@ class CommuteEngine {
     final hedged = math.max(0.0, rawHike - netDelta);
     final pct = rawHike > 0.1 ? math.min(100, ((hedged / rawHike) * 100.0).round()) : 0;
     return PriceHikeComparison(
-        oldTotal: oldTotal, newRegularTotal: ev.regularPlan.total, newBestTotal: ev.bestPlan.total, hedgedAmount: hedged, hedgePercent: pct, netDelta: netDelta);
+      oldTotal: oldTotal,
+      newRegularTotal: ev.regularPlan.total,
+      newBestTotal: ev.bestPlan.total,
+      hedgedAmount: hedged,
+      hedgePercent: pct,
+      netDelta: netDelta,
+    );
   }
 
   // MARK: - 已购次卡使用汇总（按时间顺序逐笔记账；跨城非上海行程不扣减上海电子计次票）
 
+  bool belongsToPass(PassRideRecord ride, PurchasedMetroPass pass) {
+    if (ride.cityId != 'SH') return false;
+    if (!pass.isRegistered) return true;
+    final day = localDate(ride.date);
+    return !day.isBefore(pass.activationLocalDate) && !day.isAfter(pass.expirationLocalDate);
+  }
+
   PurchasedPassUsageSummary purchasedPassSummary(MetroPersistedData d, [int? now]) {
-    final shRides = d.rideLogs.where((r) => r.cityId == 'SH').toList();
+    final shRides = d.rideLogs.where((r) => belongsToPass(r, d.purchasedPass)).toList();
     final chronological = [...shRides]..sort((a, b) => a.date.compareTo(b.date));
     final pool = <int, double>{};
     var rawMetroTotal = 0.0, normalMetroTotal = 0.0, normalBusTotal = 0.0, passBusCashCost = 0.0;
@@ -282,8 +304,8 @@ class CommuteEngine {
       final paid = next <= 90.0
           ? intoPool
           : prev >= 90.0
-              ? intoPool * 0.9
-              : (90.0 - prev) + (next - 90.0) * 0.9;
+          ? intoPool * 0.9
+          : (90.0 - prev) + (next - 90.0) * 0.9;
       monthDiscountSaved += math.max(0.0, intoPool - paid);
       normalMetroTotal += paid;
       perRide[ride.id] = paid;
@@ -420,6 +442,7 @@ class CommuteEngine {
     }
 
     for (final ride in rides) {
+      if (ride.cityId != "SH") continue;
       addStation(ride.originName);
       addStation(ride.destName);
       ride.viaStationNames.forEach(addStation);
@@ -444,11 +467,17 @@ class CommuteEngine {
     return (orderedStations, orderedLines);
   }
 
-  Set<String> rideSegmentKeys(PassRideRecord ride) => fullMap
-      .segmentsForRide(
-          originName: ride.originName, destName: ride.destName, actualLineNames: ride.actualLineNames, viaStationNames: ride.viaStationNames)
-      .map((s) => s.key)
-      .toSet();
+  Set<String> rideSegmentKeys(PassRideRecord ride) => ride.cityId != 'SH'
+      ? <String>{}
+      : fullMap
+            .segmentsForRide(
+              originName: ride.originName,
+              destName: ride.destName,
+              actualLineNames: ride.actualLineNames,
+              viaStationNames: ride.viaStationNames,
+            )
+            .map((s) => s.key)
+            .toSet();
 
   List<TrainCheckInRecord> sortTrainCheckIns(List<TrainCheckInRecord> records) {
     MetroFleetDatabase.ensureIndexed();
@@ -474,6 +503,7 @@ class CommuteEngine {
   MetroPersistedData addRideRecord(
     MetroPersistedData d, {
     String cityId = 'SH',
+    String? recordId,
     required String originName,
     required String destName,
     required int singleFare,
@@ -504,6 +534,7 @@ class CommuteEngine {
       }
     }
     final outbound = PassRideRecord(
+      id: recordId,
       date: date,
       cityId: cityId,
       originName: originName,
@@ -519,8 +550,11 @@ class CommuteEngine {
     final checked = {...d.checkedInSegments, ...rideSegmentKeys(outbound)};
     if (roundTrip) {
       final revVia = viaStationNames.reversed.toList();
-      final revLines = fullMap.orderLinesForTrip(resolved.reversed.toList(), destName, originName, revVia);
+      final revLines = isShanghai
+          ? fullMap.orderLinesForTrip(resolved.reversed.toList(), destName, originName, revVia)
+          : resolved.reversed.toList();
       final inbound = PassRideRecord(
+        cityId: cityId,
         date: date + 60000,
         originName: destName,
         destName: originName,
@@ -534,22 +568,21 @@ class CommuteEngine {
       rides.insert(0, inbound);
       checked.addAll(rideSegmentKeys(inbound));
     }
-    return d.copyWith(
-      rideLogs: _byDateDesc(rides),
-      checkedInSegments: _sortedKeys(checked),
-    );
+    return d.copyWith(rideLogs: _byDateDesc(rides), checkedInSegments: _sortedKeys(checked));
   }
 
   (MetroPersistedData, PassRideRecord) quickRepeatRide(MetroPersistedData d, PassRideRecord source, {required bool reverse, int? now}) {
     final o = reverse ? source.destName : source.originName;
     final t = reverse ? source.originName : source.destName;
     final via = reverse ? source.viaStationNames.reversed.toList() : source.viaStationNames;
-    final lines = fullMap.orderLinesForTrip(reverse ? source.actualLineNames.reversed.toList() : source.actualLineNames, o, t, via);
+    final routeLines = reverse ? source.actualLineNames.reversed.toList() : source.actualLineNames;
+    final lines = source.cityId == 'SH' ? fullMap.orderLinesForTrip(routeLines, o, t, via) : routeLines;
     final next = PassRideRecord(
+      cityId: source.cityId,
       date: now ?? nowMillis(),
       originName: o,
       destName: t,
-      singleFare: math.max(3, source.singleFare),
+      singleFare: source.singleFare.clamp(2, 40),
       hasBusBefore: reverse ? source.hasBusAfter : source.hasBusBefore,
       hasBusAfter: reverse ? source.hasBusBefore : source.hasBusAfter,
       busFare: source.busFare.clamp(1.0, 10.0),
@@ -557,13 +590,7 @@ class CommuteEngine {
       viaStationNames: via,
     );
     final checked = {...d.checkedInSegments, ...rideSegmentKeys(next)};
-    return (
-      d.copyWith(
-        rideLogs: _byDateDesc([next, ...d.rideLogs]),
-        checkedInSegments: _sortedKeys(checked),
-      ),
-      next,
-    );
+    return (d.copyWith(rideLogs: _byDateDesc([next, ...d.rideLogs]), checkedInSegments: _sortedKeys(checked)), next);
   }
 
   MetroPersistedData updateRideRecord(MetroPersistedData d, PassRideRecord updated) {
@@ -571,9 +598,11 @@ class CommuteEngine {
     if (idx == -1) return d;
     final previous = d.rideLogs[idx];
     final clean = updated.copyWith(
-      singleFare: updated.singleFare.clamp(3, 30),
+      singleFare: updated.singleFare.clamp(2, 40),
       busFare: updated.busFare.clamp(1.0, 10.0),
-      actualLineNames: fullMap.orderLinesForTrip(updated.actualLineNames, updated.originName, updated.destName, updated.viaStationNames),
+      actualLineNames: updated.cityId != 'SH'
+          ? updated.actualLineNames
+          : fullMap.orderLinesForTrip(updated.actualLineNames, updated.originName, updated.destName, updated.viaStationNames),
     );
     final rides = [...d.rideLogs];
     rides[idx] = clean;
@@ -612,11 +641,18 @@ class CommuteEngine {
     return added > 0 ? (d.copyWith(checkedInSegments: _sortedKeys(checked)), added) : (d, 0);
   }
 
-  (MetroPersistedData, ArchivedMetroPass?) archiveCurrentPass(MetroPersistedData d,
-      {String? customTitle, String note = '', bool resetForNewPass = true, int? now}) {
+  (MetroPersistedData, ArchivedMetroPass?) archiveCurrentPass(
+    MetroPersistedData d, {
+    String? customTitle,
+    String note = '',
+    bool resetForNewPass = true,
+    int? now,
+  }) {
     if (!d.purchasedPass.isRegistered && d.rideLogs.isEmpty) return (d, null);
     final summary = purchasedPassSummary(d, now);
-    final (stations, lines) = footprintFromRides(d.rideLogs);
+    final included = d.rideLogs.where((r) => belongsToPass(r, d.purchasedPass)).toList();
+    if (!d.purchasedPass.isRegistered && included.isEmpty) return (d, null);
+    final (stations, lines) = footprintFromRides(included);
     final act = d.purchasedPass.activationLocalDate;
     final defaultTitle = '${act.year}年${act.month}月 · ${d.purchasedPass.totalRides}次卡';
     final trimmed = customTitle?.trim();
@@ -637,24 +673,31 @@ class CommuteEngine {
       isBrokenEven: summary.isBrokenEven,
       visitedStationNames: stations,
       riddenLineNames: lines,
-      checkedSegmentKeys: const [],
-      rideLogs: d.rideLogs,
+      checkedSegmentKeys: _sortedKeys(included.expand(rideSegmentKeys).toSet()),
+      rideLogs: included,
     );
     final nextArchived = [archived, ...d.archivedPasses];
     final updated = resetForNewPass
-        ? d.copyWith(purchasedPass: PurchasedMetroPass(), rideLogs: const [], archivedPasses: nextArchived)
+        ? d.copyWith(
+            purchasedPass: PurchasedMetroPass(),
+            rideLogs: d.rideLogs.where((r) => !belongsToPass(r, d.purchasedPass)).toList(),
+            currentPassCheckedSegments: const [],
+            archivedPasses: nextArchived,
+          )
         : d.copyWith(archivedPasses: nextArchived);
     return (updated, archived);
   }
 
   MetroPersistedData normalizeLoadedData(MetroPersistedData raw) {
     final fixed = raw.rideLogs
-        .map((r) => r.actualLineNames.length <= 1
-            ? r
-            : r.copyWith(actualLineNames: fullMap.orderLinesForTrip(r.actualLineNames, r.originName, r.destName, r.viaStationNames)))
+        .map(
+          (r) => r.cityId != 'SH' || r.actualLineNames.length <= 1
+              ? r
+              : r.copyWith(actualLineNames: fullMap.orderLinesForTrip(r.actualLineNames, r.originName, r.destName, r.viaStationNames)),
+        )
         .toList();
     final valid = raw.checkedInSegments.where(fullMap.segmentByKey.containsKey).toSet();
-    if (valid.isEmpty && (fixed.isNotEmpty || raw.archivedPasses.isNotEmpty)) {
+    if (raw.needsFootprintMigration && (fixed.isNotEmpty || raw.archivedPasses.isNotEmpty)) {
       for (final r in fixed) {
         valid.addAll(rideSegmentKeys(r));
       }
@@ -681,7 +724,10 @@ class CommuteEngine {
 
   (String, MetroBackupSummary) encodeBackup(MetroPersistedData d, [int? exportedAt]) {
     final at = exportedAt ?? nowMillis();
-    final backup = MetroBackup(exportedAt: at, data: d.copyWith(lastSavedAt: at));
+    final backup = MetroBackup(
+      exportedAt: at,
+      data: d.copyWith(lastSavedAt: at),
+    );
     final encoded = _encoder.convert(backup.toJson());
     return (encoded, MetroBackupSummary.from(backup, utf8.encode(encoded).length));
   }

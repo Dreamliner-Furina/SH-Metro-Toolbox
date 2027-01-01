@@ -5,6 +5,7 @@
 import 'dart:math' as math;
 
 import '../models/models.dart';
+import 'local_destination_ranker.dart';
 import '../network/city_station_atlas.dart';
 import '../network/metro_network.dart';
 
@@ -58,18 +59,21 @@ class CommuteMentalModel {
     required String currentOrigin,
     DateTime? now,
     int limit = 6,
+    LocalDestinationRanker? ranker,
   }) {
     final current = now ?? DateTime.now();
     final nowMs = current.millisecondsSinceEpoch;
     final bucket = _timeBucket(current);
     final isWeekday = current.weekday >= 1 && current.weekday <= 5;
 
+    final personal = data.preferences.personalized;
     final scores = <String, double>{};
     final tags = <String, String>{};
     final tagPriority = <String, int>{};
 
     void addScore(String dest, double delta, String tag, int prio) {
       if (dest.isEmpty || dest == currentOrigin) return;
+      if (cityId == 'SH' ? network.stationID(dest) == null : atlas.station(cityId, dest) == null) return;
       scores[dest] = (scores[dest] ?? 0.0) + delta;
       if (prio > (tagPriority[dest] ?? -1)) {
         tagPriority[dest] = prio;
@@ -77,7 +81,9 @@ class CommuteMentalModel {
       }
     }
 
-    final cityLogs = data.rideLogs.where((r) => r.cityId == cityId).toList();
+    final cityLogs = personal
+        ? data.rideLogs.where((r) => r.cityId == cityId && r.date <= nowMs).take(256).toList()
+        : const <PassRideRecord>[];
 
     // 1) 返程意图心智：10 小时内刚从 A 坐到当前站 B，此时强烈推荐返程 B → A
     if (cityLogs.isNotEmpty) {
@@ -91,47 +97,51 @@ class CommuteMentalModel {
     // 2) 个人历史乘车节律 + 时间衰减权重（半衰期约 21 天）
     for (final r in cityLogs) {
       final daysAgo = math.max(0.0, (nowMs - r.date) / 86400000.0);
-      final decay = math.exp(-daysAgo / 21.0);
+      final decay = math.exp(-daysAgo * math.ln2 / 21.0);
       final rDt = DateTime.fromMillisecondsSinceEpoch(r.date);
       final sameBucket = _timeBucket(rDt) == bucket;
       final sameWeekday = (rDt.weekday <= 5) == isWeekday;
 
       final timeBoost = (sameBucket ? 1.85 : 1.0) * (sameWeekday ? 1.15 : 1.0);
       if (r.originName == currentOrigin) {
-        final tag = sameBucket && isWeekday
-            ? (bucket == 0 ? '早高峰常用' : (bucket == 2 ? '晚高峰回家' : '此时段常去'))
-            : '从此站常去';
+        final tag = sameBucket && isWeekday ? (bucket == 0 ? '早高峰常用' : (bucket == 2 ? '晚间常去' : '此时段常去')) : '从此站常去';
         addScore(r.destName, 5.2 * decay * timeBoost, tag, sameBucket ? 80 : 65);
       } else {
         // 反向通勤：如果平时常从 D 出发到 currentOrigin，也提升 D 作为候选目的地
         if (r.destName == currentOrigin) {
           addScore(r.originName, 3.2 * decay * timeBoost, '往返常去', 60);
         } else {
-          addScore(r.destName, 1.4 * decay * timeBoost, '高频目的地', 40);
+          addScore(r.destName, 1.4 * decay * timeBoost, '曾经到过', 40);
         }
       }
     }
 
     // 3) 常用通勤方案与最近查询（仅上海）
     if (cityId == 'SH') {
-      for (final p in data.savedProfiles) {
-        if (p.passInputMode != PassInputMode.station) continue;
-        if (p.passOriginName == currentOrigin) {
-          addScore(p.passDestName, 4.5, '常用方案', 70);
-        } else if (p.passDestName == currentOrigin) {
-          addScore(p.passOriginName, 3.8, '常用方案返程', 68);
+      if (personal) {
+        for (final q in data.pinnedRoutes) {
+          if (q.queriedAt <= nowMs && q.originName == currentOrigin) addScore(q.destName, 8.5, '已固定', 95);
+        }
+        for (final p in data.savedProfiles) {
+          if (p.updatedAt > nowMs) continue;
+          if (p.passInputMode != PassInputMode.station) continue;
+          if (p.passOriginName == currentOrigin) {
+            addScore(p.passDestName, 4.5, '常用方案', 70);
+          } else if (p.passDestName == currentOrigin) {
+            addScore(p.passOriginName, 3.8, '常用方案返程', 68);
+          }
+        }
+        for (var i = 0; i < data.recentQueries.length && i < 8; i++) {
+          final q = data.recentQueries[i];
+          if (q.queriedAt > nowMs) continue;
+          final w = 1.6 - i * 0.14;
+          if (q.originName == currentOrigin) {
+            addScore(q.destName, w * 1.8, '最近查过', 50);
+          } else if (q.destName == currentOrigin) {
+            addScore(q.originName, w * 1.1, '最近查过', 45);
+          }
         }
       }
-      for (var i = 0; i < data.recentQueries.length && i < 8; i++) {
-        final q = data.recentQueries[i];
-        final w = 1.6 - i * 0.14;
-        if (q.originName == currentOrigin) {
-          addScore(q.destName, w * 1.8, '最近查过', 50);
-        } else if (q.destName == currentOrigin) {
-          addScore(q.originName, w * 1.1, '最近查过', 45);
-        }
-      }
-
       // 4) 同线换乘枢纽冷启动（如人在滴水湖 16 号线 → 自动推荐同线关键换乘站「龙阳路」）
       final sid = fullMap.stationID(currentOrigin);
       final st = sid == null ? null : fullMap.station(sid);
@@ -148,15 +158,25 @@ class CommuteMentalModel {
     }
 
     // 5) 城市热门枢纽兜底（确保新用户或新到某站也有精准 1 键选项）
-    final hubs = _cityHubs[cityId] ??
-        (atlas.cityById(cityId)?.stations.take(8).map((e) => e.name).toList() ?? const <String>[]);
+    final hubs = _cityHubs[cityId] ?? (atlas.cityById(cityId)?.stations.take(8).map((e) => e.name).toList() ?? const <String>[]);
     for (var i = 0; i < hubs.length; i++) {
       final name = hubs[i];
       if (cityId != 'SH' && atlas.station(cityId, name) == null) continue;
       addScore(name, 0.9 - i * 0.06, '热门枢纽', 10);
     }
 
-    final ranked = scores.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    int order(MapEntry<String, double> a, MapEntry<String, double> b) {
+      final c = b.value.compareTo(a.value);
+      return c != 0 ? c : a.key.compareTo(b.key);
+    }
+
+    if (personal && data.preferences.neuralRanking && ranker != null && ranker.ready) {
+      final shortlist = scores.entries.toList()..sort(order);
+      for (final e in shortlist.take(24)) {
+        scores[e.key] = e.value * (1 + ranker.adjustment(currentOrigin, e.key, nowMs));
+      }
+    }
+    final ranked = scores.entries.toList()..sort(order);
     final out = <SmartDestination>[];
     for (final e in ranked.take(limit)) {
       int? fare;
@@ -167,15 +187,7 @@ class CommuteMentalModel {
           fare = network.shortestRoute(o, d)?.fare2026;
         }
       }
-      out.add(
-        SmartDestination(
-          cityId: cityId,
-          stationName: e.key,
-          reasonTag: tags[e.key] ?? '推荐',
-          score: e.value,
-          estimatedFare: fare,
-        ),
-      );
+      out.add(SmartDestination(cityId: cityId, stationName: e.key, reasonTag: tags[e.key] ?? '推荐', score: e.value, estimatedFare: fare));
     }
     return out;
   }

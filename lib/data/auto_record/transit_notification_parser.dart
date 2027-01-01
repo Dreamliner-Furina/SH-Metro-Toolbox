@@ -55,6 +55,7 @@ class ParsedTransitEvent {
     this.lon,
     this.sourcePackage = '',
     this.rawSummary = '',
+    this.fromLocation = false,
   });
 
   final ParsedTransitKind kind;
@@ -67,14 +68,13 @@ class ParsedTransitEvent {
   final double? lon;
   final String sourcePackage;
   final String rawSummary;
+  final bool fromLocation;
 }
 
 class TransitNotificationParser {
   TransitNotificationParser(this.fullMap, [CityStationAtlas? atlas]) : atlas = atlas ?? CityStationAtlas.empty() {
-    // 为上海 + 全国其余 9 城分别构建「先长后短」的非重叠站名词典
-    final shTerms = <(String, String)>[
-      for (final st in fullMap.stations) (st.name, st.name),
-    ];
+    // 为上海 + 图集中其余城市分别构建「先长后短」的非重叠站名词典
+    final shTerms = <(String, String)>[for (final st in fullMap.stations) (st.name, st.name)];
     const shAliases = <(String, String)>[
       ('浦东国际机场', '浦东1号2号航站楼'),
       ('浦东机场', '浦东1号2号航站楼'),
@@ -112,9 +112,7 @@ class TransitNotificationParser {
   static final _busRouteCue = RegExp(r'(?:\d{1,4}\s*路|公交车|上海公交|北京公交|广州公交|深圳公交|杭州公交|巴士|奉贤BRT|BRT|有轨电车)');
   static final _entryCue = RegExp(r'(?:行程进行中|进站成功|刷卡进站|已进站|乘车中|入站)');
   static final _exitCue = RegExp(r'(?:出站|扣款|消费|实付|支付|付款|支出|交易成功|刷卡成功|行程结束|已完成|结算)');
-  static final _metroCue = RegExp(
-    r'(?:地铁|轨道交通|轨交|申通|大都会|随申行|乘车码|磁浮|市域|进站|出站|行程进行中|羊城通|深圳通|天府通|京津冀|亿通行|杭州通|金陵通|苏e行|武汉通|渝畅行)',
-  );
+  static final _metroCue = RegExp(r'(?:地铁|轨道交通|轨交|申通|大都会|随申行|乘车码|磁浮|市域|进站|出站|行程进行中|羊城通|深圳通|天府通|京津冀|亿通行|杭州通|金陵通|苏e行|武汉通|渝畅行)');
   static final _explicitOrigin = RegExp(r'(?:进站|起点|出发|上车|从)[\s:：]*([^\s,，。；;→\-—到至]{2,14})');
   static final _explicitDest = RegExp(r'(?:出站|终点|到达|下车|到|至)[\s:：]*([^\s,，。；;→\-—]{2,14})');
 
@@ -140,6 +138,9 @@ class TransitNotificationParser {
     if (normalized.isEmpty) {
       return ParsedTransitEvent(kind: ParsedTransitKind.ignored, timestamp: raw.timestamp, sourcePackage: raw.packageName);
     }
+    if (RegExp(r'支付失败|扣款失败|交易失败|进站失败|出站失败|已退款|退款成功|已撤销|支付取消|余额不足|未扣款|待支付').hasMatch(normalized)) {
+      return ParsedTransitEvent(kind: ParsedTransitKind.ignored, timestamp: raw.timestamp, sourcePackage: raw.packageName);
+    }
     final summary = normalized.length > 110 ? '${normalized.substring(0, 110)}…' : normalized;
     final amount = _extractFareAmount(normalized);
 
@@ -152,14 +153,18 @@ class TransitNotificationParser {
     final effectiveCity = preferredCity ?? matchedCity ?? 'SH';
 
     // 若附带经纬度但通知缺站名，尝试用瞬时网络定位补出当前站（650m 内）
-    final nearFromLoc = (raw.lat != null && raw.lon != null)
+    final nearby = (raw.lat != null && raw.lon != null)
         ? atlas.nearestStation(raw.lat!, raw.lon!, maxDistanceMeters: 650.0, preferredCityId: preferredCity)
         : null;
 
-    // 1) 明确命中 2 个及以上地铁站：直接按起讫站生成地铁出站完成事件
-    if (stations.length >= 2) {
+    final nearFromLoc = nearby?.city.id == effectiveCity ? nearby : null;
+    final isBus = _busRouteCue.hasMatch(normalized) && !normalized.contains('地铁') && !normalized.contains('出站');
+    final hasExit = _exitCue.hasMatch(normalized);
+    final hasEntry = _entryCue.hasMatch(normalized);
+    // Route alerts, suggested trips and incomplete entry messages are not payments.
+    if (stations.length >= 2 && !isBus && hasExit && (!hasEntry || amount != null || normalized.contains('出站'))) {
       var origin = stations[0];
-      var dest = stations[1];
+      var dest = stations.last;
       final labeled = _resolveLabeledPair(normalized, matchedCity ?? effectiveCity);
       if (labeled != null) {
         origin = labeled.$1;
@@ -182,7 +187,6 @@ class TransitNotificationParser {
     }
 
     // 2) 公交车刷卡事件（如澎湃 OS 提示「公交车 扣款 2.00 元」或「1元」；避免误伤含地铁词通知）
-    final isBus = _busRouteCue.hasMatch(normalized) && !normalized.contains('地铁') && !normalized.contains('出站');
     if (isBus && amount != null && amount >= 0.5 && amount <= 10.0) {
       return ParsedTransitEvent(
         kind: ParsedTransitKind.busRide,
@@ -197,14 +201,13 @@ class TransitNotificationParser {
     }
 
     // 3) 进站 / 行程进行中（若附带进站瞬时定位，即便通知只写了「行程进行中」也能立刻补出进站站名！）
-    final hasEntry = _entryCue.hasMatch(normalized);
-    final hasExit = _exitCue.hasMatch(normalized);
     if (hasEntry && (amount == null || amount == 0) && !normalized.contains('出站')) {
       return ParsedTransitEvent(
         kind: ParsedTransitKind.metroEntry,
         timestamp: raw.timestamp,
         cityId: nearFromLoc?.city.id ?? effectiveCity,
         originName: stations.isNotEmpty ? stations.first : nearFromLoc?.station.name,
+        fromLocation: stations.isEmpty && nearFromLoc != null,
         lat: raw.lat,
         lon: raw.lon,
         sourcePackage: raw.packageName,
@@ -213,7 +216,7 @@ class TransitNotificationParser {
     }
 
     // 4) 出站仅含 1 个地铁站名 + 扣款/出站词
-    if (stations.length == 1 && (amount != null || hasExit)) {
+    if (stations.length == 1 && (hasExit || (amount != null && _metroCue.hasMatch(normalized)))) {
       return ParsedTransitEvent(
         kind: ParsedTransitKind.metroExit,
         timestamp: raw.timestamp,
@@ -234,6 +237,7 @@ class TransitNotificationParser {
         timestamp: raw.timestamp,
         cityId: nearFromLoc?.city.id ?? effectiveCity,
         destName: nearFromLoc?.station.name,
+        fromLocation: nearFromLoc != null,
         deductedAmount: amount,
         lat: raw.lat,
         lon: raw.lon,
@@ -254,9 +258,9 @@ class TransitNotificationParser {
   (String?, List<String>) _resolveCityAndStations(String text, String? preferredCity) {
     if (preferredCity != null && _termsByCity.containsKey(preferredCity)) {
       final hits = _extractStations(text, _termsByCity[preferredCity]!);
-      if (hits.isNotEmpty) return (preferredCity, hits);
+      return (preferredCity, hits);
     }
-    // 优先检查上海双站匹配，再检查全国其余 9 城的双站匹配（双站同时命中同一城市极高置信度）
+    // 优先检查上海双站匹配，再检查图集中其余城市的双站匹配（双站同时命中同一城市极高置信度）
     final shHits = _extractStations(text, _termsByCity['SH']!);
     if (shHits.length >= 2) return ('SH', shHits);
 

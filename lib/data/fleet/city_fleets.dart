@@ -143,7 +143,10 @@ abstract final class CityFleetDatabase {
   }
 
   static List<String> lineNamesForCity(String cityId) {
-    if (cityId == 'SH') return MetroFleetDatabase.lineNamesOrdered;
+    if (cityId == 'SH') {
+      MetroFleetDatabase.ensureIndexed();
+      return MetroFleetDatabase.lineNamesOrdered;
+    }
     final list = seriesForCity(cityId);
     final seen = <String>[];
     for (final s in list) {
@@ -153,7 +156,10 @@ abstract final class CityFleetDatabase {
   }
 
   static List<MetroTrainSeries> seriesByLine(String cityId, String lineName) {
-    if (cityId == 'SH') return MetroFleetDatabase.seriesByLine[lineName] ?? const [];
+    if (cityId == 'SH') {
+      MetroFleetDatabase.ensureIndexed();
+      return MetroFleetDatabase.seriesByLine[lineName] ?? const [];
+    }
     return seriesForCity(cityId).where((s) => s.lineName == lineName).toList();
   }
 
@@ -173,21 +179,63 @@ abstract final class CityFleetDatabase {
     return null;
   }
 
+  // 旧备份没有城市，按车型而非车号还原。上海与广州就有同号的 18001。
+  static final _cityByModel = {
+    for (final entry in _extraCities.entries)
+      for (final series in entry.value) ...{series.id: entry.key, series.modelCode: entry.key},
+  };
+
+  static String cityForModel(String code) => _cityByModel[code.trim().toUpperCase()] ?? 'SH';
+
+  static final _extraNumbers = {
+    for (final entry in _extraCities.entries)
+      entry.key: {
+        for (final s in entry.value)
+          for (final number in s.trainNumbers) number.toUpperCase(): TrainLookupMatch(number, s),
+      },
+  };
+
   static TrainLookupMatch? lookupAnyCity(String rawInput, {String? cityId}) {
     if (cityId == null || cityId == 'SH') {
       final sh = MetroFleetDatabase.lookup(rawInput);
       if (sh != null || cityId == 'SH') return sh;
     }
-    final cleaned = rawInput.trim().toUpperCase().replaceAll(RegExp(r'[\s\-]'), '');
+    final cleaned = MetroFleetDatabase.normalize(rawInput).replaceAll('-', '');
     if (cleaned.isEmpty) return null;
-    final lists = cityId != null ? [seriesForCity(cityId)] : _extraCities.values;
-    for (final list in lists) {
-      for (final s in list) {
-        for (final num in s.trainNumbers) {
-          if (num.toUpperCase() == cleaned) return TrainLookupMatch(num, s);
-        }
-      }
+    if (cityId != null) return _extraNumbers[cityId]?[cleaned];
+    for (final numbers in _extraNumbers.values) {
+      final hit = numbers[cleaned];
+      if (hit != null) return hit;
     }
     return null;
+  }
+
+  static (TrainLookupMatch?, List<MetroTrainSeries>) search(String cityId, String query) {
+    if (cityId == 'SH') return MetroFleetDatabase.search(query);
+    return MetroFleetDatabase.searchCatalog(seriesForCity(cityId), query, lookupAnyCity(query, cityId: cityId));
+  }
+
+  /// 明确标出同号异城，用户点选后才切换城市，避免在另一个城市误打卡。
+  static Map<String, MetroTrainSeries> otherCities(String cityId, String query) {
+    final q = MetroFleetDatabase.normalize(query);
+    if (q.length < 3) return const {};
+    final result = <String, MetroTrainSeries>{};
+    for (final id in supportedFleetCities) {
+      if (id == cityId) continue;
+      final series =
+          lookupAnyCity(q, cityId: id)?.series ??
+          seriesForCity(id).where((s) => s.id == q || MetroFleetDatabase.normalize(s.modelCode) == q).firstOrNull;
+      if (series != null) result[id] = series;
+    }
+    return result;
+  }
+
+  static Iterable<String> exampleNumbers(String cityId) {
+    if (cityId == 'SH') return const ['1152', '0201', '0952', '14025', 'JC4001', 'T0105'];
+    final series = seriesForCity(cityId);
+    return {
+      for (final s in series) s.trainNumbers.first,
+      if (series.length == 1) ...[series.single.trainNumbers.last, series.single.modelCode],
+    };
   }
 }

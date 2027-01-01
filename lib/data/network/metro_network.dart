@@ -7,13 +7,7 @@ import 'dart:math' as math;
 import 'package:collection/collection.dart';
 
 class MetroLineInfo {
-  const MetroLineInfo({
-    required this.id,
-    required this.name,
-    required this.shortName,
-    required this.hexColor,
-    required this.stationIDs,
-  });
+  const MetroLineInfo({required this.id, required this.name, required this.shortName, required this.hexColor, required this.stationIDs});
   final int id;
   final String name;
   final String shortName;
@@ -66,6 +60,9 @@ class MetroRouteResult {
   final int fare2026;
   final int fareOld;
   int get transferCount => math.max(0, segments.length - 1);
+
+  /// 只取两段交接处，排除途经站以及起终点。
+  Iterable<int> get transferStationIDs => segments.skip(1).map((leg) => leg.fromStationID);
 }
 
 class MetroTrackSegment {
@@ -135,23 +132,20 @@ const popularRoutes = <(String, String)>[
 ];
 
 class _Edge {
-  const _Edge(this.to, this.distanceKm, this.lineID);
+  const _Edge(this.to, this.meters, this.lineID);
   final int to;
-  final double distanceKm;
+  final int meters;
   final int lineID;
 }
 
-class _HeapNode {
-  const _HeapNode(this.dist, this.node, this.lineID, this.seq);
-  final double dist;
+class _Arrival {
+  const _Arrival(this.node, this.lineID, this.meters, this.transfers, this.seq, this.previous);
   final int node;
   final int lineID;
+  final int meters;
+  final int transfers;
   final int seq;
-}
-
-int _cmpHeap(_HeapNode a, _HeapNode b) {
-  final c = a.dist.compareTo(b.dist);
-  return c != 0 ? c : a.seq.compareTo(b.seq);
+  final _Arrival? previous;
 }
 
 class MetroCompactNetwork {
@@ -195,8 +189,10 @@ class MetroCompactNetwork {
       final dist = (e[2] as num).toDouble();
       final lineID = (e[3] as num).toInt();
       if (u < 0 || v < 0 || u >= stations.length || v >= stations.length) continue;
-      _adjacency[u].add(_Edge(v, dist, lineID));
-      _adjacency[v].add(_Edge(u, dist, lineID));
+      // 源数据精确到米，避免距离累加的浮点误差改变同里程排序和分段票价。
+      final meters = (dist * 1000).round();
+      _adjacency[u].add(_Edge(v, meters, lineID));
+      _adjacency[v].add(_Edge(u, meters, lineID));
       final lineName = lineID < lines.length ? lines[lineID].name : 'L$lineID';
       final key = canonicalSegmentKey(lineName, stations[u].name, stations[v].name);
       if (!segMap.containsKey(key)) {
@@ -278,85 +274,71 @@ class MetroCompactNetwork {
     return scored.map((e) => e.$1).toList();
   }
 
-  // 票价、精算和登记会重复读取同一线路，复用最近的最短路。
-  final _routes = <(int, int), MetroRouteResult>{};
+  // 同一出发站的多个目的地建议共用一次搜索。路径仅在展示时回溯。
+  final _trees = <(int, bool), List<_Arrival?>>{};
+  final _routes = <(int, int, bool), MetroRouteResult>{};
 
-  MetroRouteResult? shortestRoute(int from, int to) {
-    final key = (from, to);
-    final cached = _routes[key];
-    if (cached != null) return cached;
-    final result = _findRoute(from, to);
-    if (result != null) {
-      if (_routes.length >= 32) _routes.remove(_routes.keys.first);
-      _routes[key] = result;
-    }
-    return result;
+  /// 严格按照里程最短计价。相同里程选换乘更少的走法。
+  MetroRouteResult? shortestRoute(int from, int to) => _route(from, to, fewestTransfers: false);
+
+  /// 少换乘走法可能绕行。站序和里程属于该走法，票价仍使用最短计价里程。
+  MetroRouteResult? fewestTransfersRoute(int from, int to) {
+    final shortest = shortestRoute(from, to);
+    if (shortest == null || shortest.transferCount == 0) return shortest;
+    final other = _route(from, to, fewestTransfers: true, priceFrom: shortest);
+    return other != null && other.transferCount < shortest.transferCount ? other : shortest;
   }
 
-  MetroRouteResult? _findRoute(int from, int to) {
-    final count = stations.length;
-    if (from < 0 || from >= count || to < 0 || to >= count) return null;
-    if (from == to) {
-      return MetroRouteResult(
-        originID: from,
-        destinationID: to,
-        distanceKm: 0,
-        stops: 0,
-        stationIDs: List.unmodifiable([from]),
-        segments: const [],
-        fare2026: 3,
-        fareOld: 3,
-      );
+  List<_Arrival?> _search(int from, bool fewestTransfers) {
+    // 不能只按站去重。3、4 号线共线时，两种到达方式的后续换乘成本不同。
+    int compare(_Arrival a, _Arrival b) {
+      final distance = a.meters.compareTo(b.meters);
+      final transfers = a.transfers.compareTo(b.transfers);
+      final primary = fewestTransfers ? transfers : distance;
+      if (primary != 0) return primary;
+      final secondary = fewestTransfers ? distance : transfers;
+      return secondary != 0 ? secondary : a.seq.compareTo(b.seq);
     }
-    final dist = List<double>.filled(count, double.infinity);
-    final prevNode = List<int>.filled(count, -1);
-    final prevLine = List<int>.filled(count, -1);
-    final visited = List<bool>.filled(count, false);
-    final pq = HeapPriorityQueue<_HeapNode>(_cmpHeap);
-    var seq = 0;
-    dist[from] = 0;
-    pq.add(_HeapNode(0, from, -1, seq++));
 
-    while (pq.isNotEmpty) {
-      final cur = pq.removeFirst();
-      final u = cur.node;
-      if (visited[u]) continue;
-      visited[u] = true;
-      if (u == to) break;
-      for (final e in _adjacency[u]) {
-        if (visited[e.to]) continue;
-        final tie = (cur.lineID != -1 && cur.lineID != e.lineID) ? 0.001 : 0.0;
-        final nd = cur.dist + e.distanceKm + tie;
-        if (nd < dist[e.to]) {
-          dist[e.to] = nd;
-          prevNode[e.to] = u;
-          prevLine[e.to] = e.lineID;
-          pq.add(_HeapNode(nd, e.to, e.lineID, seq++));
-        }
+    final best = List<_Arrival?>.filled(stations.length, null);
+    final settled = <(int, int)>{};
+    final queue = HeapPriorityQueue<_Arrival>(compare);
+    var seq = 0;
+    queue.add(_Arrival(from, -1, 0, 0, seq++, null));
+    while (queue.isNotEmpty) {
+      final cur = queue.removeFirst();
+      if (!settled.add((cur.node, cur.lineID))) continue;
+      best[cur.node] ??= cur;
+      for (final e in _adjacency[cur.node]) {
+        if (settled.contains((e.to, e.lineID))) continue;
+        final change = cur.lineID != -1 && cur.lineID != e.lineID;
+        queue.add(_Arrival(e.to, e.lineID, cur.meters + e.meters, cur.transfers + (change ? 1 : 0), seq++, cur));
       }
     }
-    if (!dist[to].isFinite) return null;
+    return best;
+  }
+
+  MetroRouteResult? _route(int from, int to, {required bool fewestTransfers, MetroRouteResult? priceFrom}) {
+    if (station(from) == null || station(to) == null) return null;
+    final key = (from, to, fewestTransfers);
+    final cached = _routes[key];
+    if (cached != null) return cached;
+    final treeKey = (from, fewestTransfers);
+    final tree = _trees.remove(treeKey) ?? _search(from, fewestTransfers);
+    if (_trees.length >= 6) _trees.remove(_trees.keys.first);
+    _trees[treeKey] = tree;
+    final goal = tree[to];
+    if (goal == null) return null;
 
     final pathNodes = <int>[];
     final pathLines = <int>[];
-    var c = to;
-    while (c != -1) {
-      pathNodes.add(c);
-      if (prevNode[c] != -1) pathLines.add(prevLine[c]);
-      c = prevNode[c];
+    for (_Arrival? cur = goal; cur != null; cur = cur.previous) {
+      pathNodes.add(cur.node);
+      if (cur.previous != null) pathLines.add(cur.lineID);
     }
     final nodes = pathNodes.reversed.toList();
     final lns = pathLines.reversed.toList();
-
-    var exact = 0.0;
-    for (var i = 0; i < lns.length; i++) {
-      final u = nodes[i];
-      final v = nodes[i + 1];
-      final edge =
-          _adjacency[u].firstWhereOrNull((e) => e.to == v && e.lineID == lns[i]) ?? _adjacency[u].firstWhereOrNull((e) => e.to == v);
-      if (edge != null) exact += edge.distanceKm;
-    }
-
+    final exact = goal.meters / 1000;
     final segments = <MetroRouteSegment>[];
     for (var i = 0; i < lns.length; i++) {
       final last = segments.lastOrNull;
@@ -369,21 +351,22 @@ class MetroCompactNetwork {
           stops: last.stops + 1,
         );
       } else {
-        segments.add(
-          MetroRouteSegment(id: segments.length, lineID: lns[i], fromStationID: nodes[i], toStationID: nodes[i + 1], stops: 1),
-        );
+        segments.add(MetroRouteSegment(id: segments.length, lineID: lns[i], fromStationID: nodes[i], toStationID: nodes[i + 1], stops: 1));
       }
     }
-    return MetroRouteResult(
+    final result = MetroRouteResult(
       originID: from,
       destinationID: to,
       distanceKm: exact,
       stops: lns.length,
       segments: List.unmodifiable(segments),
       stationIDs: List.unmodifiable(nodes),
-      fare2026: fare2026(exact),
-      fareOld: fareOld(exact),
+      fare2026: priceFrom?.fare2026 ?? fare2026(exact),
+      fareOld: priceFrom?.fareOld ?? fareOld(exact),
     );
+    if (_routes.length >= 48) _routes.remove(_routes.keys.first);
+    _routes[key] = result;
+    return result;
   }
 }
 
@@ -638,12 +621,7 @@ class MetroFullMapNetwork {
   }
 
   /// 按出行自然顺序排列用户勾选的线路。例：嘉定北 → 南京东路，[2号线, 11号线] → [11号线, 2号线]。
-  List<String> orderLinesForTrip(
-    List<String> lineNames,
-    String originName,
-    String destName, [
-    List<String> viaStationNames = const [],
-  ]) {
+  List<String> orderLinesForTrip(List<String> lineNames, String originName, String destName, [List<String> viaStationNames = const []]) {
     final unique = <String>[];
     for (final n in lineNames) {
       if (n.isNotEmpty && !unique.contains(n)) unique.add(n);

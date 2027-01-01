@@ -11,11 +11,23 @@ import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
 
-Future<String?> pickStation(BuildContext context, {required String title, String? current}) =>
-    openSheet<String>(context, (_) => _StationPicker(title: title, current: current));
+Future<String?> pickStation(
+  BuildContext context, {
+  required String title,
+  String? current,
+  bool isOrigin = false,
+  String? origin,
+  DateTime? travelTime,
+}) => openSheet<String>(
+  context,
+  (_) => _StationPicker(title: title, current: current, isOrigin: isOrigin, origin: origin, travelTime: travelTime),
+);
 
 class _StationPicker extends StatefulWidget {
-  const _StationPicker({required this.title, this.current});
+  const _StationPicker({required this.title, this.current, required this.isOrigin, this.origin, this.travelTime});
+  final bool isOrigin;
+  final String? origin;
+  final DateTime? travelTime;
   final String title;
   final String? current;
   @override
@@ -24,7 +36,49 @@ class _StationPicker extends StatefulWidget {
 
 class _StationPickerState extends State<_StationPicker> {
   String _q = '';
+  final _scroll = ScrollController();
+  void _change(VoidCallback update) {
+    if (_scroll.hasClients && _scroll.offset != 0) _scroll.jumpTo(0);
+    setState(update);
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
   int? _line;
+
+  late final _preferred = _suggestions();
+
+  Map<String, String> _suggestions() {
+    final ctl = ToolboxScope.read(context);
+    final prefs = ctl.state.preferences;
+    final time = widget.travelTime;
+    final past = time != null && DateTime.now().difference(time).abs() > const Duration(minutes: 30);
+    final near = past ? null : ctl.nearestShanghaiStation;
+    final suggestions = <String, String>{};
+    if (widget.isOrigin && near != null) suggestions[near] = '附近车站';
+    if (!widget.isOrigin && widget.origin != null) {
+      for (final p in ctl.predictDestinations(origin: widget.origin, now: past ? time : null, limit: 5)) {
+        suggestions[p.stationName] = p.reasonTag;
+      }
+    }
+    if (prefs.personalized) {
+      for (final r in ctl.state.rideLogs.where((r) => r.cityId == 'SH' && (!past || r.date <= time.millisecondsSinceEpoch)).take(6)) {
+        suggestions.putIfAbsent(widget.isOrigin ? r.originName : r.destName, () => '最近乘坐');
+      }
+      if (!past) {
+        for (final q in ctl.state.recentQueries.take(4)) {
+          suggestions.putIfAbsent(widget.isOrigin ? q.originName : q.destName, () => '最近查过');
+        }
+      }
+    }
+    suggestions.remove(widget.current);
+    suggestions.remove(widget.origin);
+    return suggestions;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,32 +86,19 @@ class _StationPickerState extends State<_StationPicker> {
     final net = ctl.network;
     final c = context.c;
     final results = net.searchStations(_q, lineID: _line);
-    final nearStation = ctl.nearestShanghaiStation;
-    final smartPreds = (_line == null && _q.trim().isEmpty)
-        ? ctl.predictDestinations(cityId: 'SH', origin: nearStation ?? ctl.state.calcOriginName, limit: 4)
-        : const [];
-    final smartTagByName = <String, String>{
-      if (nearStation != null) nearStation: '离你最近',
-      for (final p in smartPreds) p.stationName: p.reasonTag,
-    };
-    if (_line == null && _q.trim().isEmpty) {
-      final recents = <String>{
-        if (nearStation != null) nearStation,
-        for (final p in smartPreds) p.stationName,
-        for (final query in ctl.state.recentQueries.take(5)) ...[query.originName, query.destName],
-        for (final ride in ctl.state.rideLogs.take(3)) ...[ride.originName, ride.destName],
-      }..remove(widget.current);
+    final smartTagByName = _line == null && _q.trim().isEmpty ? _preferred : const <String, String>{};
+    if (smartTagByName.isNotEmpty) {
       final preferred = [
-        for (final name in recents)
+        for (final name in smartTagByName.keys)
           if (net.stationID(name) case final int id) net.station(id)!,
       ];
-      results.removeWhere((s) => recents.contains(s.name));
+      results.removeWhere((s) => smartTagByName.containsKey(s.name));
       results.insertAll(0, preferred);
     }
     return SheetBody(
       title: widget.title,
       child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.72,
+        height: (MediaQuery.sizeOf(context).height * 0.72 - MediaQuery.viewInsetsOf(context).bottom * .55).clamp(185.0, 740.0),
         child: Column(
           children: [
             Padding(
@@ -66,22 +107,22 @@ class _StationPickerState extends State<_StationPicker> {
                 hintText: '站名、拼音或首字母',
                 autocorrect: false,
                 onSubmitted: () {
-                  if (results.isNotEmpty) Navigator.of(context).pop(results.first.name);
+                  if (_q.trim().isNotEmpty && results.isNotEmpty) Navigator.of(context).pop(results.first.name);
                 },
-                onChanged: (v) => setState(() => _q = v),
+                onChanged: (v) => _change(() => _q = v),
               ),
             ),
             const SizedBox(height: Gap.x2),
             LineChipBar(
               items: [for (final l in net.lines) LineChipItem(id: l.id, label: l.shortName, color: Color(l.colorArgb))],
               selected: {?_line},
-              onTap: (id) => setState(() => _line = _line == id ? null : id),
+              onTap: (id) => _change(() => _line = _line == id ? null : id),
             ),
             Expanded(
               child: results.isEmpty
                   ? const EmptyHint(glyph: G.search, title: '没有找到车站', message: '换个关键词，或取消线路筛选')
                   : ListView.builder(
-                      key: ValueKey((_line, _q)),
+                      controller: _scroll,
                       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                       padding: const EdgeInsets.fromLTRB(Gap.page, Gap.x2, Gap.page, Gap.x6),
                       itemCount: results.length,
@@ -89,17 +130,14 @@ class _StationPickerState extends State<_StationPicker> {
                         final st = results[i];
                         final selected = st.name == widget.current;
                         return Entrance(
-                          index: _q.isEmpty ? i : 8,
+                          index: _q.isEmpty && _line == null ? i : 8,
                           child: Pressable(
                             onTap: () => Navigator.of(context).pop(st.name),
                             scale: 0.985,
                             child: Container(
                               constraints: const BoxConstraints(minHeight: 56),
                               padding: const EdgeInsets.symmetric(horizontal: Gap.x3),
-                              decoration: ShapeDecoration(
-                                color: selected ? c.accentSoft : null,
-                                shape: squircle(14) as OutlinedBorder,
-                              ),
+                              decoration: ShapeDecoration(color: selected ? c.accentSoft : null, shape: squircle(14) as OutlinedBorder),
                               child: Row(
                                 children: [
                                   Expanded(
@@ -125,13 +163,13 @@ class _StationPickerState extends State<_StationPicker> {
                                               Container(
                                                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                                 decoration: ShapeDecoration(
-                                                  color: tag == '离你最近' ? c.success.withValues(alpha: 0.14) : c.accentSoft,
+                                                  color: tag == '附近车站' ? c.success.withValues(alpha: 0.14) : c.accentSoft,
                                                   shape: squircle(6) as OutlinedBorder,
                                                 ),
                                                 child: Text(
                                                   tag,
                                                   style: AppText.caption.copyWith(
-                                                    color: tag == '离你最近' ? c.success : c.accentText,
+                                                    color: tag == '附近车站' ? c.success : c.accentText,
                                                     fontSize: 10.5,
                                                   ),
                                                 ),
@@ -169,4 +207,66 @@ class _StationPickerState extends State<_StationPicker> {
       ),
     );
   }
+}
+
+Future<String?> pickCityStation(
+  BuildContext context,
+  String cityId, {
+  required String title,
+  String? current,
+  bool isOrigin = false,
+  String? origin,
+  DateTime? travelTime,
+}) {
+  if (cityId == 'SH') {
+    return pickStation(context, title: title, current: current, isOrigin: isOrigin, origin: origin, travelTime: travelTime);
+  }
+  final city = ToolboxScope.read(context).cityAtlas.cityById(cityId);
+  final stations = (city?.stations.map((s) => s.name).toSet() ?? <String>{}).toList();
+  var query = '';
+  return openSheet<String>(
+    context,
+    (sheet) => StatefulBuilder(
+      builder: (context, update) {
+        final list = stations.where((s) => s.contains(query.trim())).toList();
+        return SheetBody(
+          title: '${city?.name ?? cityId} · $title',
+          child: SizedBox(
+            height: (MediaQuery.sizeOf(context).height * .6 - MediaQuery.viewInsetsOf(context).bottom * .5).clamp(176.0, 640.0),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Gap.page),
+                  child: prism.SearchField(
+                    hintText: '搜索站名',
+                    autocorrect: false,
+                    onChanged: (s) => update(() => query = s),
+                    onSubmitted: () {
+                      if (list.length == 1) Navigator.of(sheet).pop(list.single);
+                    },
+                  ),
+                ),
+                if (list.isEmpty) Text('没有匹配的站名', style: AppText.body.copyWith(color: context.c.label2)),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: list.length,
+                    itemBuilder: (_, index) {
+                      final name = list[index];
+                      return Pressable(
+                        onTap: () => Navigator.of(sheet).pop(name),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: Gap.page, vertical: Gap.x3),
+                          child: Text(name, style: AppText.body.copyWith(color: name == current ? context.c.accentText : context.c.label)),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
 }

@@ -5,6 +5,8 @@ import 'dart:math' as math;
 
 import 'package:uuid/uuid.dart';
 
+import '../fleet/city_fleets.dart';
+
 const _uuid = Uuid();
 String newId() => _uuid.v4().toUpperCase();
 int nowMillis() => DateTime.now().millisecondsSinceEpoch;
@@ -40,12 +42,10 @@ T _enumBy<T>(List<T> values, String Function(T) key, Object? raw, T fallback) {
   return fallback;
 }
 
-List<String> _strList(Object? raw) =>
-    raw is List ? raw.map((e) => e.toString()).toList() : <String>[];
+List<String> _strList(Object? raw) => raw is List ? raw.map((e) => e.toString()).toList() : <String>[];
 
 int _int(Object? raw, int fallback) => raw is num ? raw.toInt() : (raw is String ? int.tryParse(raw) ?? fallback : fallback);
-double _dbl(Object? raw, double fallback) =>
-    raw is num ? raw.toDouble() : (raw is String ? double.tryParse(raw) ?? fallback : fallback);
+double _dbl(Object? raw, double fallback) => raw is num ? raw.toDouble() : (raw is String ? double.tryParse(raw) ?? fallback : fallback);
 bool _bool(Object? raw, bool fallback) => raw is bool ? raw : fallback;
 String _str(Object? raw, String fallback) => raw is String ? raw : fallback;
 Map<String, dynamic> _map(Object? raw) => raw is Map ? raw.cast<String, dynamic>() : <String, dynamic>{};
@@ -57,8 +57,7 @@ DateTime localDate(int millis) {
   return DateTime(d.year, d.month, d.day);
 }
 
-int daysBetween(DateTime a, DateTime b) =>
-    DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
+int daysBetween(DateTime a, DateTime b) => DateTime.utc(b.year, b.month, b.day).difference(DateTime.utc(a.year, a.month, a.day)).inDays;
 
 // MARK: - 外观偏好（旧字段原样保留，保证旧备份可读）
 
@@ -120,6 +119,9 @@ class AppPreferences {
     this.trainLivery = TrainLiveryPreference.line1,
     this.showHomeTrivia = true,
     this.hapticEnabled = true,
+    this.reduceMotion = false,
+    this.personalized = true,
+    this.neuralRanking = true,
     this.autoPopAfterRideLog = true,
     this.autoRecordEnabled = false,
     this.autoRecordMode = AutoRecordMode.auto,
@@ -134,6 +136,9 @@ class AppPreferences {
   final TrainLiveryPreference trainLivery;
   final bool showHomeTrivia;
   final bool hapticEnabled;
+  final bool reduceMotion;
+  final bool personalized;
+  final bool neuralRanking;
   final bool autoPopAfterRideLog;
   final bool autoRecordEnabled;
   final AutoRecordMode autoRecordMode;
@@ -147,43 +152,51 @@ class AppPreferences {
     TrainLiveryPreference? trainLivery,
     bool? showHomeTrivia,
     bool? hapticEnabled,
+    bool? reduceMotion,
+    bool? personalized,
+    bool? neuralRanking,
     bool? autoPopAfterRideLog,
     bool? autoRecordEnabled,
     AutoRecordMode? autoRecordMode,
     bool? autoRecordBusTransfer,
     bool? autoLocationAssist,
     bool? passiveLocationSensing,
-  }) =>
-      AppPreferences(
-        colorScheme: colorScheme ?? this.colorScheme,
-        relayPalette: relayPalette ?? this.relayPalette,
-        gridStyle: gridStyle,
-        trainLivery: trainLivery ?? this.trainLivery,
-        showHomeTrivia: showHomeTrivia ?? this.showHomeTrivia,
-        hapticEnabled: hapticEnabled ?? this.hapticEnabled,
-        autoPopAfterRideLog: autoPopAfterRideLog ?? this.autoPopAfterRideLog,
-        autoRecordEnabled: autoRecordEnabled ?? this.autoRecordEnabled,
-        autoRecordMode: autoRecordMode ?? this.autoRecordMode,
-        autoRecordBusTransfer: autoRecordBusTransfer ?? this.autoRecordBusTransfer,
-        autoLocationAssist: autoLocationAssist ?? this.autoLocationAssist,
-        passiveLocationSensing: passiveLocationSensing ?? this.passiveLocationSensing,
-      );
+  }) => AppPreferences(
+    colorScheme: colorScheme ?? this.colorScheme,
+    relayPalette: relayPalette ?? this.relayPalette,
+    gridStyle: gridStyle,
+    trainLivery: trainLivery ?? this.trainLivery,
+    showHomeTrivia: showHomeTrivia ?? this.showHomeTrivia,
+    hapticEnabled: hapticEnabled ?? this.hapticEnabled,
+    reduceMotion: reduceMotion ?? this.reduceMotion,
+    personalized: personalized ?? this.personalized,
+    neuralRanking: neuralRanking ?? this.neuralRanking,
+    autoPopAfterRideLog: autoPopAfterRideLog ?? this.autoPopAfterRideLog,
+    autoRecordEnabled: autoRecordEnabled ?? this.autoRecordEnabled,
+    autoRecordMode: autoRecordMode ?? this.autoRecordMode,
+    autoRecordBusTransfer: autoRecordBusTransfer ?? this.autoRecordBusTransfer,
+    autoLocationAssist: autoLocationAssist ?? this.autoLocationAssist,
+    passiveLocationSensing: passiveLocationSensing ?? this.passiveLocationSensing,
+  );
 
   Map<String, dynamic> toJson() => {
-        'designStyle': 'dispatchPanel',
-        'colorScheme': colorScheme.raw,
-        'relayPalette': relayPalette.raw,
-        'gridStyle': gridStyle.raw,
-        'trainLivery': trainLivery.raw,
-        'showHomeTrivia': showHomeTrivia,
-        'hapticEnabled': hapticEnabled,
-        'autoPopAfterRideLog': autoPopAfterRideLog,
-        'autoRecordEnabled': autoRecordEnabled,
-        'autoRecordMode': autoRecordMode.raw,
-        'autoRecordBusTransfer': autoRecordBusTransfer,
-        'autoLocationAssist': autoLocationAssist,
-        'passiveLocationSensing': passiveLocationSensing,
-      };
+    'designStyle': 'dispatchPanel',
+    'colorScheme': colorScheme.raw,
+    'relayPalette': relayPalette.raw,
+    'gridStyle': gridStyle.raw,
+    'trainLivery': trainLivery.raw,
+    'showHomeTrivia': showHomeTrivia,
+    'hapticEnabled': hapticEnabled,
+    'reduceMotion': reduceMotion,
+    'personalized': personalized,
+    'neuralRanking': neuralRanking,
+    'autoPopAfterRideLog': autoPopAfterRideLog,
+    'autoRecordEnabled': autoRecordEnabled,
+    'autoRecordMode': autoRecordMode.raw,
+    'autoRecordBusTransfer': autoRecordBusTransfer,
+    'autoLocationAssist': autoLocationAssist,
+    'passiveLocationSensing': passiveLocationSensing,
+  };
 
   factory AppPreferences.fromJson(Object? raw) {
     final j = _map(raw);
@@ -194,6 +207,9 @@ class AppPreferences {
       trainLivery: _enumBy(TrainLiveryPreference.values, (e) => e.raw, j['trainLivery'], TrainLiveryPreference.line1),
       showHomeTrivia: _bool(j['showHomeTrivia'], true),
       hapticEnabled: _bool(j['hapticEnabled'], true),
+      reduceMotion: _bool(j['reduceMotion'], false),
+      personalized: _bool(j['personalized'], true),
+      neuralRanking: _bool(j['neuralRanking'], true),
       autoPopAfterRideLog: _bool(j['autoPopAfterRideLog'], true),
       autoRecordEnabled: _bool(j['autoRecordEnabled'], false),
       autoRecordMode: _enumBy(AutoRecordMode.values, (e) => e.raw, j['autoRecordMode'], AutoRecordMode.auto),
@@ -299,6 +315,8 @@ class PendingAutoRide {
 /// 跨重启保存的轻量自动记录上下文：正在进行的地铁进站 + 最近一次公交刷卡 + 被动定位最近站（用于隧道失星复星推断）。
 class AutoCaptureContext {
   const AutoCaptureContext({
+    this.inferredEntry = false,
+    this.busCityId,
     this.activeEntryCityId,
     this.activeEntryStation,
     this.activeEntryAt,
@@ -309,6 +327,8 @@ class AutoCaptureContext {
     this.lastLocAt,
   });
 
+  final bool inferredEntry;
+  final String? busCityId;
   final String? activeEntryCityId;
   final String? activeEntryStation;
   final int? activeEntryAt;
@@ -319,19 +339,23 @@ class AutoCaptureContext {
   final int? lastLocAt;
 
   Map<String, dynamic> toJson() => {
-        'activeEntryCityId': activeEntryCityId,
-        'activeEntryStation': activeEntryStation,
-        'activeEntryAt': activeEntryAt == null ? null : encodeAppleDate(activeEntryAt!),
-        'lastBusTapAt': lastBusTapAt == null ? null : encodeAppleDate(lastBusTapAt!),
-        'lastBusFare': lastBusFare,
-        'lastLocCityId': lastLocCityId,
-        'lastLocStation': lastLocStation,
-        'lastLocAt': lastLocAt == null ? null : encodeAppleDate(lastLocAt!),
-      };
+    'inferredEntry': inferredEntry,
+    'busCityId': busCityId,
+    'activeEntryCityId': activeEntryCityId,
+    'activeEntryStation': activeEntryStation,
+    'activeEntryAt': activeEntryAt == null ? null : encodeAppleDate(activeEntryAt!),
+    'lastBusTapAt': lastBusTapAt == null ? null : encodeAppleDate(lastBusTapAt!),
+    'lastBusFare': lastBusFare,
+    'lastLocCityId': lastLocCityId,
+    'lastLocStation': lastLocStation,
+    'lastLocAt': lastLocAt == null ? null : encodeAppleDate(lastLocAt!),
+  };
 
   factory AutoCaptureContext.fromJson(Object? raw) {
     final j = _map(raw);
     return AutoCaptureContext(
+      inferredEntry: _bool(j['inferredEntry'], false),
+      busCityId: j['busCityId'] is String ? j['busCityId'] as String : null,
       activeEntryCityId: j['activeEntryCityId'] is String ? j['activeEntryCityId'] as String : null,
       activeEntryStation: j['activeEntryStation'] is String ? j['activeEntryStation'] as String : null,
       activeEntryAt: decodeAppleDateOrNull(j['activeEntryAt']),
@@ -568,6 +592,7 @@ class PassRideRecord {
 
 class TrainCheckInRecord {
   TrainCheckInRecord({
+    this.cityId = 'SH',
     required this.trainNumber,
     required this.modelCode,
     required this.lineName,
@@ -575,9 +600,10 @@ class TrainCheckInRecord {
     int? firstRiddenAt,
     int? lastRiddenAt,
     this.note = '',
-  })  : firstRiddenAt = firstRiddenAt ?? nowMillis(),
-        lastRiddenAt = lastRiddenAt ?? nowMillis();
+  }) : firstRiddenAt = firstRiddenAt ?? nowMillis(),
+       lastRiddenAt = lastRiddenAt ?? nowMillis();
 
+  final String cityId;
   final String trainNumber;
   final String modelCode;
   final String lineName;
@@ -586,30 +612,32 @@ class TrainCheckInRecord {
   final int lastRiddenAt;
   final String note;
 
-  TrainCheckInRecord copyWith({String? modelCode, String? lineName, int? rideCount, int? lastRiddenAt, String? note}) =>
-      TrainCheckInRecord(
-        trainNumber: trainNumber,
-        modelCode: modelCode ?? this.modelCode,
-        lineName: lineName ?? this.lineName,
-        rideCount: rideCount ?? this.rideCount,
-        firstRiddenAt: firstRiddenAt,
-        lastRiddenAt: lastRiddenAt ?? this.lastRiddenAt,
-        note: note ?? this.note,
-      );
+  TrainCheckInRecord copyWith({String? modelCode, String? lineName, int? rideCount, int? lastRiddenAt, String? note}) => TrainCheckInRecord(
+    cityId: cityId,
+    trainNumber: trainNumber,
+    modelCode: modelCode ?? this.modelCode,
+    lineName: lineName ?? this.lineName,
+    rideCount: rideCount ?? this.rideCount,
+    firstRiddenAt: firstRiddenAt,
+    lastRiddenAt: lastRiddenAt ?? this.lastRiddenAt,
+    note: note ?? this.note,
+  );
 
   Map<String, dynamic> toJson() => {
-        'trainNumber': trainNumber,
-        'modelCode': modelCode,
-        'lineName': lineName,
-        'rideCount': rideCount,
-        'firstRiddenAt': encodeAppleDate(firstRiddenAt),
-        'lastRiddenAt': encodeAppleDate(lastRiddenAt),
-        'note': note,
-      };
+    'cityId': cityId,
+    'trainNumber': trainNumber,
+    'modelCode': modelCode,
+    'lineName': lineName,
+    'rideCount': rideCount,
+    'firstRiddenAt': encodeAppleDate(firstRiddenAt),
+    'lastRiddenAt': encodeAppleDate(lastRiddenAt),
+    'note': note,
+  };
 
   factory TrainCheckInRecord.fromJson(Object? raw) {
     final j = _map(raw);
     return TrainCheckInRecord(
+      cityId: _str(j['cityId'], CityFleetDatabase.cityForModel(_str(j['modelCode'], ''))),
       trainNumber: _str(j['trainNumber'], ''),
       modelCode: _str(j['modelCode'], ''),
       lineName: _str(j['lineName'], ''),
@@ -942,10 +970,12 @@ class MetroPersistedData {
     this.busMonthlyCount = 44,
     this.busFare = 2.0,
     this.savedProfiles = const [],
+    this.pinnedRoutes = const [],
     this.recentQueries = const [],
     this.passSnapshots = const [],
     PurchasedMetroPass? purchasedPass,
     this.rideLogs = const [],
+    this.needsFootprintMigration = false,
     this.checkedInSegments = const [],
     this.currentPassCheckedSegments = const [],
     this.archivedPasses = const [],
@@ -971,10 +1001,12 @@ class MetroPersistedData {
   final int busMonthlyCount;
   final double busFare;
   final List<SavedCommuteProfile> savedProfiles;
+  final List<RecentFareQuery> pinnedRoutes;
   final List<RecentFareQuery> recentQueries;
   final List<MonthlyPassSnapshot> passSnapshots;
   final PurchasedMetroPass purchasedPass;
   final List<PassRideRecord> rideLogs;
+  final bool needsFootprintMigration;
   final List<String> checkedInSegments;
   final List<String> currentPassCheckedSegments;
   final List<ArchivedMetroPass> archivedPasses;
@@ -1000,6 +1032,7 @@ class MetroPersistedData {
     int? busMonthlyCount,
     double? busFare,
     List<SavedCommuteProfile>? savedProfiles,
+    List<RecentFareQuery>? pinnedRoutes,
     List<RecentFareQuery>? recentQueries,
     List<MonthlyPassSnapshot>? passSnapshots,
     PurchasedMetroPass? purchasedPass,
@@ -1012,66 +1045,67 @@ class MetroPersistedData {
     AutoCaptureContext? autoCaptureContext,
     AppPreferences? preferences,
     int? lastSavedAt,
-  }) =>
-      MetroPersistedData(
-        calcOriginName: calcOriginName ?? this.calcOriginName,
-        calcDestName: calcDestName ?? this.calcDestName,
-        calcFareOffset: calcFareOffset ?? this.calcFareOffset,
-        passInputMode: passInputMode ?? this.passInputMode,
-        passOriginName: passOriginName ?? this.passOriginName,
-        passDestName: passDestName ?? this.passDestName,
-        passFareOffset: passFareOffset ?? this.passFareOffset,
-        manualFare: manualFare ?? this.manualFare,
-        monthlyRides: monthlyRides ?? this.monthlyRides,
-        overflowStrategy: overflowStrategy ?? this.overflowStrategy,
-        busMode: busMode ?? this.busMode,
-        busPerTrip: busPerTrip ?? this.busPerTrip,
-        busMonthlyCount: busMonthlyCount ?? this.busMonthlyCount,
-        busFare: busFare ?? this.busFare,
-        savedProfiles: savedProfiles ?? this.savedProfiles,
-        recentQueries: recentQueries ?? this.recentQueries,
-        passSnapshots: passSnapshots ?? this.passSnapshots,
-        purchasedPass: purchasedPass ?? this.purchasedPass,
-        rideLogs: rideLogs ?? this.rideLogs,
-        checkedInSegments: checkedInSegments ?? this.checkedInSegments,
-        currentPassCheckedSegments: currentPassCheckedSegments ?? this.currentPassCheckedSegments,
-        archivedPasses: archivedPasses ?? this.archivedPasses,
-        trainCheckIns: trainCheckIns ?? this.trainCheckIns,
-        pendingAutoRides: pendingAutoRides ?? this.pendingAutoRides,
-        autoCaptureContext: autoCaptureContext ?? this.autoCaptureContext,
-        preferences: preferences ?? this.preferences,
-        lastSavedAt: lastSavedAt ?? this.lastSavedAt,
-      );
+  }) => MetroPersistedData(
+    calcOriginName: calcOriginName ?? this.calcOriginName,
+    calcDestName: calcDestName ?? this.calcDestName,
+    calcFareOffset: calcFareOffset ?? this.calcFareOffset,
+    passInputMode: passInputMode ?? this.passInputMode,
+    passOriginName: passOriginName ?? this.passOriginName,
+    passDestName: passDestName ?? this.passDestName,
+    passFareOffset: passFareOffset ?? this.passFareOffset,
+    manualFare: manualFare ?? this.manualFare,
+    monthlyRides: monthlyRides ?? this.monthlyRides,
+    overflowStrategy: overflowStrategy ?? this.overflowStrategy,
+    busMode: busMode ?? this.busMode,
+    busPerTrip: busPerTrip ?? this.busPerTrip,
+    busMonthlyCount: busMonthlyCount ?? this.busMonthlyCount,
+    busFare: busFare ?? this.busFare,
+    savedProfiles: savedProfiles ?? this.savedProfiles,
+    pinnedRoutes: pinnedRoutes ?? this.pinnedRoutes,
+    recentQueries: recentQueries ?? this.recentQueries,
+    passSnapshots: passSnapshots ?? this.passSnapshots,
+    purchasedPass: purchasedPass ?? this.purchasedPass,
+    rideLogs: rideLogs ?? this.rideLogs,
+    checkedInSegments: checkedInSegments ?? this.checkedInSegments,
+    currentPassCheckedSegments: currentPassCheckedSegments ?? this.currentPassCheckedSegments,
+    archivedPasses: archivedPasses ?? this.archivedPasses,
+    trainCheckIns: trainCheckIns ?? this.trainCheckIns,
+    pendingAutoRides: pendingAutoRides ?? this.pendingAutoRides,
+    autoCaptureContext: autoCaptureContext ?? this.autoCaptureContext,
+    preferences: preferences ?? this.preferences,
+    lastSavedAt: lastSavedAt ?? this.lastSavedAt,
+  );
 
   Map<String, dynamic> toJson() => {
-        'calcOriginName': calcOriginName,
-        'calcDestName': calcDestName,
-        'calcFareOffset': calcFareOffset,
-        'passInputMode': passInputMode.label,
-        'passOriginName': passOriginName,
-        'passDestName': passDestName,
-        'passFareOffset': passFareOffset,
-        'manualFare': manualFare,
-        'monthlyRides': monthlyRides,
-        'overflowStrategy': overflowStrategy.label,
-        'busMode': busMode.label,
-        'busPerTrip': busPerTrip,
-        'busMonthlyCount': busMonthlyCount,
-        'busFare': busFare,
-        'savedProfiles': savedProfiles.map((e) => e.toJson()).toList(),
-        'recentQueries': recentQueries.map((e) => e.toJson()).toList(),
-        'passSnapshots': passSnapshots.map((e) => e.toJson()).toList(),
-        'purchasedPass': purchasedPass.toJson(),
-        'rideLogs': rideLogs.map((e) => e.toJson()).toList(),
-        'checkedInSegments': checkedInSegments,
-        'currentPassCheckedSegments': currentPassCheckedSegments,
-        'archivedPasses': archivedPasses.map((e) => e.toJson()).toList(),
-        'trainCheckIns': trainCheckIns.map((e) => e.toJson()).toList(),
-        'pendingAutoRides': pendingAutoRides.map((e) => e.toJson()).toList(),
-        'autoCaptureContext': autoCaptureContext.toJson(),
-        'preferences': preferences.toJson(),
-        'lastSavedAt': lastSavedAt == null ? null : encodeAppleDate(lastSavedAt!),
-      };
+    'calcOriginName': calcOriginName,
+    'calcDestName': calcDestName,
+    'calcFareOffset': calcFareOffset,
+    'passInputMode': passInputMode.label,
+    'passOriginName': passOriginName,
+    'passDestName': passDestName,
+    'passFareOffset': passFareOffset,
+    'manualFare': manualFare,
+    'monthlyRides': monthlyRides,
+    'overflowStrategy': overflowStrategy.label,
+    'busMode': busMode.label,
+    'busPerTrip': busPerTrip,
+    'busMonthlyCount': busMonthlyCount,
+    'busFare': busFare,
+    'savedProfiles': savedProfiles.map((e) => e.toJson()).toList(),
+    'pinnedRoutes': pinnedRoutes.map((e) => e.toJson()).toList(),
+    'recentQueries': recentQueries.map((e) => e.toJson()).toList(),
+    'passSnapshots': passSnapshots.map((e) => e.toJson()).toList(),
+    'purchasedPass': purchasedPass.toJson(),
+    'rideLogs': rideLogs.map((e) => e.toJson()).toList(),
+    'checkedInSegments': checkedInSegments,
+    'currentPassCheckedSegments': currentPassCheckedSegments,
+    'archivedPasses': archivedPasses.map((e) => e.toJson()).toList(),
+    'trainCheckIns': trainCheckIns.map((e) => e.toJson()).toList(),
+    'pendingAutoRides': pendingAutoRides.map((e) => e.toJson()).toList(),
+    'autoCaptureContext': autoCaptureContext.toJson(),
+    'preferences': preferences.toJson(),
+    'lastSavedAt': lastSavedAt == null ? null : encodeAppleDate(lastSavedAt!),
+  };
 
   factory MetroPersistedData.fromJson(Object? raw) {
     final j = _map(raw);
@@ -1092,10 +1126,12 @@ class MetroPersistedData {
       busMonthlyCount: _int(j['busMonthlyCount'], 44),
       busFare: _dbl(j['busFare'], 2.0),
       savedProfiles: list('savedProfiles', SavedCommuteProfile.fromJson),
+      pinnedRoutes: list('pinnedRoutes', RecentFareQuery.fromJson),
       recentQueries: list('recentQueries', RecentFareQuery.fromJson),
       passSnapshots: list('passSnapshots', MonthlyPassSnapshot.fromJson),
       purchasedPass: j.containsKey('purchasedPass') ? PurchasedMetroPass.fromJson(j['purchasedPass']) : null,
       rideLogs: list('rideLogs', PassRideRecord.fromJson),
+      needsFootprintMigration: !j.containsKey('checkedInSegments'),
       checkedInSegments: _strList(j['checkedInSegments']),
       currentPassCheckedSegments: _strList(j['currentPassCheckedSegments']),
       archivedPasses: list('archivedPasses', ArchivedMetroPass.fromJson),

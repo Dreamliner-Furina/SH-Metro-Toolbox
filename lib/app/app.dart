@@ -65,7 +65,7 @@ class ToolboxApp extends StatelessWidget {
                 isMobile: size.width < 600,
                 child: AppTheme(
                   colors: dark ? AppColors.dark(seed) : AppColors.light(seed),
-                  reduceMotion: MediaQuery.disableAnimationsOf(context),
+                  reduceMotion: prefs.reduceMotion || MediaQuery.disableAnimationsOf(context),
                   child: DefaultTextStyle.merge(
                     style: AppText.body.copyWith(
                       color: (dark ? AppColors.dark(seed) : AppColors.light(seed)).label,
@@ -94,7 +94,7 @@ class _Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin, WidgetsBindingObserver {
-  late final _arrival = AnimationController(vsync: this, duration: Motion.slow, value: 1);
+  late final _arrival = AnimationController(vsync: this, duration: Motion.base, value: 1);
   double _direction = 1;
 
   @override
@@ -104,7 +104,7 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin, Wid
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _syncAutoCaptures();
       if (mounted) {
-        ToolboxScope.read(context).refreshCompositeLocation(requestPermissionIfNeeded: false, allowIpFallback: true);
+        ToolboxScope.read(context).refreshCompositeLocation();
       }
     });
   }
@@ -114,7 +114,7 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin, Wid
     if (state == AppLifecycleState.resumed) {
       _syncAutoCaptures();
       if (mounted) {
-        ToolboxScope.read(context).refreshCompositeLocation(requestPermissionIfNeeded: false, allowIpFallback: true);
+        ToolboxScope.read(context).refreshCompositeLocation();
       }
     }
   }
@@ -128,10 +128,13 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin, Wid
       final r = res.autoLogged.first;
       context.toast(
         '已自动记账 ${r.originName} → ${r.destName}',
-        action: ToastAction(label: '撤销', onTap: () => ctl.deleteRideRecord(r.id)),
+        action: res.undoLogged == null ? null : ToastAction(label: '撤销', onTap: res.undoLogged!),
       );
     } else if (res.autoLogged.length > 1) {
-      context.toast('已自动同步 ${res.autoLogged.length} 笔乘车记录并点亮路网');
+      context.toast(
+        '已自动同步 ${res.autoLogged.length} 笔乘车记录',
+        action: res.undoLogged == null ? null : ToastAction(label: '撤销', onTap: res.undoLogged!),
+      );
     } else if (res.busTransferLinked > 0) {
       context.toast('已自动联动 120 分钟公交换乘优惠 −¥1');
     } else if (res.addedPending > 0) {
@@ -160,7 +163,7 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin, Wid
     if (i == _tab) return;
     FocusManager.instance.primaryFocus?.unfocus();
     _direction = i > _tab ? 1 : -1;
-    if (context.reduceMotion) {
+    if (context.reduceMotion || _visited.contains(i)) {
       _arrival.value = 1;
     } else {
       _arrival.forward(from: 0);
@@ -177,9 +180,9 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin, Wid
     final wide = size.width >= 840;
     final dockInset = wide ? 0.0 : NavigationDock.insetOf(context) - MediaQuery.paddingOf(context).bottom;
     Widget page(int i) => switch (i) {
-      0 => HomePage(bottomInset: dockInset, onJumpToMap: () => _select(2)),
+      0 => HomePage(bottomInset: dockInset, onJumpToMap: () => _select(2), onOpenFare: () => _select(1)),
       1 => FarePage(bottomInset: dockInset),
-      2 => MapPage(bottomInset: dockInset),
+      2 => MapPage(bottomInset: dockInset, onOpenFare: () => _select(1)),
       _ => FleetPage(bottomInset: dockInset),
     };
     final reduce = context.reduceMotion;
@@ -188,8 +191,8 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin, Wid
       builder: (_, child) {
         final t = reduce ? 1.0 : Motion.standard.transform(_arrival.value);
         return Opacity(
-          opacity: 0.55 + 0.45 * t,
-          child: Transform.translate(offset: Offset(16 * _direction * (1 - t), 0), child: child),
+          opacity: 0.86 + 0.14 * t,
+          child: Transform.translate(offset: Offset(7 * _direction * (1 - t), 0), child: child),
         );
       },
       child: IndexedStack(

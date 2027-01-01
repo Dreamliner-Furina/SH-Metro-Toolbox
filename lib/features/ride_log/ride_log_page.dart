@@ -12,7 +12,16 @@ import '../../widgets/page.dart';
 import '../common/station_picker.dart';
 
 class RideLogPage extends StatelessWidget {
-  const RideLogPage({super.key, this.initialOrigin, this.initialDest, this.fareOffset = 0});
+  const RideLogPage({
+    super.key,
+    this.initialOrigin,
+    this.initialDest,
+    this.fareOffset = 0,
+    this.initialLineNames = const [],
+    this.initialViaStationNames = const [],
+  });
+  final List<String> initialLineNames;
+  final List<String> initialViaStationNames;
   final int fareOffset;
   final String? initialOrigin;
   final String? initialDest;
@@ -24,17 +33,25 @@ class RideLogPage extends StatelessWidget {
     final c = context.c;
     final perRide = ctl.purchasedPassSummary().perRideNormalMetro;
     final hasPass = d.purchasedPass.isRegistered;
+    final last = d.rideLogs
+        .where((r) => r.cityId == 'SH' && ctl.network.stationID(r.originName) != null && ctl.network.stationID(r.destName) != null)
+        .firstOrNull;
+    final origin = initialOrigin ?? ctl.nearestShanghaiStation ?? last?.originName ?? d.calcOriginName;
+    final dest = initialDest ?? (last?.destName == origin ? last?.originName : last?.destName) ?? d.calcDestName;
     return AppPage(
       title: '登记乘车',
       subtitle: hasPass ? '自动同步次卡扣次、回本进度与全路网' : '自动同步乘车里程碑与全路网足迹',
       showBack: true,
       children: [
         RideForm(
-          initialOrigin: initialOrigin ?? ctl.nearestShanghaiStation ?? (d.rideLogs.isNotEmpty ? d.rideLogs.first.originName : d.calcOriginName),
-          initialDest: initialDest ?? (d.rideLogs.isNotEmpty ? d.rideLogs.first.destName : d.calcDestName),
+          initialOrigin: origin,
+          initialDest: dest,
+          initialLineNames: initialLineNames,
+          initialViaStationNames: initialViaStationNames,
           initialOffset: fareOffset,
           submitLabel: '确认登记',
           onSubmit: (r, roundTrip) async {
+            final before = ctl.state;
             ctl.addRideRecord(
               originName: r.originName,
               destName: r.destName,
@@ -47,7 +64,10 @@ class RideLogPage extends StatelessWidget {
               actualLineNames: r.actualLineNames,
               viaStationNames: r.viaStationNames,
             );
-            context.toast(roundTrip ? '已登记往返两程，并同步全路网' : '已登记 ${r.originName} → ${r.destName}，并同步全路网');
+            context.toast(
+              roundTrip ? '已登记往返两程，并同步全路网' : '已登记 ${r.originName} → ${r.destName}，并同步全路网',
+              action: ToastAction(label: '撤销', onTap: ctl.undoRegistration(before)),
+            );
             if (d.preferences.autoPopAfterRideLog) {
               if (!context.reduceMotion) {
                 await Future<void>.delayed(const Duration(milliseconds: 360));
@@ -62,11 +82,7 @@ class RideLogPage extends StatelessWidget {
               ? null
               : Pressable(
                   onTap: () async {
-                    if (!await confirmRemoval(
-                          context,
-                          '清空 ${d.rideLogs.length} 条乘车记录',
-                          message: '将清空本张次卡下的所有乘车日志，已点亮的全路网足迹仍会保留。',
-                        ) ||
+                    if (!await confirmRemoval(context, '清空 ${d.rideLogs.length} 条乘车记录', message: '将清空所有城市的未归档乘车记录，已点亮的全路网足迹仍会保留。') ||
                         !context.mounted) {
                       return;
                     }
@@ -83,7 +99,12 @@ class RideLogPage extends StatelessWidget {
         ),
         if (d.rideLogs.isEmpty)
           const AppCard(
-            child: EmptyHint(glyph: G.route, title: '还没有乘车记录', message: '选好起止站后点「确认登记」'),
+            child: Column(
+              children: [
+                SceneBanner('station_atrium'),
+                EmptyHint(glyph: G.route, title: '还没有乘车记录', message: '选好起止站后点「确认登记」'),
+              ],
+            ),
           )
         else
           AppCard(
@@ -138,7 +159,10 @@ class RideRow extends StatelessWidget {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                         decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(5) as OutlinedBorder),
-                        child: Text(ctl.cityAtlas.cityShort(ride.cityId), style: AppText.caption.copyWith(color: c.accentText, fontSize: 10)),
+                        child: Text(
+                          ctl.cityAtlas.cityShort(ride.cityId),
+                          style: AppText.caption.copyWith(color: c.accentText, fontSize: 10),
+                        ),
                       ),
                       const SizedBox(width: 5),
                     ],
@@ -157,13 +181,14 @@ class RideRow extends StatelessWidget {
                       '${two(dt.month)}.${two(dt.day)} ${two(dt.hour)}:${two(dt.minute)}',
                       style: AppText.num(12, weight: FontWeight.w400).copyWith(color: c.label2),
                     ),
-                    for (final n in ride.actualLineNames)
-                      if (ctl.fullMap.lineID(n) case final int id)
-                        LineBadge(
-                          label: ctl.fullMap.line(id)!.shortName,
-                          color: Color(ctl.fullMap.line(id)!.colorArgb),
-                          size: LineBadgeSize.small,
-                        ),
+                    if (ride.cityId == 'SH')
+                      for (final n in ride.actualLineNames)
+                        if (ctl.fullMap.lineID(n) case final int id)
+                          LineBadge(
+                            label: ctl.fullMap.line(id)!.shortName,
+                            color: Color(ctl.fullMap.line(id)!.colorArgb),
+                            size: LineBadgeSize.small,
+                          ),
                     if (ride.busTransferBadge != null) Text(ride.busTransferBadge!, style: AppText.caption.copyWith(color: c.label2)),
                   ],
                 ),
@@ -176,7 +201,7 @@ class RideRow extends StatelessWidget {
               Text('¥${ride.singleFare}', style: AppText.num(17).copyWith(color: c.label)),
               if (normalFare != null)
                 Text(
-                  '实付 ¥${formatYuan(normalFare!)}',
+                  '常规估算 ¥${formatYuan(normalFare!)}',
                   style: AppText.caption.copyWith(color: c.label3, fontWeight: FontWeight.w400),
                 ),
             ],
@@ -239,7 +264,10 @@ class RideForm extends StatefulWidget {
   const RideForm({
     super.key,
     this.initial,
+    this.pending = false,
     this.initialOffset = 0,
+    this.initialLineNames = const [],
+    this.initialViaStationNames = const [],
     required this.initialOrigin,
     required this.initialDest,
     required this.submitLabel,
@@ -247,7 +275,10 @@ class RideForm extends StatefulWidget {
     this.allowRoundTrip = true,
   });
   final PassRideRecord? initial;
+  final bool pending;
   final int initialOffset;
+  final List<String> initialLineNames;
+  final List<String> initialViaStationNames;
   final String initialOrigin;
   final String initialDest;
   final String submitLabel;
@@ -262,26 +293,28 @@ class _RideFormState extends State<RideForm> {
   late String _o = widget.initialOrigin;
   late String _t = widget.initialDest;
   late int _offset = widget.initialOffset;
-  late final Set<String> _lines = {...?widget.initial?.actualLineNames};
-  late List<String> _via = [...?widget.initial?.viaStationNames];
+  late final Set<String> _lines = {...widget.initialLineNames, ...?widget.initial?.actualLineNames};
+  late List<String> _via = [...widget.initialViaStationNames, ...?widget.initial?.viaStationNames];
   late bool _busBefore = widget.initial?.hasBusBefore ?? false;
   late bool _busAfter = widget.initial?.hasBusAfter ?? false;
   bool _roundTrip = false;
   late bool _moreOpen =
-      widget.initial != null &&
-      (widget.initial!.hasBusBefore || widget.initial!.hasBusAfter || widget.initial!.viaStationNames.isNotEmpty);
+      widget.initial != null && (widget.initial!.hasBusBefore || widget.initial!.hasBusAfter || widget.initial!.viaStationNames.isNotEmpty);
   late DateTime _date = widget.initial == null ? DateTime.now() : DateTime.fromMillisecondsSinceEpoch(widget.initial!.date);
 
+  String get _city => widget.initial?.cityId ?? 'SH';
+  bool get _sh => _city == 'SH';
   int _baseFare(ToolboxController ctl) {
+    if (!_sh) return widget.initial?.singleFare ?? 0;
     final o = ctl.network.stationID(_o), t = ctl.network.stationID(_t);
-    if (o == null || t == null) return widget.initial?.singleFare ?? 6;
-    return ctl.network.shortestRoute(o, t)?.fare2026 ?? 6;
+    if (o == null || t == null) return widget.initial?.singleFare ?? 0;
+    return ctl.network.shortestRoute(o, t)?.fare2026 ?? 0;
   }
 
   @override
   void initState() {
     super.initState();
-    if (widget.initial != null) {
+    if (widget.initial != null && !widget.pending) {
       final ctl = ToolboxScope.read(context);
       _offset = widget.initial!.singleFare - _baseFare(ctl);
     }
@@ -293,11 +326,14 @@ class _RideFormState extends State<RideForm> {
     final c = context.c;
     final fm = ctl.fullMap;
     final route = (ctl.network.stationID(_o), ctl.network.stationID(_t));
-    final r = (route.$1 != null && route.$2 != null) ? ctl.network.shortestRoute(route.$1!, route.$2!) : null;
-    final fare = ((r?.fare2026 ?? widget.initial?.singleFare ?? 6) + _offset).clamp(3, 30);
-    final ordered = fm.orderLinesForTrip(_lines.toList(), _o, _t, _via);
+    final r = _sh && (route.$1 != null && route.$2 != null) ? ctl.network.shortestRoute(route.$1!, route.$2!) : null;
+    final valid = _o.isNotEmpty && _t.isNotEmpty && _o != _t && (!_sh || r != null);
+    final minimum = _sh ? 3 : 2;
+    final fare = ((r?.fare2026 ?? widget.initial?.singleFare ?? 0).clamp(minimum, 40) + _offset).clamp(minimum, 40);
+    final ordered = !_sh ? _lines.toList() : fm.orderLinesForTrip(_lines.toList(), _o, _t, _via);
 
     List<(String, Color)> linesOf(String stationName) {
+      if (!_sh) return const [];
       final sid = fm.stationID(stationName);
       final st = sid == null ? null : fm.station(sid);
       if (st == null) return const [];
@@ -311,25 +347,29 @@ class _RideFormState extends State<RideForm> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         StationPair(
-          origin: _o,
-          dest: _t,
+          origin: _o.isEmpty ? "选择出发站" : _o,
+          dest: _t.isEmpty ? "选择到达站" : _t,
           originLines: linesOf(_o),
           destLines: linesOf(_t),
           onPickOrigin: () async {
-            final s = await pickStation(context, title: '选择出发站', current: _o);
-            if (s != null && mounted) {
+            final s = await pickCityStation(context, _city, title: '选择出发站', current: _o, isOrigin: true, travelTime: _date);
+            if (s != null && mounted && s != _o) {
               setState(() {
                 _o = s;
                 _offset = 0;
+                _lines.clear();
+                _via.clear();
               });
             }
           },
           onPickDest: () async {
-            final s = await pickStation(context, title: '选择到达站', current: _t);
-            if (s != null && mounted) {
+            final s = await pickCityStation(context, _city, title: '选择到达站', current: _t, origin: _o, travelTime: _date);
+            if (s != null && mounted && s != _t) {
               setState(() {
                 _t = s;
                 _offset = 0;
+                _lines.clear();
+                _via.clear();
               });
             }
           },
@@ -354,13 +394,16 @@ class _RideFormState extends State<RideForm> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('单程票价', style: AppText.caption.copyWith(color: c.label2)),
+                          Text(_sh ? '单程票价' : '核对票价 · 整元记录', style: AppText.caption.copyWith(color: c.label2)),
                           const SizedBox(height: 4),
                           Row(
                             crossAxisAlignment: CrossAxisAlignment.baseline,
                             textBaseline: TextBaseline.alphabetic,
                             children: [
-                              Money(fare.toDouble(), size: 34),
+                              if (valid)
+                                Money(fare.toDouble(), size: 34)
+                              else
+                                Text(_o == _t ? '起止站不能相同' : '请重新选择起止站', style: AppText.bodyStrong.copyWith(color: c.warning)),
                               if (r != null)
                                 Text(
                                   '   ${r.distanceKm.toStringAsFixed(1)} km · ${r.stops} 站',
@@ -372,28 +415,29 @@ class _RideFormState extends State<RideForm> {
                       ),
                     ),
                   ),
-                  Stepper(onChanged: (d) => setState(() => _offset += d), canDec: fare > 3, canInc: fare < 30),
+                  Stepper(onChanged: (d) => setState(() => _offset += d), canDec: valid && fare > minimum, canInc: valid && fare < 40),
                 ],
               ),
               const SizedBox(height: Gap.x3),
-              Text('实际线路 · 可多选', style: AppText.caption.copyWith(color: c.label2)),
+              if (_sh) Text('实际线路 · 可多选', style: AppText.caption.copyWith(color: c.label2)),
             ],
           ),
         ),
-        LineChipBar(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          items: [for (final l in fm.lines) LineChipItem(id: l.id, label: l.shortName, color: Color(l.colorArgb))],
-          selected: {for (final n in _lines) ?fm.lineID(n)},
-          multi: true,
-          onTap: (id) => setState(() {
-            final n = fm.line(id)!.name;
-            _lines.contains(n) ? _lines.remove(n) : _lines.add(n);
-          }),
-        ),
+        if (_sh)
+          LineChipBar(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            items: [for (final l in fm.lines) LineChipItem(id: l.id, label: l.shortName, color: Color(l.colorArgb))],
+            selected: {for (final n in _lines) ?fm.lineID(n)},
+            multi: true,
+            onTap: (id) => setState(() {
+              final n = fm.line(id)!.name;
+              _lines.contains(n) ? _lines.remove(n) : _lines.add(n);
+            }),
+          ),
         AnimatedSize(
           duration: context.reduceMotion ? Duration.zero : Motion.slow,
           curve: Motion.emphasized,
-          child: ordered.length < 2
+          child: !_sh || ordered.length < 2
               ? const SizedBox(width: double.infinity)
               : Padding(
                   padding: const EdgeInsets.only(top: Gap.x1, left: Gap.x1),
@@ -431,13 +475,20 @@ class _RideFormState extends State<RideForm> {
                     onTap: () => setState(() => _moreOpen = !_moreOpen),
                     scale: 0.99,
                     child: SizedBox(
-                      height: 50,
+                      height: 58,
                       child: Row(
                         children: [
                           Expanded(
                             child: Text('更多行程选项', style: AppText.bodyStrong.copyWith(color: c.label)),
                           ),
-                          Text(tags.join(' · '), style: AppText.footnote.copyWith(color: c.label2)),
+                          Flexible(
+                            child: Text(
+                              tags.join(' · '),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.footnote.copyWith(color: c.label2),
+                            ),
+                          ),
                           const SizedBox(width: 6),
                           AnimatedRotation(
                             turns: _moreOpen ? 0.5 : 0.0,
@@ -478,7 +529,7 @@ class _RideFormState extends State<RideForm> {
                               ),
                             Pressable(
                               onTap: () async {
-                                final s = await pickStation(context, title: '添加换乘 / 途经站');
+                                final s = await pickCityStation(context, _city, title: '添加换乘 / 途经站');
                                 if (s != null && mounted && !_via.contains(s) && s != _o && s != _t) {
                                   setState(() => _via.add(s));
                                 }
@@ -495,8 +546,16 @@ class _RideFormState extends State<RideForm> {
                               ),
                             ),
                             Container(height: 0.5, color: c.separator),
-                            CheckRow(label: '进站前公交 · −¥1', value: _busBefore, onChanged: (v) => setState(() => _busBefore = v)),
-                            CheckRow(label: '出站后公交 · −¥1', value: _busAfter, onChanged: (v) => setState(() => _busAfter = v)),
+                            CheckRow(
+                              label: _sh ? '进站前公交 · −¥1' : '进站前公交',
+                              value: _busBefore,
+                              onChanged: (v) => setState(() => _busBefore = v),
+                            ),
+                            CheckRow(
+                              label: _sh ? '出站后公交 · −¥1' : '出站后公交',
+                              value: _busAfter,
+                              onChanged: (v) => setState(() => _busAfter = v),
+                            ),
                             if (widget.allowRoundTrip)
                               CheckRow(label: '同时记返程（$_t → $_o）', value: _roundTrip, onChanged: (v) => setState(() => _roundTrip = v)),
                             Container(height: 0.5, color: c.separator),
@@ -541,10 +600,9 @@ class _RideFormState extends State<RideForm> {
                                           child: Text(
                                             item.$1,
                                             style: AppText.caption.copyWith(
-                                              color:
-                                                  localDate(_date.millisecondsSinceEpoch) == localDate(item.$2.millisecondsSinceEpoch)
-                                                      ? c.accentText
-                                                      : c.label2,
+                                              color: localDate(_date.millisecondsSinceEpoch) == localDate(item.$2.millisecondsSinceEpoch)
+                                                  ? c.accentText
+                                                  : c.label2,
                                             ),
                                           ),
                                         ),
@@ -563,12 +621,12 @@ class _RideFormState extends State<RideForm> {
         }(),
         const SizedBox(height: Gap.x3),
         MorphButton(
-          label: '${widget.submitLabel}（+${_roundTrip ? 2 : 1} 次）',
+          label: widget.initial != null ? widget.submitLabel : '${widget.submitLabel}（+${_roundTrip ? 2 : 1} 次）',
           glyph: G.check,
           successLabel: '已登记',
           onPressed: () async {
-            if (_o == _t) {
-              context.toast('起止站不能相同', kind: ToastKind.error);
+            if (!valid) {
+              context.toast(_o == _t ? '起止站不能相同' : '请补全有效的起止站', kind: ToastKind.error);
               return false;
             }
             final base = widget.initial;

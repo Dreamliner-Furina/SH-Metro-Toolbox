@@ -55,12 +55,7 @@ class CityStationAtlas {
       final m = (item as Map).cast<String, dynamic>();
       final stations = <GeoStation>[
         for (final s in (m['stations'] as List? ?? const []))
-          if (s is List && s.length >= 3)
-            GeoStation(
-              name: s[0].toString(),
-              lat: (s[1] as num).toDouble(),
-              lon: (s[2] as num).toDouble(),
-            ),
+          if (s is List && s.length >= 3) GeoStation(name: s[0].toString(), lat: (s[1] as num).toDouble(), lon: (s[2] as num).toDouble()),
       ];
       list.add(
         MetroCity(
@@ -84,7 +79,7 @@ class CityStationAtlas {
 
   int get totalStationCount => cities.fold(0, (s, c) => s + c.stations.length);
   MetroCity? cityById(String id) => _byId[id];
-  String cityName(String id) => _byId[id]?.name ?? (id == 'SH' ? '上海' : id);
+  String cityName(String id) => _byId[id]?.name ?? const {'SH': '上海', 'GY': '贵阳', 'GZ': '广州', 'BJ': '北京', 'SZ': '深圳', 'HZ': '杭州'}[id] ?? id;
   String cityShort(String id) => _byId[id]?.shortName ?? (id == 'SH' ? '沪' : id);
 
   GeoStation? station(String cityId, String name) => _stationsByCity[cityId]?[name];
@@ -113,19 +108,18 @@ class CityStationAtlas {
 
   /// 查找距离 (lat, lon) 最近的地铁站。
   NearestStationMatch? nearestStation(double lat, double lon, {double maxDistanceMeters = 1800.0, String? preferredCityId}) {
-    final targetCities = preferredCityId != null && _byId.containsKey(preferredCityId)
-        ? [_byId[preferredCityId]!]
-        : () {
-            final nearCity = detectCity(lat, lon, maxKm: 110.0);
-            return nearCity != null ? [nearCity] : cities;
-          }();
+    // 先按站点距离搜索所有城市，不能让市中心距离排除真实的边界车站。
+    if (!lat.isFinite || !lon.isFinite || lat.abs() > 90 || lon.abs() > 180 || maxDistanceMeters <= 0) return null;
+    final targetCities = preferredCityId != null && _byId.containsKey(preferredCityId) ? [_byId[preferredCityId]!] : cities;
+    final latSpan = maxDistanceMeters / 110000.0;
+    final lonSpan = latSpan / math.max(0.1, math.cos((lat.abs() + latSpan) * math.pi / 180));
 
     NearestStationMatch? best;
     var bestDist = maxDistanceMeters;
     for (final city in targetCities) {
       for (final st in city.stations) {
         // 先用经纬度包围盒粗筛，避免多余三角函数计算
-        if ((st.lat - lat).abs() > 0.04 || (st.lon - lon).abs() > 0.05) continue;
+        if ((st.lat - lat).abs() > latSpan || (st.lon - lon).abs() > lonSpan) continue;
         final d = haversineMeters(lat, lon, st.lat, st.lon);
         if (d < bestDist) {
           bestDist = d;
@@ -178,7 +172,8 @@ class CityStationAtlas {
     const r = 6371000.0;
     final dLat = (lat2 - lat1) * math.pi / 180.0;
     final dLon = (lon2 - lon1) * math.pi / 180.0;
-    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+    final a =
+        math.sin(dLat / 2) * math.sin(dLat / 2) +
         math.cos(lat1 * math.pi / 180.0) * math.cos(lat2 * math.pi / 180.0) * math.sin(dLon / 2) * math.sin(dLon / 2);
     return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a));
   }

@@ -75,11 +75,13 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              ToggleRow(title: '触感反馈', subtitle: '按钮、滑块与打卡时的即时震动反馈', value: prefs.hapticEnabled, onChanged: ctl.setHapticEnabled),
+              Container(height: 0.5, color: c.separator),
               ToggleRow(
-                title: '触感反馈',
-                subtitle: '按钮、滑块与打卡时的即时震动反馈',
-                value: prefs.hapticEnabled,
-                onChanged: ctl.setHapticEnabled,
+                title: '减少动态效果',
+                subtitle: MediaQuery.disableAnimationsOf(context) ? '系统已要求减少动效' : '停用位移、滚动数字和连续动画，保留操作反馈',
+                value: prefs.reduceMotion,
+                onChanged: ctl.setReduceMotion,
               ),
               Container(height: 0.5, color: c.separator),
               ToggleRow(
@@ -95,10 +97,32 @@ class _SettingsPageState extends State<SettingsPage> {
                 title: '自动记录行程（实验性）',
                 subtitle: prefs.autoRecordEnabled
                     ? '已开启 · ${prefs.autoRecordMode.title}模式${prefs.autoRecordBusTransfer ? ' · 含公交换乘' : ''}'
-                    : '捕获 NFC / 钱包通知或 iOS 快捷指令，零后台耗电',
+                    : '从钱包通知或 iOS 快捷指令整理行程',
                 onTap: () => pushPage(context, (_) => const AutoRecordPage()),
               ),
               Container(height: 0.5, color: c.separator),
+              ToggleRow(
+                title: '个性化选站',
+                subtitle: '按本机行程、常用方案与近期查询调整建议。关闭后只推荐同线与热门站。',
+                value: prefs.personalized,
+                onChanged: (v) => ctl.setRecommendations(personalized: v),
+              ),
+              AnimatedSize(
+                duration: dur,
+                curve: Motion.standard,
+                alignment: Alignment.topCenter,
+                child: !prefs.personalized
+                    ? const SizedBox(width: double.infinity)
+                    : ToggleRow(
+                        title: '本地神经网络排序',
+                        subtitle: prefs.neuralRanking
+                            ? (ctl.rankerReady ? '已启用 · 在上海目的地候选中微调排序，不会自动登记' : '根据最近 96 笔上海行程学习，样本不足时使用规则')
+                            : '仅按时间、频次、返程和同线规则排序',
+                        value: prefs.neuralRanking,
+                        onChanged: (v) => ctl.setRecommendations(neural: v),
+                      ),
+              ),
+              Container(height: .5, color: c.separator),
               Semantics(
                 expanded: _advancedOpen,
                 button: true,
@@ -204,12 +228,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 padding: const EdgeInsets.only(left: 44),
                 child: Container(height: 0.5, color: c.separator),
               ),
-              NavRow(
-                glyph: G.info,
-                tint: c.label2,
-                title: '2026 官方票价与次卡规则',
-                onTap: () => pushPage(context, (_) => const PolicyPage()),
-              ),
+              NavRow(glyph: G.info, tint: c.label2, title: '2026 官方票价与次卡规则', onTap: () => pushPage(context, (_) => const PolicyPage())),
               Padding(
                 padding: const EdgeInsets.only(left: 44),
                 child: Container(height: 0.5, color: c.separator),

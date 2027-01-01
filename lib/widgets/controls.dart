@@ -42,16 +42,23 @@ enum ButtonTone { primary, secondary, danger }
 class _MorphButtonState extends State<MorphButton> with SingleTickerProviderStateMixin {
   bool _done = false;
   bool _busy = false;
+  bool _waiting = false;
+  Timer? _delay;
   Timer? _reset;
 
   Future<void> _tap() async {
     if (_busy || _done) return;
     _busy = true;
+    _delay = Timer(const Duration(milliseconds: 165), () {
+      if (mounted && _busy && (ModalRoute.of(context)?.isCurrent ?? true)) setState(() => _waiting = true);
+    });
     try {
       final r = await widget.onPressed?.call();
       if (!mounted || r == false) return;
     } finally {
+      _delay?.cancel();
       _busy = false;
+      if (mounted && _waiting) setState(() => _waiting = false);
     }
     Haptic.confirm();
     setState(() => _done = true);
@@ -63,6 +70,7 @@ class _MorphButtonState extends State<MorphButton> with SingleTickerProviderStat
 
   @override
   void dispose() {
+    _delay?.cancel();
     _reset?.cancel();
     super.dispose();
   }
@@ -75,16 +83,36 @@ class _MorphButtonState extends State<MorphButton> with SingleTickerProviderStat
       ButtonTone.secondary => (_done ? c.success.withValues(alpha: 0.16) : c.elev2, _done ? c.success : c.label),
       ButtonTone.danger => (c.danger.withValues(alpha: c.isDark ? 0.18 : 0.10), c.danger),
     };
-    final dur = context.reduceMotion ? Duration.zero : const Duration(milliseconds: 460);
+    final dur = context.reduceMotion ? Duration.zero : const Duration(milliseconds: 320);
     const curve = Motion.standard;
     final content = AnimatedSwitcher(
       duration: context.reduceMotion ? Duration.zero : Motion.base,
       switchInCurve: Motion.emphasized,
       transitionBuilder: (child, a) => FadeTransition(
         opacity: a,
-        child: ScaleTransition(scale: Tween(begin: 0.6, end: 1.0).animate(a), child: child),
+        child: ScaleTransition(scale: Tween(begin: 0.91, end: 1.0).animate(a), child: child),
       ),
-      child: _done
+      child: _waiting
+          ? Semantics(
+              key: const ValueKey('wait'),
+              liveRegion: true,
+              label: '处理中',
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!context.reduceMotion) ...[prism.ActivityIndicator(color: fg, size: 16), const SizedBox(width: 8)],
+                  Flexible(
+                    child: Text(
+                      '处理中',
+                      style: AppText.bodyStrong.copyWith(color: fg),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+            )
+          : _done
           ? Row(
               key: const ValueKey('ok'),
               mainAxisSize: MainAxisSize.min,
@@ -687,11 +715,14 @@ class StationPair extends StatelessWidget {
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
-                      Positioned(
-                        top: isTop ? 26 : 0,
-                        bottom: isTop ? 0 : 26,
-                        width: 2,
-                        child: ColoredBox(color: c.separator),
+                      Positioned.fill(
+                        child: Align(
+                          alignment: isTop ? Alignment.bottomCenter : Alignment.topCenter,
+                          child: FractionallySizedBox(
+                            heightFactor: .5,
+                            child: SizedBox(width: 2, child: ColoredBox(color: c.separator)),
+                          ),
+                        ),
                       ),
                       Container(
                         width: 8,
@@ -705,41 +736,51 @@ class StationPair extends StatelessWidget {
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(0, Gap.x2 + 2, 56, Gap.x2 + 2),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        AnimatedSwitcher(
-                          duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 320),
-                          switchInCurve: Motion.emphasized,
-                          transitionBuilder: (child, a) => FadeTransition(
-                            opacity: a,
-                            child: SlideTransition(
-                              position: Tween(begin: Offset(0, isTop ? .55 : -.55), end: Offset.zero).animate(a),
-                              child: child,
-                            ),
-                          ),
-                          layoutBuilder: (cur, prev) => Stack(alignment: Alignment.centerLeft, children: [...prev, ?cur]),
-                          child: Text(
-                            name,
-                            key: ValueKey(name),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppText.station.copyWith(color: c.label),
+                    child: AnimatedSize(
+                      alignment: Alignment.centerLeft,
+                      duration: context.reduceMotion ? Duration.zero : Motion.base,
+                      curve: Motion.standard,
+                      child: AnimatedSwitcher(
+                        duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 250),
+                        reverseDuration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 125),
+                        switchInCurve: Motion.emphasized,
+                        switchOutCurve: Curves.easeIn,
+                        layoutBuilder: (current, previous) => Stack(
+                          alignment: Alignment.centerLeft,
+                          children: [
+                            for (final old in previous) ExcludeSemantics(child: IgnorePointer(child: old)),
+                            ?current,
+                          ],
+                        ),
+                        transitionBuilder: (child, a) => FadeTransition(
+                          opacity: a,
+                          child: SlideTransition(
+                            position: Tween(begin: Offset(0, isTop ? .25 : -.25), end: Offset.zero).animate(a),
+                            child: child,
                           ),
                         ),
-                        if (lines.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: 4,
-                            runSpacing: 3,
-                            children: [
-                              for (final l in lines.take(5)) LineBadge(label: l.$1, color: l.$2, size: LineBadgeSize.small),
+                        child: Column(
+                          key: ValueKey(name),
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppText.station.copyWith(color: c.label),
+                            ),
+                            if (lines.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Wrap(
+                                spacing: 4,
+                                runSpacing: 3,
+                                children: [for (final l in lines) LineBadge(label: l.$1, color: l.$2, size: LineBadgeSize.small)],
+                              ),
                             ],
-                          ),
-                        ],
-                      ],
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -800,7 +841,7 @@ class _SwapButtonState extends State<_SwapButton> with SingleTickerProviderState
         if (context.reduceMotion) {
           _r.value = _turns;
         } else {
-          _r.animateWith(SpringSimulation(Motion.bouncy, _r.value, _turns, 0));
+          _r.animateWith(SpringSimulation(Motion.bouncy, _r.value, _turns, _r.velocity.clamp(-4.0, 4.0)));
         }
         widget.onTap();
       },
@@ -817,7 +858,7 @@ class _SwapButtonState extends State<_SwapButton> with SingleTickerProviderState
             ),
             child: AnimatedBuilder(
               animation: _r,
-              builder: (_, child) => Transform.rotate(angle: _r.value * 3.14159265, child: child),
+              builder: (_, child) => Transform.rotate(angle: _r.value * 6.283185307179586, child: child),
               child: Center(child: GlyphIcon(G.swap, size: 18, color: c.accentText)),
             ),
           ),
@@ -990,10 +1031,7 @@ class _SlideToConfirmState extends State<SlideToConfirm> with SingleTickerProvid
                         if (t > 0.75)
                           Opacity(
                             opacity: ((t - 0.75) / 0.25).clamp(0.0, 1.0),
-                            child: Text(
-                              '松手确认',
-                              style: AppText.bodyStrong.copyWith(color: onLineColor(c.danger)),
-                            ),
+                            child: Text('松手确认', style: AppText.bodyStrong.copyWith(color: onLineColor(c.danger))),
                           ),
                         Positioned(
                           left: pad + travel * t,
@@ -1006,9 +1044,7 @@ class _SlideToConfirmState extends State<SlideToConfirm> with SingleTickerProvid
                               shape: BoxShape.circle,
                               boxShadow: [BoxShadow(color: c.danger.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 3))],
                             ),
-                            child: Center(
-                              child: GlyphIcon(_confirmed ? G.check : widget.glyph, size: 20, color: onLineColor(c.danger)),
-                            ),
+                            child: Center(child: GlyphIcon(_confirmed ? G.check : widget.glyph, size: 20, color: onLineColor(c.danger))),
                           ),
                         ),
                       ],
@@ -1123,11 +1159,7 @@ class _SwipeDeleteRowState extends State<SwipeDeleteRow> with SingleTickerProvid
                   ),
                 Transform.translate(
                   offset: Offset(-reveal, 0),
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onTap: _open ? () => _to(0) : null,
-                    child: child,
-                  ),
+                  child: GestureDetector(behavior: HitTestBehavior.translucent, onTap: _open ? () => _to(0) : null, child: child),
                 ),
               ],
             );
