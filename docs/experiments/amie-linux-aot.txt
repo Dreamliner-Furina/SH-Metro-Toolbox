@@ -1,0 +1,11 @@
+amie_load 2218us bytes=127636 (124.6 KiB) deploy_params=62353 d=48 heads=4 loops=2
+amie_adapt20 n=20 avg=3820.4us p50=3803us p95=3873us
+amie_adapt96 n=20 avg=27415.3us p50=27375us p95=27605us
+amie_append96 n=20 avg=82.2us p50=79us p95=98us
+amie_fast_path n=400 avg=25.7us p50=25us p95=27us
+amie_neural_zero n=400 avg=40.0us p50=39us p95=40us
+amie_neural_32 n=400 avg=381.8us p50=374us p95=408us
+amie_routed_full n=400 avg=420.7us p50=416us p95=443us
+witness=629300 processMaxRSS=20385792
+repo_heldout_dest cold(0..19) n=500 rule=382 v2=382 amie=385
+repo_heldout_dest future(96..123) n=700 rule=544 v2=591 amie=574 fastExits=297
