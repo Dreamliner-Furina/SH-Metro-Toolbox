@@ -5,17 +5,23 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../data/auto_record/transit_notification_parser.dart';
+import '../data/engine/amie_engine.dart';
+import '../data/engine/amie_hybrid_ranker.dart';
 import '../data/engine/commute_engine.dart';
 import '../data/engine/commute_mental_model.dart';
 import '../data/engine/local_destination_ranker.dart';
+import '../data/engine/neural_telemetry.dart';
 import '../data/engine/session_navigation.dart';
 import '../data/engine/interaction_session.dart';
+import '../data/engine/trip_transformer_v3.dart';
+import '../data/engine/trip_transformer_v3_ranker.dart';
 import '../data/fleet/fleet_database.dart';
 import '../data/models/models.dart';
 import '../data/network/city_station_atlas.dart';
@@ -80,6 +86,8 @@ class ToolboxController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _ranker = _seed = null;
+    _v3Ranker = _v3Seed = null;
+    _amieRanker = _amieSeed = null;
     clearSession();
     appearance.dispose();
     super.dispose();
@@ -172,55 +180,345 @@ class ToolboxController extends ChangeNotifier {
   }
 
   LocalDestinationRanker? _ranker, _seed;
+  TripTransformerV3Weights? _v3Weights;
+  TripTransformerV3Ranker? _v3Ranker, _v3Seed;
+  AmieFoundationWeights? _amieWeights;
+  AmieHybridRanker? _amieRanker, _amieSeed;
+  final NeuralTelemetryBus telemetry = NeuralTelemetryBus();
+  bool _learningPaused = false;
+  bool get learningPaused => _learningPaused;
+  TripTransformerV3Weights? get v3Weights => _v3Weights;
+  TripTransformerV3Ranker? get v3Ranker => _v3Ranker;
+  AmieFoundationWeights? get amieWeights => _amieWeights;
+  AmieHybridRanker? get amieRanker => _amieRanker;
+
   late final _lineMasks = {for (final s in network.stations) s.name: s.lineIDs.fold<int>(0, (m, id) => m | (1 << id))};
+  late final List<String> _shStationNames = [for (final s in network.stations) s.name];
+  late final Int64List _shLineMaskList = Int64List.fromList([for (final s in network.stations) _lineMasks[s.name] ?? 0]);
+
   LocalDestinationRanker? get learningReport => _ranker;
   int _revision = 0;
   bool _training = false;
   bool get training => _training;
   bool trainingFailed = false;
   bool get learningEnabled => _state.preferences.personalized && _state.preferences.neuralRanking;
-  bool get rankerReady => _ranker?.ready ?? false;
+  bool get rankerReady => (_amieRanker?.ready ?? false) || (_v3Ranker?.ready ?? false) || (_ranker?.ready ?? false);
   Future<void>? _worker;
   Future<void> get learningSettled => _worker ?? Future.value();
   List<Trip> get trainingTrips => CommuteMentalModel.history(_state, network, 'SH', nowMillis());
 
+  EngineLifecycleState get engineLifecycleState {
+    if (!_state.preferences.personalized) return EngineLifecycleState.offline;
+    if (!learningEnabled) return EngineLifecycleState.rulesOnly;
+    if (trainingFailed) return EngineLifecycleState.fallback;
+    if (_learningPaused) return EngineLifecycleState.paused;
+    if (_training) return trainingTrips.length <= 20 ? EngineLifecycleState.adapting : EngineLifecycleState.training;
+    if (_amieRanker != null || _v3Ranker != null) {
+      if (trainingTrips.isEmpty) return EngineLifecycleState.idle;
+      return trainingTrips.length <= 20 ? EngineLifecycleState.adapting : EngineLifecycleState.active;
+    }
+    if (_ranker?.ready ?? false) return EngineLifecycleState.active;
+    if (trainingTrips.length >= 8) return EngineLifecycleState.shadow;
+    return EngineLifecycleState.idle;
+  }
+
+  void attachAmieWeights(Uint8List bytes) {
+    try {
+      final w = AmieFoundationWeights.fromBytes(bytes);
+      _amieWeights = w;
+      _amieRanker = AmieHybridRanker.create(
+        weights: w,
+        stationNames: _shStationNames,
+        lineMasks: _shLineMaskList,
+        lineMaskMap: _lineMasks,
+        newestFirst: const [],
+        adaptPersonal: false,
+      );
+      telemetry.log(
+        NeuralEventKind.load,
+        'AMIE 基座已离线加载 (${w.modelName})',
+        '${w.totalParams} 参数 · ${(w.weightBytes / 1024).toStringAsFixed(1)} KiB · ${w.dtype.toUpperCase()} · 无梯度 ANP+JEPA · SHA ${w.blobSha256.substring(0, w.blobSha256.length < 8 ? w.blobSha256.length : 8)}',
+      );
+      if (learningEnabled && !_learningPaused && trainingTrips.isNotEmpty) {
+        _invalidateLearning();
+      }
+    } catch (e) {
+      _amieWeights = null;
+      _amieRanker = null;
+      telemetry.log(NeuralEventKind.fallback, 'AMIE 权重加载失败，回退规则/V2', '$e');
+    }
+  }
+
+  void attachV3Weights(Uint8List bytes) {
+    try {
+      final w = TripTransformerV3Weights.fromBytes(bytes);
+      _v3Weights = w;
+      _v3Ranker = TripTransformerV3Ranker.create(
+        weights: w,
+        stationNames: _shStationNames,
+        lineMasks: _shLineMaskList,
+        lineMaskMap: _lineMasks,
+        newestFirst: const [],
+        trainPersonal: false,
+      );
+      telemetry.log(
+        NeuralEventKind.load,
+        'V3 基座已离线加载 (${w.modelName})',
+        '${w.totalParams} 参数 · ${(w.weightBytes / 1024).toStringAsFixed(1)} KiB · ${w.dtype.toUpperCase()} · T=${w.nLoops} · SHA ${w.blobSha256.substring(0, w.blobSha256.length < 8 ? w.blobSha256.length : 8)}',
+      );
+      if (learningEnabled && !_learningPaused && trainingTrips.isNotEmpty) {
+        _invalidateLearning();
+      }
+    } catch (e) {
+      _v3Weights = null;
+      _v3Ranker = null;
+      telemetry.log(NeuralEventKind.fallback, 'V3 权重加载失败，回退规则/V2', '$e');
+    }
+  }
+
   void _invalidateLearning({bool append = false}) {
     _seed = append && learningEnabled && (_ranker?.historySize ?? 96) < 96 ? _ranker : null;
+    _v3Seed = append && learningEnabled && (_v3Ranker?.historySize ?? 96) < 96 ? _v3Ranker : null;
+    _amieSeed = append && learningEnabled && (_amieRanker?.historySize ?? 96) < 96 ? _amieRanker : null;
     _revision++;
     _ranker = null;
+    if (_amieWeights != null && (!learningEnabled || _learningPaused || trainingTrips.isEmpty)) {
+      _amieRanker = AmieHybridRanker.create(
+        weights: _amieWeights!,
+        stationNames: _shStationNames,
+        lineMasks: _shLineMaskList,
+        lineMaskMap: _lineMasks,
+        newestFirst: const [],
+        adaptPersonal: false,
+      );
+    }
+    if (_v3Weights != null && (!learningEnabled || _learningPaused || trainingTrips.isEmpty)) {
+      _v3Ranker = TripTransformerV3Ranker.create(
+        weights: _v3Weights!,
+        stationNames: _shStationNames,
+        lineMasks: _shLineMaskList,
+        lineMaskMap: _lineMasks,
+        newestFirst: const [],
+        trainPersonal: false,
+      );
+    }
     trainingFailed = false;
-    _training = learningEnabled && _state.rideLogs.length >= 8;
+    final tripsNow = trainingTrips;
+    final needV2 = learningEnabled && !_learningPaused && _state.rideLogs.length >= 8;
+    final needAmie = learningEnabled && !_learningPaused && _amieWeights != null && tripsNow.isNotEmpty;
+    final needV3 = learningEnabled && !_learningPaused && _v3Weights != null && tripsNow.isNotEmpty;
+    _training = needV2 || needAmie || needV3;
     if (_training) _worker ??= Future.delayed(const Duration(milliseconds: 24), _learn);
   }
 
   static Future<LocalDestinationRanker> _fit(List<Trip> trips, Map<String, int> mask, LocalDestinationRanker? seed) =>
       Isolate.run(() => seed?.advance(trips) ?? LocalDestinationRanker.train(trips, mask));
 
+  static Future<AmieHybridRanker> _fitAmie(
+    AmieFoundationWeights weights,
+    List<String> stationNames,
+    Int64List lineMasks,
+    Map<String, int> maskMap,
+    List<Trip> trips,
+    AmieHybridRanker? seed,
+  ) =>
+      Isolate.run(
+        () => seed != null
+            ? seed.advance(trips, adaptPersonal: true)
+            : AmieHybridRanker.create(
+                weights: weights,
+                stationNames: stationNames,
+                lineMasks: lineMasks,
+                lineMaskMap: maskMap,
+                newestFirst: trips,
+                adaptPersonal: true,
+              ),
+      );
+
+  static Future<TripTransformerV3Ranker> _fitV3(
+    TripTransformerV3Weights weights,
+    List<String> stationNames,
+    Int64List lineMasks,
+    Map<String, int> maskMap,
+    List<Trip> trips,
+    TripTransformerV3Ranker? seed,
+  ) =>
+      Isolate.run(
+        () => seed != null
+            ? seed.advance(trips, trainPersonal: true)
+            : TripTransformerV3Ranker.create(
+                weights: weights,
+                stationNames: stationNames,
+                lineMasks: lineMasks,
+                lineMaskMap: maskMap,
+                newestFirst: trips,
+                trainPersonal: true,
+              ),
+      );
+
   Future<void> _learn() async {
     while (!_disposed && _training) {
       final stamp = _revision;
       final trips = trainingTrips;
-      if (trips.length < 8) break;
       final seed = _seed;
+      final v3Seed = _v3Seed;
+      final amieSeed = _amieSeed;
       _seed = null;
+      _v3Seed = null;
+      _amieSeed = null;
+      final w = _v3Weights;
+      final aw = _amieWeights;
+      if (trips.isEmpty || _learningPaused) break;
       try {
-        final next = await _fit(trips, _lineMasks, seed);
+        final prevDrifts = _amieRanker?.bayes.driftEvents ?? _v3Ranker?.adapter.driftEvents ?? 0;
+        LocalDestinationRanker? nextV2;
+        if (trips.length >= 8) {
+          nextV2 = await _fit(trips, _lineMasks, seed);
+        }
+        AmieHybridRanker? nextAmie;
+        if (aw != null && trips.isNotEmpty) {
+          nextAmie = await _fitAmie(aw, _shStationNames, _shLineMaskList, _lineMasks, trips, amieSeed);
+        }
+        TripTransformerV3Ranker? nextV3;
+        if (w != null && trips.isNotEmpty) {
+          nextV3 = await _fitV3(w, _shStationNames, _shLineMaskList, _lineMasks, trips, v3Seed);
+        }
         if (stamp != _revision) continue;
-        if (!_disposed && learningEnabled) _ranker = next;
-      } catch (_) {
+        if (!_disposed && learningEnabled && !_learningPaused) {
+          _ranker = nextV2;
+          if (nextAmie != null) {
+            _amieRanker = nextAmie;
+            telemetry.lastTrainMicros = nextAmie.lastAdaptMicros;
+            telemetry.log(
+              NeuralEventKind.adapt,
+              'AMIE 无梯度贝叶斯与潜状态适应完成',
+              '样本=${nextAmie.historySize} · 贝叶斯更新=${nextAmie.bayes.bayesUpdates} · ‖z‖₂=${nextAmie.lastZUserNorm.toStringAsFixed(2)} · ${(nextAmie.lastAdaptMicros / 1000.0).toStringAsFixed(1)}ms',
+            );
+            if (nextAmie.bayes.driftEvents > prevDrifts) {
+              telemetry.log(
+                NeuralEventKind.drift,
+                'AMIE 检测到行为漂移信号',
+                '累计漂移=${nextAmie.bayes.driftEvents} · 已加速衰减旧后验计数并暂停早退 8 笔',
+              );
+            }
+          }
+          if (nextV3 != null) {
+            _v3Ranker = nextV3;
+          }
+        }
+      } catch (e) {
         if (stamp != _revision) continue;
         trainingFailed = true;
+        telemetry.log(NeuralEventKind.fallback, '后台适应异常 · 已回退规则', '$e');
       }
       break;
     }
     _seed = null;
+    _v3Seed = null;
+    _amieSeed = null;
     _worker = null;
     _training = false;
     if (!_disposed) notifyListeners();
   }
 
+  void toggleLearningPaused() {
+    _learningPaused = !_learningPaused;
+    telemetry.log(
+      NeuralEventKind.control,
+      _learningPaused ? '已暂停端侧适应' : '已恢复端侧适应',
+      _learningPaused ? '保持当前基座与个人后验，停止后台增量更新' : '恢复后台 Isolate 无梯度适应',
+    );
+    if (!_learningPaused && learningEnabled) {
+      _invalidateLearning();
+    }
+    notifyListeners();
+  }
+
+  void resetPersonalV3Weights() {
+    if (_amieWeights != null) {
+      _amieRanker = AmieHybridRanker.create(
+        weights: _amieWeights!,
+        stationNames: _shStationNames,
+        lineMasks: _shLineMaskList,
+        lineMaskMap: _lineMasks,
+        newestFirst: const [],
+        adaptPersonal: false,
+      );
+      _amieSeed = null;
+    }
+    if (_v3Weights != null) {
+      _v3Ranker = TripTransformerV3Ranker.create(
+        weights: _v3Weights!,
+        stationNames: _shStationNames,
+        lineMasks: _shLineMaskList,
+        lineMaskMap: _lineMasks,
+        newestFirst: const [],
+        trainPersonal: false,
+      );
+      _v3Seed = null;
+    }
+    telemetry.log(
+      NeuralEventKind.control,
+      '已重置个人后验、情景记忆与潜状态',
+      '冻结 AMIE 基座与乘车账本均保持不变',
+    );
+    notifyListeners();
+  }
+
+  PredictionObservation? runTestInference({String? originName, bool isOriginTask = false}) {
+    final now = nowMillis();
+    final recent = CommuteMentalModel.history(_state, network, 'SH', now);
+    final orig = isOriginTask ? null : (originName ?? _state.calcOriginName);
+    if (_amieRanker != null) {
+      final out = _amieRanker!.predictWithObservation(recent, orig, now, neuralEnabled: learningEnabled);
+      telemetry.recordInference(out.observation);
+      notifyListeners();
+      return out.observation;
+    }
+    final v3 = _v3Ranker;
+    if (v3 == null) {
+      telemetry.log(NeuralEventKind.fallback, '测试推理回退规则', 'AMIE/V3 基座尚未加载，使用规则排序');
+      notifyListeners();
+      return null;
+    }
+    final out = v3.predictWithObservation(recent, orig, now, neuralEnabled: learningEnabled);
+    telemetry.recordInference(out.observation);
+    notifyListeners();
+    return out.observation;
+  }
+
+  String exportNeuralDiagnosticsJson() {
+    if (_amieRanker != null) {
+      return telemetry.encodeDiagnosticsJson(
+        state: engineLifecycleState,
+        modelInfo: _amieRanker!.modelInfoMap(),
+        curve: _amieRanker!.curve,
+        layers: _amieRanker!.allLayerSpecs(),
+      );
+    }
+    final v3 = _v3Ranker;
+    final info = v3?.modelInfoMap() ??
+        {
+          'modelName': 'TripTransformer-V2-Fallback',
+          'version': 'V2',
+          'totalParams': _ranker != null ? _ranker!.bytes ~/ 4 : 2048,
+          'trainableParams': _ranker != null ? _ranker!.bytes ~/ 4 : 2048,
+          'weightBytes': _ranker?.bytes ?? 8192,
+          'dtype': 'FP32',
+          'backend': 'Pure Dart AOT · Isolate',
+        };
+    return telemetry.encodeDiagnosticsJson(
+      state: engineLifecycleState,
+      modelInfo: info,
+      curve: v3?.adapter.curve ?? const [],
+      layers: v3?.allLayerSpecs() ?? const [],
+    );
+  }
+
   void deleteLearningData() {
     clearSession();
+    telemetry.clear();
+    _learningPaused = false;
     _commit(
       (d) => d.copyWith(
         recentQueries: const [],
@@ -229,11 +527,24 @@ class ToolboxController extends ChangeNotifier {
     );
   }
 
-  void restartLearning() => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(learnAfter: nowMillis())));
+  void restartLearning() {
+    resetPersonalV3Weights();
+    _commit((d) => d.copyWith(preferences: d.preferences.copyWith(learnAfter: nowMillis())));
+  }
 
   Map<String, String> predictOrigins({DateTime? travelTime}) {
     final time = travelTime?.millisecondsSinceEpoch ?? nowMillis();
     final history = CommuteMentalModel.history(_state, network, 'SH', time);
+    if (travelTime == null && _state.preferences.personalized && _amieRanker != null) {
+      final out = _amieRanker!.predictWithObservation(history, null, time, neuralEnabled: learningEnabled);
+      telemetry.recordInference(out.observation);
+      return {for (final s in stationOrder(out.scores).take(4)) s: out.scores[s]!.reason};
+    }
+    if (travelTime == null && learningEnabled && _v3Ranker != null) {
+      final out = _v3Ranker!.predictWithObservation(history, null, time, neuralEnabled: true);
+      telemetry.recordInference(out.observation);
+      return {for (final s in stationOrder(out.scores).take(4)) s: out.scores[s]!.reason};
+    }
     final scores = travelTime == null && _ranker != null ? _ranker!.rank(history, null, time) : historyPolicy(history, null, time);
     return {for (final s in stationOrder(scores).take(4)) s: scores[s]!.reason};
   }
@@ -246,14 +557,17 @@ class ToolboxController extends ChangeNotifier {
     );
   }
 
-  /// 出行心智模型预测此刻最可能的目的地（融合时段节律、10 小时返程、历史频率衰减、同线换乘枢纽与城市枢纽）。
+  /// 出行心智模型预测此刻最可能的目的地（融合 AMIE 层次贝叶斯+情景记忆+无梯度ANP探索头 + 时段节律 + 枢纽）。
   List<SmartDestination> predictDestinations({String? cityId, String? origin, DateTime? now, int limit = 6, bool includeQueries = true}) {
     final cid = cityId ?? 'SH';
     final orig = origin ?? (cid == 'SH' ? _state.calcOriginName : (liveLocation?.nearestStation?.name ?? ''));
-    final useModel = _state.preferences.personalized && _state.preferences.neuralRanking && cid == 'SH' && now == null;
+    final useModel = _state.preferences.personalized && cid == 'SH' && now == null;
     final hidden = cid == 'SH' && now == null ? _hiddenRoutes.where((e) => e.$1 == orig).map((e) => e.$2).toSet() : <String>{};
     return CommuteMentalModel.predictDestinations(
-      ranker: useModel ? _ranker : null,
+      ranker: (useModel && _state.preferences.neuralRanking) ? _ranker : null,
+      v3Ranker: (useModel && _state.preferences.neuralRanking) ? _v3Ranker : null,
+      amieRanker: useModel ? _amieRanker : null,
+      onV3Observation: useModel ? telemetry.recordInference : null,
       includeQueries: includeQueries,
       data: _state,
       network: network,
@@ -289,16 +603,30 @@ class ToolboxController extends ChangeNotifier {
     }
     final c = ToolboxController._(MetroCompactNetwork(compact), MetroFullMapNetwork(full), atlas, file);
     c.reloadFromDisk();
+    try {
+      final bd = await rootBundle.load('assets/models/amie_foundation.bin');
+      c.attachAmieWeights(bd.buffer.asUint8List());
+    } catch (_) {
+      try {
+        final bd = await rootBundle.load('assets/models/trip_transformer_v3.bin');
+        c.attachV3Weights(bd.buffer.asUint8List());
+      } catch (_) {
+        c.telemetry.log(NeuralEventKind.fallback, '未检测到离线基座资产', '继续使用端侧规则与统计策略');
+      }
+    }
     if (file == null) c.loadError = "本机存储目录暂时不可用，本次操作仅在内存中保留，请及时导出备份。";
     c._syncNativeAutoRecordConfig();
     return c;
   }
 
   /// 测试 / 预览用：不落盘。
-  factory ToolboxController.inMemory(String compactJson, String fullJson, {String? atlasJson}) {
+  factory ToolboxController.inMemory(String compactJson, String fullJson, {String? atlasJson, Uint8List? amieWeightsBytes, Uint8List? v3WeightsBytes}) {
     MetroFleetDatabase.ensureIndexed();
     final atlas = atlasJson != null ? CityStationAtlas.fromJsonString(atlasJson) : CityStationAtlas.empty();
-    return ToolboxController._(MetroCompactNetwork(compactJson), MetroFullMapNetwork(fullJson), atlas, null);
+    final c = ToolboxController._(MetroCompactNetwork(compactJson), MetroFullMapNetwork(fullJson), atlas, null);
+    if (amieWeightsBytes != null) c.attachAmieWeights(amieWeightsBytes);
+    if (v3WeightsBytes != null) c.attachV3Weights(v3WeightsBytes);
+    return c;
   }
 
   // MARK: - 派生计算

@@ -25,6 +25,7 @@ flutter:
   uses-material-design: false
   assets:
     - assets/data/
+    - assets/models/
     - assets/scenes/
     - assets/train_heads/
   fonts:
