@@ -65,9 +65,10 @@ void main() {
 
       await tester.pumpWidget(ToolboxApp(controller: ctl));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('设置').last);
+      await tester.tap(find.bySemanticsLabel('设置'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Transformer 模型').first);
+      await tester.scrollUntilVisible(find.text('Transformer 模型'), 200, scrollable: find.byType(Scrollable).last);
+      await tester.tap(find.text('Transformer 模型'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 

@@ -152,13 +152,15 @@ void main() {
 
   testWidgets('AMIE Observatory renders all modules cleanly and responds to test inference, pause & export', (tester) async {
     final c = ToolboxController.inMemory(compactJson, fullJson, amieWeightsBytes: binFile.readAsBytesSync());
+    c.setReduceMotion(true);
     addTearDown(c.dispose);
     await tester.pumpWidget(ToolboxApp(controller: c));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('设置').last);
+    await tester.tap(find.bySemanticsLabel('设置'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Transformer 模型').first);
+    await tester.scrollUntilVisible(find.text('Transformer 模型'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.text('Transformer 模型'));
     await tester.pumpAndSettle();
 
     expect(find.text('AMIE 动态计算路由与效用决策'), findsOneWidget);
