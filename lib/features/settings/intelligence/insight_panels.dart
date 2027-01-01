@@ -12,6 +12,7 @@ import '../../../data/network/metro_network.dart';
 import '../../../design/glyphs.dart';
 import '../../../design/tokens.dart';
 import 'inference_theatre.dart' show MapProjection;
+import 'model_panels.dart' show ReplayCompare;
 import 'neural_theme.dart';
 
 // MARK: - 个人模型：z_user 极坐标雷达 + 专家权重环 + 三项计数
@@ -419,8 +420,9 @@ class _Caption extends StatelessWidget {
 // MARK: - 学习曲线：NLL（面积）+ 滚动命中率（线）+ 漂移刻度
 
 class LearningCurvePanel extends StatelessWidget {
-  const LearningCurvePanel({super.key, required this.curve});
+  const LearningCurvePanel({super.key, required this.curve, this.amie});
   final List<LearningCurvePoint> curve;
+  final AmieHybridRanker? amie;
 
   @override
   Widget build(BuildContext context) {
@@ -460,6 +462,12 @@ class LearningCurvePanel extends StatelessWidget {
                 _Legend(s: p.neutral, text: '规则 ${fmtPct(rule, 1)}', dashed: true),
               ],
             ),
+          ],
+          if (amie != null) ...[
+            const SizedBox(height: Gap.x3),
+            Container(height: .6, color: p.gridStrong),
+            const SizedBox(height: Gap.x3),
+            ReplayCompare(amie: amie!),
           ],
         ],
       ),

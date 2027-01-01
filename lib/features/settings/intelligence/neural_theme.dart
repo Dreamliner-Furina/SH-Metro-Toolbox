@@ -5,9 +5,12 @@
 // · 深色 = 深空石墨：低饱和底 + 自发光信号，光晕用加色混合，像示波器荧光。
 // 两套色板共享同一组语义（neural / bayes / explore / memory / alert），组件只认语义不认色值。
 
+import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/icons/glyph.dart';
 
@@ -262,7 +265,7 @@ class InstrumentPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.np;
     const r = Radii.card;
-    return DecoratedBox(
+    return PanelEntrance(child: DecoratedBox(
       decoration: ShapeDecoration(shape: squircle(r), shadows: p.shadow),
       child: ClipPath(
         clipper: ShapeBorderClipper(shape: squircle(r)),
@@ -272,7 +275,7 @@ class InstrumentPanel extends StatelessWidget {
           child: Padding(padding: padding, child: child),
         ),
       ),
-    );
+    ));
   }
 }
 
@@ -530,19 +533,20 @@ class _LampPainter extends CustomPainter {
 
 // MARK: - 数值过渡
 
-/// 数字从旧值平滑过渡到新值（仪器指针式的 expo-out），格式由调用方决定。
+/// 数字由弹簧驱动：新值到来时带着当前速度改道，过冲后回稳，像机械计数器被拨动。
 class TweenNumber extends StatelessWidget {
-  const TweenNumber({super.key, required this.value, required this.format, required this.style, this.textAlign});
+  const TweenNumber({super.key, required this.value, required this.format, required this.style, this.textAlign, this.spring});
   final double value;
   final String Function(double) format;
   final TextStyle style;
   final TextAlign? textAlign;
+  final SpringDescription? spring;
 
   @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-        tween: Tween(end: value),
-        duration: NMotion.of(context, NMotion.value),
-        curve: NMotion.settle,
+  Widget build(BuildContext context) => SpringValue(
+        value: value,
+        from: 0,
+        spring: spring ?? NSpring.gauge,
         builder: (_, v, _) => Text(format(v), style: style, textAlign: textAlign, maxLines: 1, overflow: TextOverflow.fade, softWrap: false),
       );
 }
@@ -573,11 +577,12 @@ class RingGauge extends StatelessWidget {
     final p = context.np;
     return SizedBox.square(
       dimension: size,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(end: value.clamp(0.0, 1.0)),
-        duration: NMotion.of(context, NMotion.reveal),
-        curve: NMotion.settle,
-        builder: (_, v, child) => CustomPaint(painter: _RingPainter(p, signal, v, stroke, marker), child: child),
+      child: SpringValue(
+        value: value.clamp(0.0, 1.0),
+        from: 0,
+        spring: NSpring.gauge,
+        visibilityGated: true,
+        builder: (_, v, child) => CustomPaint(painter: _RingPainter(p, signal, v.clamp(0.0, 1.06), stroke, marker), child: child),
         child: Center(child: child),
       ),
     );
@@ -621,7 +626,7 @@ class _RingPainter extends CustomPainter {
         ..color = p.isDark ? const Color(0x14FFFFFF) : const Color(0x0F0B2545),
     );
     if (v > 0.001) {
-      final sweep = _sweep * v;
+      final sweep = math.min(_sweep * v, math.pi * 1.98);
       canvas.drawArc(rect, _start, sweep, false, p.glowPaint(s.glow, stroke * .9, .5)
         ..style = PaintingStyle.stroke
         ..strokeWidth = stroke);
@@ -678,12 +683,9 @@ class Sparkline extends StatelessWidget {
     final p = context.np;
     return SizedBox(
       height: height,
-      child: TweenAnimationBuilder<double>(
+      child: RevealBuilder(
         key: ValueKey(values.length),
-        tween: Tween(begin: 0, end: 1),
-        duration: NMotion.of(context, NMotion.reveal),
-        curve: NMotion.settle,
-        builder: (_, t, _) => CustomPaint(painter: _SparkPainter(p, signal, values, t), size: Size.infinite),
+        builder: (_, t) => CustomPaint(painter: _SparkPainter(p, signal, values, t.clamp(0.0, 1.0)), size: Size.infinite),
       ),
     );
   }
@@ -744,21 +746,29 @@ class _SparkPainter extends CustomPainter {
 
 // MARK: - 揭示动画
 
-/// 进入视口后，从 0 推到 1 的一次性进度（供绘制逐步显影）。
+/// 进入视口后，由弹簧从 0 推到 1（带一点点过冲）的一次性进度，供绘制逐步显影。
 /// 首屏以下的面板不会在看不见的时候把动画播完：滚动到视口 88% 以内才开始。
 class RevealBuilder extends StatefulWidget {
-  const RevealBuilder({super.key, required this.builder, this.duration = NMotion.reveal, this.curve = NMotion.settle});
+  const RevealBuilder({super.key, required this.builder, this.spring, this.duration, this.curve});
   final Widget Function(BuildContext, double) builder;
-  final Duration duration;
-  final Curve curve;
+  final SpringDescription? spring;
+
+  /// 兼容旧调用：给出时长则按时长缩放弹簧刚度（越长越柔）。
+  final Duration? duration;
+  final Curve? curve;
 
   @override
   State<RevealBuilder> createState() => _RevealBuilderState();
 }
 
-class _RevealBuilderState extends State<RevealBuilder> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: widget.duration);
-  ScrollPosition? _pos;
+class _RevealBuilderState extends State<RevealBuilder> with SingleTickerProviderStateMixin, _ViewportWatch {
+  late final AnimationController _c = AnimationController.unbounded(vsync: this);
+
+  SpringDescription get _spring {
+    if (widget.spring != null) return widget.spring!;
+    final ms = widget.duration?.inMilliseconds ?? 900;
+    return NSpring.make(120 * math.pow(900 / ms, 2).toDouble(), .84);
+  }
 
   @override
   void didChangeDependencies() {
@@ -767,6 +777,33 @@ class _RevealBuilderState extends State<RevealBuilder> with SingleTickerProvider
       _c.value = 1;
       return;
     }
+    watchViewport();
+  }
+
+  @override
+  void onVisible() => _c.animateWith(SpringSimulation(_spring, _c.value, 1, 0));
+
+  @override
+  bool get pending => _c.value == 0 && !_c.isAnimating;
+
+  @override
+  void dispose() {
+    stopWatching();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(animation: _c, builder: (context, _) => widget.builder(context, _c.value));
+}
+
+/// 可见性监听：挂在最近的 Scrollable 上，进入视口 88% 以内时回调一次。
+mixin _ViewportWatch<T extends StatefulWidget> on State<T> {
+  ScrollPosition? _pos;
+  bool get pending;
+  void onVisible();
+
+  void watchViewport() {
     final pos = Scrollable.maybeOf(context)?.position;
     if (pos != _pos) {
       _pos?.removeListener(_check);
@@ -775,22 +812,116 @@ class _RevealBuilderState extends State<RevealBuilder> with SingleTickerProvider
     WidgetsBinding.instance.addPostFrameCallback((_) => _check());
   }
 
+  void stopWatching() => _pos?.removeListener(_check);
+
   void _check() {
-    if (!mounted || _c.value > 0 || _c.isAnimating) return;
+    if (!mounted || !pending) return;
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || !box.attached || !box.hasSize) return;
     final top = box.localToGlobal(Offset.zero).dy;
-    final h = MediaQuery.sizeOf(context).height;
-    if (top < h * .88) {
-      _pos?.removeListener(_check);
+    if (top < MediaQuery.sizeOf(context).height * .88) {
+      stopWatching();
       _pos = null;
-      _c.forward();
+      onVisible();
+    }
+  }
+}
+
+// MARK: - 弹簧
+
+abstract final class NSpring {
+  static SpringDescription make(double stiffness, double zeta) =>
+      SpringDescription(mass: 1, stiffness: stiffness, damping: 2 * zeta * math.sqrt(stiffness));
+
+  /// 仪表指针：一次轻过冲（≈6%）后回稳。
+  static final gauge = make(150, .66);
+
+  /// 交互反馈：干脆利落。
+  static final snap = make(420, .82);
+
+  /// 面板入场：柔和上浮。
+  static final float = make(170, .78);
+
+  /// 节点 / 徽章：明显的回弹。
+  static final wobble = make(300, .48);
+
+  /// 轨道位移：稳而快。
+  static final glide = make(240, .9);
+}
+
+/// 可改道的弹簧值：目标变化时以当前位置与速度为初值重新求解，永远不会「跳帧重来」。
+class SpringValue extends StatefulWidget {
+  const SpringValue({
+    super.key,
+    required this.value,
+    required this.builder,
+    this.from,
+    this.spring,
+    this.visibilityGated = false,
+    this.child,
+  });
+
+  final double value;
+
+  /// 首次出现时从哪里弹入；为空则直接落在 value。
+  final double? from;
+  final SpringDescription? spring;
+
+  /// 为 true 时，首次弹入要等进入视口。
+  final bool visibilityGated;
+  final Widget Function(BuildContext, double, Widget?) builder;
+  final Widget? child;
+
+  @override
+  State<SpringValue> createState() => _SpringValueState();
+}
+
+class _SpringValueState extends State<SpringValue> with SingleTickerProviderStateMixin, _ViewportWatch {
+  late final AnimationController _c = AnimationController.unbounded(vsync: this, value: widget.from ?? widget.value);
+  bool _started = false;
+
+  SpringDescription get _spring => widget.spring ?? NSpring.gauge;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (context.reduceMotion) {
+      _c.value = widget.value;
+      _started = true;
+      return;
+    }
+    if (!_started) {
+      if (widget.visibilityGated) {
+        watchViewport();
+      } else {
+        onVisible();
+      }
     }
   }
 
   @override
+  bool get pending => !_started;
+
+  @override
+  void onVisible() {
+    _started = true;
+    if (_c.value != widget.value) _c.animateWith(SpringSimulation(_spring, _c.value, widget.value, 0));
+  }
+
+  @override
+  void didUpdateWidget(covariant SpringValue old) {
+    super.didUpdateWidget(old);
+    if (old.value == widget.value || !_started) return;
+    if (context.reduceMotion) {
+      _c.value = widget.value;
+      return;
+    }
+    _c.animateWith(SpringSimulation(_spring, _c.value, widget.value, _c.velocity));
+  }
+
+  @override
   void dispose() {
-    _pos?.removeListener(_check);
+    stopWatching();
     _c.dispose();
     super.dispose();
   }
@@ -798,11 +929,381 @@ class _RevealBuilderState extends State<RevealBuilder> with SingleTickerProvider
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
         animation: _c,
-        builder: (context, _) => widget.builder(context, widget.curve.transform(_c.value)),
+        builder: (context, child) => widget.builder(context, _c.value, child),
+        child: widget.child,
       );
+}
+
+// MARK: - 面板入场
+
+/// 面板进入视口时由弹簧上浮：位移 28 → 0、缩放 0.96 → 1、透明度随前 60% 行程淡入。
+class PanelEntrance extends StatefulWidget {
+  const PanelEntrance({super.key, required this.child});
+  final Widget child;
+  @override
+  State<PanelEntrance> createState() => _PanelEntranceState();
+}
+
+class _PanelEntranceState extends State<PanelEntrance> with SingleTickerProviderStateMixin, _ViewportWatch {
+  late final AnimationController _c = AnimationController.unbounded(vsync: this);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (context.reduceMotion) {
+      _c.value = 1;
+      return;
+    }
+    watchViewport();
+  }
+
+  @override
+  bool get pending => _c.value == 0 && !_c.isAnimating;
+
+  @override
+  void onVisible() => _c.animateWith(SpringSimulation(NSpring.float, 0, 1, 0));
+
+  @override
+  void dispose() {
+    stopWatching();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _c,
+        builder: (_, child) {
+          final v = _c.value;
+          if (v >= .999 && !_c.isAnimating) return child!;
+          return Opacity(
+            opacity: (v / .6).clamp(0.0, 1.0),
+            child: Transform.translate(
+              offset: Offset(0, 28 * (1 - v)),
+              child: Transform.scale(scale: .96 + .04 * v, alignment: Alignment.topCenter, child: child),
+            ),
+          );
+        },
+        child: widget.child,
+      );
+}
+
+// MARK: - HUD 刻度框
+
+/// 舞台取景框：四角括号、上下边缘刻度尺、两角微型读数、一次性扫描线。
+class HudFramePainter extends CustomPainter {
+  HudFramePainter(this.p, {required this.accent, this.tl = '', this.tr = '', this.bl = '', this.br = '', this.scan = 1});
+  final NeuralPalette p;
+  final Signal accent;
+  final String tl, tr, bl, br;
+
+  /// 0..1：扫描线自上而下扫过一次（1 表示已结束）。
+  final double scan;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final bracket = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..strokeCap = StrokeCap.square
+      ..color = (p.isDark ? accent.glow : accent.line).withValues(alpha: .7);
+    const l = 11.0, i = 6.0;
+    for (final (x, y, sx, sy) in [(i, i, 1.0, 1.0), (w - i, i, -1.0, 1.0), (i, h - i, 1.0, -1.0), (w - i, h - i, -1.0, -1.0)]) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(x, y + l * sy)
+          ..lineTo(x, y)
+          ..lineTo(x + l * sx, y),
+        bracket,
+      );
+    }
+    // 边缘刻度尺
+    final tick = Paint()
+      ..color = p.gridStrong
+      ..strokeWidth = .7;
+    for (var x = 24.0, k = 0; x < w - 24; x += 8, k++) {
+      final major = k % 5 == 0;
+      canvas.drawLine(Offset(x, 0), Offset(x, major ? 5 : 2.5), tick);
+      canvas.drawLine(Offset(x, h), Offset(x, h - (major ? 5 : 2.5)), tick);
+    }
+    for (var y = 24.0, k = 0; y < h - 24; y += 8, k++) {
+      final major = k % 5 == 0;
+      canvas.drawLine(Offset(0, y), Offset(major ? 4 : 2, y), tick);
+      canvas.drawLine(Offset(w, y), Offset(w - (major ? 4 : 2), y), tick);
+    }
+    void micro(String s, Offset at, {bool right = false, Color? color}) {
+      if (s.isEmpty) return;
+      final tp = TextPainter(
+        text: TextSpan(text: s, style: AppText.num(8.2, weight: FontWeight.w600).copyWith(color: color ?? p.ink3, letterSpacing: .9)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      tp.paint(canvas, Offset(right ? at.dx - tp.width : at.dx, at.dy));
+    }
+
+    micro(tl, const Offset(22, 9), color: (p.isDark ? accent.glow : accent.line).withValues(alpha: .9));
+    micro(tr, Offset(w - 22, 9), right: true);
+    micro(bl, Offset(22, h - 19));
+    micro(br, Offset(w - 22, h - 19), right: true);
+
+    if (scan < 1) {
+      final y = h * Curves.easeInOutCubic.transform(scan);
+      final fade = math.sin(scan * math.pi);
+      canvas.drawRect(
+        Rect.fromLTWH(0, y - 26, w, 26),
+        Paint()
+          ..blendMode = p.glowBlend
+          ..shader = ui.Gradient.linear(Offset(0, y - 26), Offset(0, y), [accent.glow.withValues(alpha: 0), accent.glow.withValues(alpha: (p.isDark ? .16 : .10) * fade)]),
+      );
+      canvas.drawLine(Offset(0, y), Offset(w, y), Paint()
+        ..strokeWidth = 1
+        ..blendMode = p.glowBlend
+        ..color = accent.glow.withValues(alpha: (p.isDark ? .75 : .5) * fade));
+    }
+  }
+
+  @override
+  bool shouldRepaint(HudFramePainter o) => o.scan != scan || o.tl != tl || o.tr != tr || o.bl != bl || o.br != br || o.p != p || o.accent != accent;
+}
+
+// MARK: - 遥测跑马灯
+
+class TickerItem {
+  const TickerItem(this.key, this.value, this.signal);
+  final String key, value;
+  final Signal signal;
+}
+
+/// 横向循环滚动的遥测读数带；不在前台或减弱动效时静止。
+class TelemetryTicker extends StatefulWidget {
+  const TelemetryTicker({super.key, required this.items, required this.active});
+  final List<TickerItem> items;
+  final bool active;
+  @override
+  State<TelemetryTicker> createState() => _TelemetryTickerState();
+}
+
+class _TelemetryTickerState extends State<TelemetryTicker> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 22));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(covariant TelemetryTicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _sync();
+  }
+
+  void _sync() {
+    final run = widget.active && !context.reduceMotion;
+    if (run && !_c.isAnimating) _c.repeat();
+    if (!run && _c.isAnimating) _c.stop();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.np;
+    return SizedBox(
+      height: 26,
+      child: ClipRect(
+        child: ShaderMask(
+          shaderCallback: (r) => const LinearGradient(
+            colors: [Color(0x00000000), Color(0xFF000000), Color(0xFF000000), Color(0x00000000)],
+            stops: [0, .08, .92, 1],
+          ).createShader(r),
+          blendMode: BlendMode.dstIn,
+          child: RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: _c,
+              builder: (_, _) => CustomPaint(painter: _TickerPainter(p, widget.items, _c.value), size: Size.infinite),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TickerPainter extends CustomPainter {
+  _TickerPainter(this.p, this.items, this.t);
+  final NeuralPalette p;
+  final List<TickerItem> items;
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (items.isEmpty) return;
+    final painters = <(TextPainter, TextPainter, Signal)>[];
+    var total = 0.0;
+    for (final it in items) {
+      final k = TextPainter(
+        text: TextSpan(text: it.key, style: AppText.num(9, weight: FontWeight.w600).copyWith(color: p.ink3, letterSpacing: 1)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final v = TextPainter(
+        text: TextSpan(text: it.value, style: AppText.num(11.5).copyWith(color: it.signal.line)),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      painters.add((k, v, it.signal));
+      total += 10 + k.width + 5 + v.width + 14;
+    }
+    final y = size.height / 2;
+    var x = -t * total;
+    while (x < size.width) {
+      for (final (k, v, s) in painters) {
+        if (x > -200 && x < size.width + 10) {
+          canvas.drawCircle(Offset(x + 3, y), 2, Paint()..color = p.isDark ? s.glow : s.line);
+          k.paint(canvas, Offset(x + 10, y - k.height / 2));
+          v.paint(canvas, Offset(x + 10 + k.width + 5, y - v.height / 2));
+        }
+        x += 10 + k.width + 5 + v.width + 14;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_TickerPainter o) => o.t != t || o.items != items || o.p != p;
 }
 
 /// 分段进度：把总进度 t 映射为某段 [a, b] 内的 0..1。
 double seg(double t, double a, double b) => ((t - a) / (b - a)).clamp(0.0, 1.0);
 
 Color lineColorOf(String hex) => Color(int.parse('FF${hex.replaceFirst('#', '')}', radix: 16));
+
+// MARK: - 解码文字
+
+/// 文字变化时逐字「解码」：未就位的字符在同类字形池里翻滚，自左向右依次锁定。
+/// 中文从站名常用字里取，数字 / 拉丁从十六进制池里取，避免出现风格突兀的乱码。
+class DecodeText extends StatefulWidget {
+  const DecodeText(this.text, {super.key, required this.style, this.duration = const Duration(milliseconds: 720)});
+  final String text;
+  final TextStyle style;
+  final Duration duration;
+
+  @override
+  State<DecodeText> createState() => _DecodeTextState();
+}
+
+class _DecodeTextState extends State<DecodeText> with SingleTickerProviderStateMixin {
+  static const _cjk = '上海虹桥人民广场徐家汇陆家嘴世纪大道张江高科莘庄滴水湖龙阳路静安寺南京东西中山公园火车站浦东国际机场';
+  static const _latin = '0123456789ABCDEF#%/';
+  late final AnimationController _c = AnimationController(vsync: this, duration: widget.duration);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !context.reduceMotion) _c.forward(from: 0);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant DecodeText old) {
+    super.didUpdateWidget(old);
+    if (old.text != widget.text && !context.reduceMotion) _c.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  String _frame(double t) {
+    if (t >= 1) return widget.text;
+    final chars = widget.text.characters.toList();
+    final n = chars.length;
+    final b = StringBuffer();
+    final tick = (t * 30).floor();
+    for (var i = 0; i < n; i++) {
+      final lock = .25 + .75 * (i + 1) / n;
+      if (t >= lock) {
+        b.write(chars[i]);
+      } else {
+        final ch = chars[i];
+        final isCjk = ch.codeUnitAt(0) > 0x2E80;
+        final pool = isCjk ? _cjk : _latin;
+        b.write(ch.trim().isEmpty ? ch : pool[(i * 7 + tick * 13 + ch.codeUnitAt(0)) % pool.length]);
+      }
+    }
+    return b.toString();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _c,
+        builder: (_, _) {
+          final t = _c.isAnimating ? _c.value : 1.0;
+          return Text(_frame(t), style: widget.style, maxLines: 1, overflow: TextOverflow.ellipsis);
+        },
+      );
+}
+
+// MARK: - 权重纹理
+
+/// 把真实权重矩阵（行主序 Float32）烘焙成发散色图像：负值 → explore，正值 → neural，零 → 底色。
+/// 以 95 分位数作为饱和点，避免极端值把整张图压成灰。
+Future<ui.Image> bakeWeightImage(Float32List data, int rows, int cols, NeuralPalette p) {
+  final n = rows * cols;
+  final abs = Float32List(math.min(n, data.length));
+  for (var i = 0; i < abs.length; i++) {
+    abs[i] = data[i].abs();
+  }
+  final sorted = Float32List.fromList(abs)..sort();
+  final sat = sorted.isEmpty ? 1.0 : math.max(1e-6, sorted[(sorted.length * .95).floor().clamp(0, sorted.length - 1)]);
+  final pixels = Uint8List(n * 4);
+  final base = p.isDark ? const Color(0xFF0A1019) : const Color(0xFFF6F8FB);
+  final pos = p.isDark ? p.neural.glow : p.neural.line;
+  final neg = p.isDark ? p.explore.glow : p.explore.line;
+  for (var i = 0; i < n; i++) {
+    final v = i < data.length ? data[i] / sat : 0.0;
+    final k = math.pow(v.abs().clamp(0.0, 1.0), .7).toDouble();
+    final c = Color.lerp(base, v >= 0 ? pos : neg, k)!;
+    pixels[i * 4] = (c.r * 255).round();
+    pixels[i * 4 + 1] = (c.g * 255).round();
+    pixels[i * 4 + 2] = (c.b * 255).round();
+    pixels[i * 4 + 3] = 255;
+  }
+  final done = Completer<ui.Image>();
+  ui.decodeImageFromPixels(pixels, cols, rows, ui.PixelFormat.rgba8888, done.complete);
+  return done.future;
+}
+
+/// 权重统计：L2、均值、标准差、近零占比、分布直方图（32 桶，对称区间）。
+class WeightStats {
+  WeightStats(Float32List d) {
+    var s = 0.0, s2 = 0.0, mx = 0.0;
+    var near = 0;
+    for (final v in d) {
+      s += v;
+      s2 += v * v;
+      mx = math.max(mx, v.abs());
+      if (v.abs() < 1e-3) near++;
+    }
+    final n = math.max(1, d.length);
+    mean = s / n;
+    l2 = math.sqrt(s2);
+    std = math.sqrt(math.max(0, s2 / n - mean * mean));
+    maxAbs = mx;
+    sparsity = near / n;
+    final lim = math.max(1e-6, math.min(mx, 4 * std));
+    hist = List.filled(32, 0);
+    for (final v in d) {
+      final b = (((v / lim) + 1) / 2 * 32).floor().clamp(0, 31);
+      hist[b]++;
+    }
+    range = lim;
+  }
+  late final double mean, l2, std, maxAbs, sparsity, range;
+  late final List<int> hist;
+}

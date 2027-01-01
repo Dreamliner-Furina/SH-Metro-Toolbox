@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../../data/engine/amie_fast_path.dart';
@@ -122,7 +123,7 @@ class _InferenceTheatreState extends State<InferenceTheatre> with TickerProvider
       return;
     }
     if (!_ambient.isAnimating) _ambient.repeat();
-    if (restart) _reveal.forward(from: 0);
+    if (restart) _springReveal();
     if (_auto && widget.observation != null && !_hold.isAnimating && _hold.value < 1) _hold.forward();
   }
 
@@ -135,9 +136,15 @@ class _InferenceTheatreState extends State<InferenceTheatre> with TickerProvider
       _reveal.value = 1;
       return;
     }
-    _reveal.forward(from: 0);
+    _springReveal();
     _hold.value = 0;
     if (_auto) _hold.forward();
+  }
+
+  /// 显影由弹簧驱动（有界控制器会截住过冲，只保留弹簧的起势与收尾手感）。
+  void _springReveal() {
+    _reveal.value = 0;
+    _reveal.animateWith(SpringSimulation(NSpring.make(70, .92), 0, 1.0001, 0));
   }
 
   void _replay() {
@@ -204,11 +211,11 @@ class _InferenceTheatreState extends State<InferenceTheatre> with TickerProvider
                 child: RepaintBoundary(
                   child: AnimatedSwitcher(
                     duration: NMotion.of(context, NMotion.swap),
-                    switchInCurve: NMotion.settle,
-                    switchOutCurve: Curves.easeIn,
+                    switchInCurve: Motion.springCurve(Motion.gentle),
+                    switchOutCurve: Curves.easeInCubic,
                     transitionBuilder: (child, a) => FadeTransition(
-                      opacity: a,
-                      child: ScaleTransition(scale: Tween(begin: .975, end: 1.0).animate(a), child: child),
+                      opacity: a.drive(CurveTween(curve: const Interval(0, .6))),
+                      child: ScaleTransition(scale: Tween(begin: .955, end: 1.0).animate(a), child: child),
                     ),
                     child: KeyedSubtree(
                       key: ValueKey('${obs?.timestampMs}-$_step'),
@@ -216,7 +223,18 @@ class _InferenceTheatreState extends State<InferenceTheatre> with TickerProvider
                           ? _IdleStage(ambient: _ambient, onRun: _replay)
                           : AnimatedBuilder(
                               animation: Listenable.merge([_ambient, _reveal]),
-                              builder: (_, _) => _stageFor(_step, obs, p, _reveal.value, _ambient.value),
+                              builder: (_, _) => CustomPaint(
+                                foregroundPainter: HudFramePainter(
+                                  p,
+                                  accent: stageSignal,
+                                  tl: 'AMIE/${stage.no} ${_codes[_step]}',
+                                  tr: _clock(obs.timestampMs),
+                                  bl: _hudBottomLeft(_step, obs),
+                                  br: _hudBottomRight(_step, obs),
+                                  scan: _motion ? seg(_reveal.value, 0, .75) : 1,
+                                ),
+                                child: _stageFor(_step, obs, p, _reveal.value, _ambient.value),
+                              ),
                             ),
                     ),
                   ),
@@ -230,6 +248,7 @@ class _InferenceTheatreState extends State<InferenceTheatre> with TickerProvider
           _StageRail(
             step: _step,
             hold: _hold,
+            ambient: _ambient,
             enabled: obs != null,
             onSelect: (i) => _go(i, fromUser: true),
           ),
@@ -256,10 +275,57 @@ class _InferenceTheatreState extends State<InferenceTheatre> with TickerProvider
               if (obs != null) _stageReadout(_step, obs, p, stageSignal),
             ],
           ),
+          if (obs != null) ...[
+            const SizedBox(height: Gap.x3),
+            Container(height: .6, color: p.gridStrong),
+            const SizedBox(height: 6),
+            TelemetryTicker(items: _tickerItems(obs, p), active: widget.active),
+          ],
         ],
       ),
     );
   }
+
+  static const _codes = ['EMBED', 'RETRIEVE', 'ROUTE', 'ATTEND', 'GATE', 'DECIDE'];
+
+  String _clock(int ms) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ms);
+    String two(int v) => v.toString().padLeft(2, '0');
+    return '${two(d.hour)}:${two(d.minute)}:${two(d.second)}.${d.millisecond.toString().padLeft(3, '0')}';
+  }
+
+  String _hudBottomLeft(int i, PredictionObservation o) => switch (i) {
+        0 => 'TABLE ${widget.dModel}D · ${o.visitedStations.length} VISITED',
+        1 => 'EPISODES ${o.topEpisodes.length} · HIST ${o.historyCount}',
+        2 => 'EXIT p≥0.86 · H≤0.55 · n≥6',
+        3 => 'H=${widget.heads} · T=${widget.loops} · M=${o.memoryLabels.length}',
+        4 => 'W_B ${fmtPct(o.bayesWeight)} · W_N ${fmtPct(o.neuralWeight)}',
+        _ => o.utilityDecision == null ? 'NO UTILITY' : 'τ ${fmtPct(o.utilityDecision!.abstainThreshold)}',
+      };
+
+  String _hudBottomRight(int i, PredictionObservation o) => switch (i) {
+        0 => o.originName == null ? 'ORIGIN ∅' : 'Q ← ${o.isOriginTask ? 'ORIGIN TASK' : 'DEST TASK'}',
+        1 => 'H ${o.posteriorEntropy.toStringAsFixed(3)}',
+        2 => 'Σ ${fmtMicros(o.latencyMicros)}',
+        3 => o.attentions.isEmpty ? 'SKIPPED' : 'Σα=1 / HEAD',
+        4 => 'r ${o.copyGate.toStringAsFixed(3)}',
+        _ => 'P̂ ${(o.utilityDecision?.calibratedTopProb ?? 0).toStringAsFixed(3)}',
+      };
+
+  List<TickerItem> _tickerItems(PredictionObservation o, NeuralPalette p) => [
+        TickerItem('LAT', fmtMicros(o.latencyMicros), p.neural),
+        TickerItem('PATH', o.computePath.code, o.computePath == AmieComputePath.fastExit ? p.bayes : p.neural),
+        TickerItem('H', o.posteriorEntropy.toStringAsFixed(3), p.memory),
+        TickerItem('r', o.copyGate.toStringAsFixed(3), p.bayes),
+        TickerItem('‖z‖', o.zUserNorm.toStringAsFixed(3), p.explore),
+        TickerItem('MEM', '${o.memoryLabels.length}', p.memory),
+        TickerItem('HIST', '${o.historyCount}/96', p.neutral),
+        TickerItem('W_B', o.bayesWeight.toStringAsFixed(3), p.bayes),
+        TickerItem('W_N', o.neuralWeight.toStringAsFixed(3), p.neural),
+        if (o.utilityDecision != null) TickerItem('E[U]', o.utilityDecision!.expectedUtility.toStringAsFixed(3), p.neural),
+        if (o.candidates.isNotEmpty) TickerItem('TOP', '${o.candidates.first.stationName} ${fmtPct(o.candidates.first.pFinal, 1)}', p.bayes),
+        TickerItem('SRC', o.sourceLabel, p.neutral),
+      ];
 
   Widget _stageReadout(int i, PredictionObservation o, NeuralPalette p, Signal s) {
     final text = switch (i) {
@@ -326,12 +392,10 @@ class _PredictionHeadline extends StatelessWidget {
                   child: SlideTransition(position: Tween(begin: const Offset(0, .25), end: Offset.zero).animate(a), child: c),
                 ),
                 layoutBuilder: (cur, prev) => Stack(alignment: Alignment.bottomLeft, children: [...prev, ?cur]),
-                child: Text(
+                child: DecodeText(
                   top?.stationName ?? '等待推理',
                   key: ValueKey(top?.stationName),
                   style: AppText.title.copyWith(color: top == null ? p.ink3 : p.ink, fontWeight: FontWeight.w700, letterSpacing: -.3),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
@@ -400,9 +464,10 @@ class _ReplayButton extends StatelessWidget {
 // MARK: - 阶段轨道
 
 class _StageRail extends StatelessWidget {
-  const _StageRail({required this.step, required this.hold, required this.enabled, required this.onSelect});
+  const _StageRail({required this.step, required this.hold, required this.ambient, required this.enabled, required this.onSelect});
   final int step;
   final Animation<double> hold;
+  final Animation<double> ambient;
   final bool enabled;
   final ValueChanged<int> onSelect;
 
@@ -421,10 +486,9 @@ class _StageRail extends StatelessWidget {
             Positioned.fill(
               child: AnimatedBuilder(
                 animation: hold,
-                builder: (_, _) => TweenAnimationBuilder<double>(
-                  tween: Tween(end: step.toDouble()),
-                  duration: NMotion.of(context, NMotion.swap),
-                  curve: NMotion.settle,
+                builder: (_, _) => SpringValue(
+                  value: step.toDouble(),
+                  spring: NSpring.glide,
                   builder: (_, s, _) => CustomPaint(painter: _RailPainter(p, s, hold.value, gap, _stages[step].signal(p))),
                 ),
               ),
@@ -442,7 +506,19 @@ class _StageRail extends StatelessWidget {
                   child: Pressable(
                     onTap: enabled ? () => onSelect(i) : null,
                     scale: .86,
-                    child: Center(child: _RailNode(stage: _stages[i], state: i < step ? 1 : (i == step ? 2 : 0))),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        if (i == step)
+                          Positioned.fill(
+                            child: AnimatedBuilder(
+                              animation: ambient,
+                              builder: (_, _) => CustomPaint(painter: _OrbitPainter(p, _stages[i].signal(p), ambient.value)),
+                            ),
+                          ),
+                        _RailNode(stage: _stages[i], state: i < step ? 1 : (i == step ? 2 : 0)),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -464,10 +540,10 @@ class _RailNode extends StatelessWidget {
     final s = stage.signal(p);
     final on = state == 2;
     final d = NMotion.of(context, const Duration(milliseconds: 420));
-    return AnimatedScale(
-      scale: on ? 1.0 : .86,
-      duration: d,
-      curve: Motion.springCurve(Motion.gentle),
+    return SpringValue(
+      value: on ? 1.0 : .84,
+      spring: NSpring.wobble,
+      builder: (_, v, child) => Transform.scale(scale: v, child: child),
       child: AnimatedContainer(
         duration: d,
         curve: NMotion.settle,
@@ -488,6 +564,39 @@ class _RailNode extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 当前节点外的虚线轨道环：缓慢自转，两粒卫星点反向运行。
+class _OrbitPainter extends CustomPainter {
+  _OrbitPainter(this.p, this.s, this.t);
+  final NeuralPalette p;
+  final Signal s;
+  final double t;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    const r = 21.0;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .9
+      ..strokeCap = StrokeCap.round
+      ..color = s.glow.withValues(alpha: p.isDark ? .55 : .45);
+    const n = 18;
+    for (var i = 0; i < n; i++) {
+      final a = t * math.pi * 2 + i * math.pi * 2 / n;
+      canvas.drawArc(Rect.fromCircle(center: c, radius: r), a, math.pi * 2 / n * .45, false, paint);
+    }
+    for (final k in [0.0, .5]) {
+      final a = -t * math.pi * 4 + k * math.pi * 2;
+      final pt = c + Offset(math.cos(a), math.sin(a)) * r;
+      canvas.drawCircle(pt, 3, p.glowPaint(s.glow, 2.5, .8));
+      canvas.drawCircle(pt, 1.5, Paint()..color = p.isDark ? const Color(0xFFFFFFFF) : s.line);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_OrbitPainter o) => o.t != t || o.s != s || o.p != p;
 }
 
 class _RailPainter extends CustomPainter {
@@ -1024,6 +1133,13 @@ class _RoutePainter extends CustomPainter {
       ..shader = ui.Gradient.linear(Offset(34, mY), Offset(w - 34, mY), [p.bayes.glow, p.neural.glow, p.memory.glow], const [0, .5, 1]));
     canvas.drawCircle(Offset(ex, mY), 4, Paint()..color = p.isDark ? const Color(0xFFFFFFFF) : p.ink);
     _num(canvas, 'H', Offset(20, mY), p.ink3, size: 10);
+    // 快速通道的熵门槛 H ≤ 0.55（amie_fast_path.dart 中的真实常数）
+    final tx = 34 + (w - 68) * (.55 / math.log(415));
+    canvas.drawLine(Offset(tx, mY - 7), Offset(tx, mY + 7), Paint()
+      ..strokeWidth = 1.4
+      ..color = p.bayes.line);
+    _num(canvas, '0.55', Offset(tx, mY - 13), p.bayes.line, size: 8.5, align: TextAlign.center);
+    _num(canvas, 'n=${o.historyCount}${o.historyCount >= 6 ? ' ✓' : ' <6'}', Offset(w - 34, mY - 13), o.historyCount >= 6 ? p.bayes.line : p.ink3, size: 8.5, align: TextAlign.right);
   }
 
   @override
@@ -1146,7 +1262,7 @@ class _BypassStage extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.np;
     return Opacity(
-      opacity: t,
+      opacity: t.clamp(0.0, 1.0),
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,

@@ -10,7 +10,6 @@ import 'dart:typed_data';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
-import '../../../data/engine/trip_transformer.dart';
 import '../../../design/glyphs.dart';
 import '../../../design/tokens.dart';
 import '../../../state/toolbox_controller.dart';
@@ -19,6 +18,7 @@ import '../../../widgets/core.dart';
 import '../../../widgets/page.dart';
 import 'inference_theatre.dart';
 import 'insight_panels.dart';
+import 'model_panels.dart';
 import 'neural_theme.dart';
 
 class IntelligencePage extends StatefulWidget {
@@ -32,7 +32,6 @@ class IntelligencePage extends StatefulWidget {
 
 class _IntelligencePageState extends State<IntelligencePage> with WidgetsBindingObserver {
   bool _foreground = true;
-  bool _specOpen = false;
 
   @override
   void initState() {
@@ -95,23 +94,24 @@ class _IntelligencePageState extends State<IntelligencePage> with WidgetsBinding
           onReplay: () => ctl.runTestInference(originName: obs?.originName ?? ctl.state.calcOriginName),
         ),
         gap,
+        CandidateAnatomyPanel(observation: obs),
+        gap,
+        MemoryTapePanel(observation: obs, active: active),
+        gap,
         PersonalModelPanel(amie: amie, observation: obs),
         gap,
         TelemetryPanel(telemetry: ctl.telemetry, amie: amie, adaptMicros: adaptUs),
         gap,
-        LearningCurvePanel(curve: curve),
+        LearningCurvePanel(curve: curve, amie: amie),
+        gap,
+        if (aw != null) ...[WeightMicroscopePanel(weights: aw), gap],
+        ArchitecturePanel(layers: amie?.allLayerSpecs() ?? ctl.v3Ranker?.allLayerSpecs() ?? const [], weights: aw, amie: amie, observation: obs),
         gap,
         NetworkProjectionPanel(fullMap: ctl.fullMap, observation: obs, visited: visited, active: active),
         gap,
         _ControlPanel(ctl: ctl),
         gap,
         EventTimeline(events: ctl.telemetry.events),
-        gap,
-        _SpecPanel(
-          open: _specOpen,
-          onToggle: () => setState(() => _specOpen = !_specOpen),
-          items: _specItems(ctl),
-        ),
         const SizedBox(height: Gap.x5),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -119,29 +119,15 @@ class _IntelligencePageState extends State<IntelligencePage> with WidgetsBinding
             GlyphIcon(NG.lock, size: 12, color: p.ink3),
             const SizedBox(width: 6),
             Text('离线 · 本机 · 零上传', style: AppText.caption.copyWith(color: p.ink3, letterSpacing: 1)),
+            if ((aw?.blobSha256 ?? '').length >= 8) ...[
+              const SizedBox(width: 8),
+              Text('SHA ${aw!.blobSha256.substring(0, 8)}', style: din(10, p.ink3, weight: FontWeight.w500, ls: .6)),
+            ],
           ],
         ),
         const SizedBox(height: Gap.x4),
       ],
     );
-  }
-
-  List<(Glyph, String, String)> _specItems(ToolboxController ctl) {
-    final aw = ctl.amieWeights;
-    final w = ctl.v3Weights;
-    final params = aw?.totalParams ?? w?.totalParams ?? TripTransformer.parameters;
-    final bytes = aw?.weightBytes ?? w?.weightBytes ?? TripTransformer.parameters * 4;
-    final sha = aw?.blobSha256 ?? w?.blobSha256 ?? '';
-    return [
-      (NG.core, '引擎', aw != null ? 'AMIE v${aw.version}' : (w != null ? 'V3.${w.version}' : 'V2')),
-      (NG.chip, '参数', fmtInt(params)),
-      (NG.memory, '权重', bytes >= 1024 ? '${(bytes / 1024).toStringAsFixed(1)} KiB' : '$bytes B'),
-      (NG.embed, '结构', 'd${aw?.dModel ?? w?.dModel ?? 16} · H${aw?.nHeads ?? w?.nHeads ?? 4} · T${aw?.nLoops ?? w?.nLoops ?? 2}'),
-      (NG.bolt, '精度', '${(aw?.dtype ?? w?.dtype ?? 'fp32').toUpperCase()} → FP32'),
-      (NG.lock, '端侧梯度', aw != null ? '0' : fmtInt(ctl.v3Ranker?.adapter.trainableParamCount ?? 0)),
-      (NG.network, '站点', '${aw?.nStations ?? ctl.fullMap.stations.length}'),
-      (G.check, 'SHA-256', sha.length >= 10 ? sha.substring(0, 10) : 'IN-MEM'),
-    ];
   }
 }
 
@@ -319,58 +305,6 @@ class _Probe extends StatelessWidget {
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-// MARK: - 规格（折叠）
-
-class _SpecPanel extends StatelessWidget {
-  const _SpecPanel({required this.open, required this.onToggle, required this.items});
-  final bool open;
-  final VoidCallback onToggle;
-  final List<(Glyph, String, String)> items;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.np;
-    final dur = NMotion.of(context, const Duration(milliseconds: 420));
-    return InstrumentPanel(
-      padding: const EdgeInsets.fromLTRB(Gap.x4, Gap.x1, Gap.x4, Gap.x1),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            button: true,
-            expanded: open,
-            child: Pressable(
-              onTap: onToggle,
-              scale: .99,
-              elastic: false,
-              child: SizedBox(
-                height: 56,
-                child: PanelHeading(
-                  glyph: NG.chip,
-                  title: '模型规格',
-                  signal: p.neutral,
-                  trailing: AnimatedRotation(
-                    turns: open ? .5 : 0,
-                    duration: dur,
-                    curve: NMotion.settle,
-                    child: GlyphIcon(G.chevronDown, size: 16, color: p.ink2),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          _Expand(
-            duration: dur,
-            child: open
-                ? Padding(padding: const EdgeInsets.only(bottom: Gap.x3, top: Gap.x1), child: SpecGrid(items: items))
-                : const SizedBox(width: double.infinity),
-          ),
-        ],
       ),
     );
   }

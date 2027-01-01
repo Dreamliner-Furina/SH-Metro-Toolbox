@@ -82,14 +82,12 @@ void main() {
         await tester.pumpAndSettle();
         if (enabled) await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/console_stage_${i}_$mode.png'));
       }
-      for (var k = 1; k <= 5; k++) {
+      for (var k = 1; k <= 9; k++) {
         await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -640));
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         if (enabled) await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/console_scroll_${k}_$mode.png'));
       }
-      await tester.tap(find.text('模型规格'));
-      await tester.pumpAndSettle();
       await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -640));
       await tester.pumpAndSettle();
       if (enabled) await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/console_scroll_6_$mode.png'));
