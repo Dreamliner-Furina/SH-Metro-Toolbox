@@ -164,11 +164,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('图谱嵌入'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('运行遥测'), 250, scrollable: find.byType(Scrollable).last);
+    // Use the page's vertical CustomScrollView scrollable, not the horizontal telemetry marquee.
+    final pageScroll = find.descendant(
+      of: find.byType(CustomScrollView).last,
+      matching: find.byType(Scrollable),
+    ).first;
+    await tester.scrollUntilVisible(find.text('运行遥测'), 250, scrollable: pageScroll);
     expect(find.text('运行遥测'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('路网投影'), 300, scrollable: find.byType(Scrollable).last);
+    await tester.scrollUntilVisible(find.text('路网投影'), 300, scrollable: pageScroll);
     expect(find.text('路网投影'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('网络结构与配置'), 300, scrollable: find.byType(Scrollable).last);
+    await tester.scrollUntilVisible(find.text('网络结构与配置'), 300, scrollable: pageScroll);
     expect(find.text('网络结构与配置'), findsOneWidget);
 
     final obs = c.runTestInference(originName: '滴水湖');
