@@ -23,7 +23,7 @@ class ArchivePage extends StatelessWidget {
       title: '留存卡',
       showBack: true,
       children: [
-        if (canArchive)
+        if (canArchive) ...[
           MorphButton(
             label: '生成留存卡',
             glyph: G.archive,
@@ -32,7 +32,8 @@ class ArchivePage extends StatelessWidget {
               return false;
             },
           ),
-        const SizedBox(height: Gap.x3),
+          const SizedBox(height: Gap.x3),
+        ],
         if (d.archivedPasses.isEmpty)
           const AppCard(
             child: EmptyHint(glyph: G.archive, title: '还没有留存卡', message: '次卡到期或用完后，在这里生成一张纪念卡'),

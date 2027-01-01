@@ -406,6 +406,12 @@ class ToolboxController extends ChangeNotifier {
     _commitDirect(engine.normalizeLoadedData(backup.data), ignoreLoadError: true);
   }
 
+  /// 清空全部业务数据（次卡、乘车记录、留存卡、路网与车辆打卡、常用方案与快照），保留当前外观偏好。
+  void clearAllData() {
+    loadError = null;
+    _commitDirect(MetroPersistedData(preferences: _state.preferences), ignoreLoadError: true);
+  }
+
   // MARK: - 持久化
 
   void reloadFromDisk() {

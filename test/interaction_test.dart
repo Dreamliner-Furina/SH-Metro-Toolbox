@@ -175,6 +175,10 @@ void main() {
     await tap(tester, '路网图');
     expect(find.text('仅已点亮'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    ctl.clearAllData();
+    expect(ctl.state.trainCheckIns, isEmpty);
+    expect(ctl.state.checkedInSegments, isEmpty);
+    expect(ctl.state.rideLogs, isEmpty);
     await tester.pumpWidget(const SizedBox());
     await frames(tester, 2);
   });

@@ -199,6 +199,29 @@ class _SettingsPageState extends State<SettingsPage> {
                 title: '2026 官方票价与次卡规则',
                 onTap: () => pushPage(context, (_) => const PolicyPage()),
               ),
+              Padding(
+                padding: const EdgeInsets.only(left: 44),
+                child: Container(height: 0.5, color: c.separator),
+              ),
+              NavRow(
+                glyph: G.trash,
+                tint: c.danger,
+                title: '清除全部数据',
+                subtitle: '清空次卡、乘车、留存卡、路网与车辆打卡记录',
+                onTap: () async {
+                  if (!await confirmRemoval(
+                        context,
+                        '清除全部本机数据',
+                        message: '将永久清空已购次卡、乘车日志、留存卡、全路网及车辆打卡、常用方案与查询记录（外观偏好保留），建议先导出备份。',
+                        confirmLabel: '滑动清除全部数据',
+                      ) ||
+                      !context.mounted) {
+                    return;
+                  }
+                  ctl.clearAllData();
+                  context.toast('已清除全部本机数据', kind: ToastKind.info);
+                },
+              ),
             ],
           ),
         ),

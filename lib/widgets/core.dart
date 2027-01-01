@@ -237,6 +237,7 @@ class AppCard extends StatelessWidget {
       child: ClipRSuperellipse(
         borderRadius: BorderRadius.circular(Radii.card),
         child: Stack(
+          fit: StackFit.passthrough,
           children: [
             Padding(padding: padding, child: child),
             if (accentBar != null)
@@ -635,32 +636,37 @@ class EmptyHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: Gap.x6, horizontal: Gap.x4),
-      child: Column(
-        children: [
-          Container(
-            width: 56,
-            height: 56,
-            decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(18) as OutlinedBorder),
-            child: Center(child: GlyphIcon(glyph, size: 26, color: c.accentText)),
-          ),
-          const SizedBox(height: Gap.x3),
-          Text(
-            title,
-            style: AppText.headline.copyWith(color: c.label),
-            textAlign: TextAlign.center,
-          ),
-          if (message != null) ...[
-            const SizedBox(height: Gap.x1),
+    return SizedBox(
+      width: double.infinity,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: Gap.x6, horizontal: Gap.x4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(18) as OutlinedBorder),
+              child: Center(child: GlyphIcon(glyph, size: 26, color: c.accentText)),
+            ),
+            const SizedBox(height: Gap.x3),
             Text(
-              message!,
-              style: AppText.footnote.copyWith(color: c.label2),
+              title,
+              style: AppText.headline.copyWith(color: c.label),
               textAlign: TextAlign.center,
             ),
+            if (message != null) ...[
+              const SizedBox(height: Gap.x1),
+              Text(
+                message!,
+                style: AppText.footnote.copyWith(color: c.label2),
+                textAlign: TextAlign.center,
+              ),
+            ],
+            if (action != null) ...[const SizedBox(height: Gap.x4), action!],
           ],
-          if (action != null) ...[const SizedBox(height: Gap.x4), action!],
-        ],
+        ),
       ),
     );
   }
