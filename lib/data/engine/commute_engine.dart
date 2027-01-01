@@ -258,10 +258,11 @@ class CommuteEngine {
         oldTotal: oldTotal, newRegularTotal: ev.regularPlan.total, newBestTotal: ev.bestPlan.total, hedgedAmount: hedged, hedgePercent: pct, netDelta: netDelta);
   }
 
-  // MARK: - 已购次卡使用汇总（按时间顺序逐笔记账）
+  // MARK: - 已购次卡使用汇总（按时间顺序逐笔记账；跨城非上海行程不扣减上海电子计次票）
 
   PurchasedPassUsageSummary purchasedPassSummary(MetroPersistedData d, [int? now]) {
-    final chronological = [...d.rideLogs]..sort((a, b) => a.date.compareTo(b.date));
+    final shRides = d.rideLogs.where((r) => r.cityId == 'SH').toList();
+    final chronological = [...shRides]..sort((a, b) => a.date.compareTo(b.date));
     final pool = <int, double>{};
     var rawMetroTotal = 0.0, normalMetroTotal = 0.0, normalBusTotal = 0.0, passBusCashCost = 0.0;
     var beforeSaved = 0.0, afterSaved = 0.0, monthDiscountSaved = 0.0;
@@ -294,7 +295,7 @@ class CommuteEngine {
     }
     final normalWithBus = normalMetroTotal + normalBusTotal;
     final recovered = math.max(0.0, normalWithBus - passBusCashCost);
-    final used = d.rideLogs.length;
+    final used = shRides.length;
     final total = math.max(1, d.purchasedPass.totalRides);
     return PurchasedPassUsageSummary(
       totalRides: total,
@@ -325,28 +326,30 @@ class CommuteEngine {
     var totalKm = 0.0;
     var monthSpend = 0.0;
     for (final ride in d.rideLogs) {
-      final segs = fullMap.segmentsForRide(
-        originName: ride.originName,
-        destName: ride.destName,
-        actualLineNames: ride.actualLineNames,
-        viaStationNames: ride.viaStationNames,
-      );
-      if (segs.isNotEmpty) {
-        for (final s in segs) {
-          totalKm += s.distanceKm;
+      if (ride.cityId == 'SH') {
+        final segs = fullMap.segmentsForRide(
+          originName: ride.originName,
+          destName: ride.destName,
+          actualLineNames: ride.actualLineNames,
+          viaStationNames: ride.viaStationNames,
+        );
+        if (segs.isNotEmpty) {
+          for (final s in segs) {
+            totalKm += s.distanceKm;
+          }
+        } else {
+          final o = network.stationID(ride.originName);
+          final t = network.stationID(ride.destName);
+          if (o != null && t != null) {
+            totalKm += network.shortestRoute(o, t)?.distanceKm ?? 0.0;
+          }
         }
-      } else {
-        final o = network.stationID(ride.originName);
-        final t = network.stationID(ride.destName);
-        if (o != null && t != null) {
-          totalKm += network.shortestRoute(o, t)?.distanceKm ?? 0.0;
+        final ld = localDate(ride.date);
+        if (ld.year * 100 + ld.month == monthKey) {
+          final rawMetro = math.max(3, ride.singleFare).toDouble();
+          final bSaved = ride.hasBusBefore ? math.min(1.0, rawMetro) : 0.0;
+          monthSpend += math.max(0.0, rawMetro - bSaved);
         }
-      }
-      final ld = localDate(ride.date);
-      if (ld.year * 100 + ld.month == monthKey) {
-        final rawMetro = math.max(3, ride.singleFare).toDouble();
-        final bSaved = ride.hasBusBefore ? math.min(1.0, rawMetro) : 0.0;
-        monthSpend += math.max(0.0, rawMetro - bSaved);
       }
     }
     return RideMilestoneSummary(
@@ -470,6 +473,7 @@ class CommuteEngine {
 
   MetroPersistedData addRideRecord(
     MetroPersistedData d, {
+    String cityId = 'SH',
     required String originName,
     required String destName,
     required int singleFare,
@@ -482,10 +486,11 @@ class CommuteEngine {
     List<String> viaStationNames = const [],
   }) {
     final date = dateMillis ?? nowMillis();
-    final cleanFare = singleFare.clamp(3, 30);
+    final cleanFare = singleFare.clamp(2, 40);
     final cleanBus = busFare.clamp(1.0, 10.0);
-    var resolved = fullMap.orderLinesForTrip(actualLineNames, originName, destName, viaStationNames);
-    if (resolved.isEmpty) {
+    final isShanghai = cityId == 'SH';
+    var resolved = isShanghai ? fullMap.orderLinesForTrip(actualLineNames, originName, destName, viaStationNames) : actualLineNames;
+    if (isShanghai && resolved.isEmpty) {
       final o = network.stationID(originName);
       final t = network.stationID(destName);
       final os = o == null ? null : network.station(o);
@@ -500,6 +505,7 @@ class CommuteEngine {
     }
     final outbound = PassRideRecord(
       date: date,
+      cityId: cityId,
       originName: originName,
       destName: destName,
       singleFare: cleanFare,

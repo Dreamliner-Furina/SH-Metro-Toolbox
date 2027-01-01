@@ -1,6 +1,6 @@
-// 双端原生自动记录通道：
-// - Android：纯原生 Kotlin NotificationListenerService（零 Flutter 唤醒、极低功耗）+ shmetro://auto-log 深链；
-// - iOS：原生 AppIntents（快捷指令「交易」自动化静默入库）+ shmetro://auto-log 深链。
+// 双端原生自动记录与低功耗定位通道：
+// - Android：独立 `:capture` 进程 NotificationListenerService + 按需网络粗定位 + 可选被动/低频定位；
+// - iOS：原生 AppIntents（快捷指令交易自动化静默入库）+ shmetro:// 深链 + CLLocationManager 单次/显著变化定位。
 
 import 'dart:io' show Platform;
 
@@ -8,6 +8,19 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
 import '../data/auto_record/transit_notification_parser.dart';
+
+class NativeLocationFix {
+  const NativeLocationFix({required this.lat, required this.lon, this.accuracy});
+  final double lat;
+  final double lon;
+  final double? accuracy;
+}
+
+class NativeLocationStatus {
+  const NativeLocationStatus({required this.foregroundGranted, required this.backgroundGranted});
+  final bool foregroundGranted;
+  final bool backgroundGranted;
+}
 
 class AutoRecordBridge {
   AutoRecordBridge._();
@@ -22,9 +35,7 @@ class AutoRecordBridge {
     if (!isAndroid) return false;
     try {
       return await _channel.invokeMethod<bool>('isNotificationAccessGranted') ?? false;
-    } on MissingPluginException {
-      return false;
-    } on PlatformException {
+    } catch (_) {
       return false;
     }
   }
@@ -37,17 +48,66 @@ class AutoRecordBridge {
   }
 
   static Future<void> openAppBatterySettings() async {
-    if (!isAndroid) return;
+    if (!isSupported) return;
     try {
       await _channel.invokeMethod<void>('openAppBatterySettings');
     } catch (_) {}
   }
 
-  static Future<void> setNativeEnabled(bool enabled) async {
+  static Future<void> setNativeConfig({
+    required bool enabled,
+    required bool locationAssist,
+    required bool passiveLocation,
+  }) async {
     if (!isSupported) return;
     try {
-      await _channel.invokeMethod<void>('setNativeEnabled', {'enabled': enabled});
+      await _channel.invokeMethod<void>('setNativeConfig', {
+        'enabled': enabled,
+        'locationAssist': locationAssist,
+        'passiveLocation': passiveLocation,
+      });
     } catch (_) {}
+  }
+
+  static Future<NativeLocationStatus> getLocationStatus() async {
+    if (!isSupported) return const NativeLocationStatus(foregroundGranted: false, backgroundGranted: false);
+    try {
+      final raw = await _channel.invokeMethod<Map<Object?, Object?>>('getLocationStatus');
+      return NativeLocationStatus(
+        foregroundGranted: raw?['foreground'] == true,
+        backgroundGranted: raw?['background'] == true,
+      );
+    } catch (_) {
+      return const NativeLocationStatus(foregroundGranted: false, backgroundGranted: false);
+    }
+  }
+
+  static Future<bool> requestForegroundLocation() async {
+    if (!isSupported) return false;
+    try {
+      return await _channel.invokeMethod<bool>('requestForegroundLocation') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<NativeLocationFix?> getCurrentLocation() async {
+    if (!isSupported) return null;
+    try {
+      final raw = await _channel.invokeMethod<Map<Object?, Object?>>('getCurrentLocation');
+      if (raw == null) return null;
+      final lat = raw['lat'];
+      final lon = raw['lon'];
+      if (lat is! num || lon is! num) return null;
+      final acc = raw['acc'];
+      return NativeLocationFix(
+        lat: lat.toDouble(),
+        lon: lon.toDouble(),
+        accuracy: acc is num ? acc.toDouble() : null,
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   static Future<List<AutoCaptureRawEvent>> drainCapturedQueue() async {

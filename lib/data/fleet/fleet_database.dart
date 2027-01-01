@@ -560,7 +560,8 @@ class MetroFleetDatabase {
     '07A01', '07A02', '07A03', '08C01', '08C02', '08C03', '08C04', '0952', '09A01', '09A02', '09A03', '09A04', //
     '10A01', '10A02', '11A01', '11A02', '11A03', '12A01', '12A02', '12A03', '13A01', '13A02', '13A03', //
     '14A01', '15A01', '16A01', '16A02', '17A01', '17A02', '18A01', '18A02', '21A01', '22A01', //
-    'CRH6A', 'JC4001', 'SMT', 'SMTC', 'T01',
+    'CRH6A', 'JC4001', 'SMT', 'SMTC', 'T01', //
+    'GY01B', 'GY02B', 'GY03B', 'GYS1B', 'BJ01', 'GZ18', 'SZ14', 'HZ01',
   };
 
   static String? trainHeadAssetName(String? seriesId, String? modelCode, String? trainNumber) {

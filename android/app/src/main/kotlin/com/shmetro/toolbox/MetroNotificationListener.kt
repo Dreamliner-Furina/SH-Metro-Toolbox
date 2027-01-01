@@ -8,10 +8,10 @@ import android.service.notification.StatusBarNotification
 
 /**
  * 超轻量纯原生通知监听服务（运行于独立 `:capture` 进程，绝不启动 Flutter/Dart 引擎）：
- * - 系统事件驱动，平时 0% CPU、不锁后台、不申请定位、零联网；
- * - 支持小米澎湃 OS NFC 交通卡（com.miui.tsmclient / com.mipay.wallet / com.android.nfc）及焦点通知 miui.focus.param；
- * - 同时兼容华为/荣耀、OPPO/一加/真我、vivo、三星钱包、Metro大都会、支付宝、微信等渠道；
- * - 命中轨交/公交语义后仅追加 1 行 JSON 至本地队列，由主 App 启动/回到前台时完成 435 站词典解析与记账。
+ * - 双层隐私白名单：
+ *   1) 专属 NFC/钱包/轨交服务（小米智能卡/钱包/NFC/焦点通知、华为/OPPO/vivo/三星钱包、大都会等）；
+ *   2) 微信/支付宝仅在同时命中明确「乘车码/地铁/轨交/公交/交通卡」词时放行，绝不碰聊天与普通消费；
+ * - 命中「行程进行中」或微信/支付宝无站名扣款时，若已授权定位且开启定位辅助，顺便做一次 3.5 秒超时网络粗定位补站名。
  */
 class MetroNotificationListener : NotificationListenerService() {
 
@@ -32,24 +32,25 @@ class MetroNotificationListener : NotificationListenerService() {
         if (sbn == null) return
         val pkg = sbn.packageName ?: return
         if (pkg == applicationContext.packageName) return
-        if (!AutoCaptureStore.isEnabled(applicationContext)) return
+
+        val cfg = AutoCaptureStore.readConfig(applicationContext)
+        if (!cfg.enabled) return
+
+        val isDedicated = pkg in DEDICATED_TRANSIT_PACKAGES
+        val isGeneralPay = pkg in GENERAL_PAYMENT_PACKAGES
+        if (!isDedicated && !isGeneralPay && pkg in IGNORED_CHAT_OR_BROWSER_PACKAGES) return
 
         val notification = sbn.notification ?: return
-        val isTrustedTransitPkg = pkg in TRUSTED_PACKAGES
-        if (!isTrustedTransitPkg && pkg in IGNORED_CHAT_OR_BROWSER_PACKAGES) return
-
         val combinedText = extractAllText(notification)
         if (combinedText.isBlank()) return
 
-        // 仅当属于白名单钱包/NFC/乘车包且带交通或扣款词，或非白名单系统通知带强上海轨交/交通卡词时放行
-        val matches = if (isTrustedTransitPkg) {
-            TRANSIT_OR_PAYMENT_REGEX.containsMatchIn(combinedText)
-        } else {
-            STRONG_TRANSIT_FALLBACK_REGEX.containsMatchIn(combinedText)
+        val matches = when {
+            isDedicated -> DEDICATED_TRANSIT_REGEX.containsMatchIn(combinedText)
+            isGeneralPay -> GENERAL_PAY_TRANSIT_REGEX.containsMatchIn(combinedText) && PAYMENT_OR_RIDE_REGEX.containsMatchIn(combinedText)
+            else -> STRONG_FALLBACK_REGEX.containsMatchIn(combinedText)
         }
         if (!matches) return
 
-        // 20 秒内相同内容防抖（澎湃 OS 焦点通知常连续刷新同一卡片）
         val now = System.currentTimeMillis()
         val sig = "$pkg|${combinedText.take(180)}"
         if (sig == lastSignature && now - lastSignatureAt < 20_000L) return
@@ -57,7 +58,23 @@ class MetroNotificationListener : NotificationListenerService() {
         lastSignatureAt = now
 
         val ts = if (sbn.postTime > 0L) sbn.postTime else now
-        AutoCaptureStore.appendCaptured(applicationContext, ts, pkg, combinedText, addToQueue = true)
+        val shouldAttachLocation = cfg.locationAssist && LowDrainLocationHelper.hasForegroundPermission(applicationContext)
+        if (shouldAttachLocation) {
+            LowDrainLocationHelper.fetchQuickFix(applicationContext, allowFreshNetwork = true, timeoutMs = 3000L) { loc ->
+                AutoCaptureStore.appendCaptured(
+                    context = applicationContext,
+                    timestamp = ts,
+                    pkg = pkg,
+                    text = combinedText,
+                    lat = loc?.latitude,
+                    lon = loc?.longitude,
+                    acc = loc?.accuracy,
+                    kind = "notif",
+                )
+            }
+        } else {
+            AutoCaptureStore.appendCaptured(applicationContext, ts, pkg, combinedText)
+        }
     }
 
     private fun extractAllText(notification: Notification): String {
@@ -98,17 +115,15 @@ class MetroNotificationListener : NotificationListenerService() {
     }
 
     companion object {
-        private val TRUSTED_PACKAGES = setOf(
-            // 小米澎湃 OS / MIUI NFC 与钱包
+        // 专属 NFC / 智能卡 / 钱包 / 轨交应用包名
+        private val DEDICATED_TRANSIT_PACKAGES = setOf(
             "com.miui.tsmclient",
             "com.mipay.wallet",
             "com.xiaomi.nfc",
             "com.xiaomi.pass",
             "com.miui.miwallet",
-            // Android 原生 NFC / 系统界面转发
             "com.android.nfc",
             "com.android.systemui",
-            // 华为 / 荣耀 / OPPO / vivo / 三星 / 魅族 钱包与 NFC
             "com.huawei.wallet",
             "com.hihonor.wallet",
             "com.huawei.nfc",
@@ -121,13 +136,20 @@ class MetroNotificationListener : NotificationListenerService() {
             "com.samsung.android.spay",
             "com.samsung.android.spaycn",
             "com.meizu.pay",
-            // 上海轨交与支付渠道
             "com.metropolitan.metro",
-            "com.eg.android.AlipayGphone",
-            "com.tencent.mm",
             "com.sptcc.sptcc",
             "com.shmetro.app",
             "com.suishenxing.app",
+            "com.yitongxing.app",
+            "com.gzmetro.app",
+            "com.szt.app",
+            "com.guiyang.metro",
+        )
+
+        // 微信与支付宝：强制要求同时含明确轨交/乘车码词，绝不捕获聊天或普通购物
+        private val GENERAL_PAYMENT_PACKAGES = setOf(
+            "com.eg.android.AlipayGphone",
+            "com.tencent.mm",
         )
 
         private val IGNORED_CHAT_OR_BROWSER_PACKAGES = setOf(
@@ -142,12 +164,20 @@ class MetroNotificationListener : NotificationListenerService() {
             "tv.danmaku.bili",
         )
 
-        private val TRANSIT_OR_PAYMENT_REGEX = Regex(
-            "(行程进行中|进站|出站|地铁|轨交|轨道交通|申通|大都会|交通卡|公交车|上海公交|巴士|刷卡|乘车|扣款|消费|实付|支付|¥|￥|\\d+(?:\\.\\d{1,2})?元)"
+        private val DEDICATED_TRANSIT_REGEX = Regex(
+            "(行程进行中|进站|出站|地铁|轨交|轨道交通|申通|大都会|交通卡|公交车|公交|巴士|刷卡|乘车|扣款|消费|实付|支付|¥|￥|\\d+(?:\\.\\d{1,2})?元)"
         )
 
-        private val STRONG_TRANSIT_FALLBACK_REGEX = Regex(
-            "(行程进行中|上海交通卡|上海公共交通卡|上海地铁|上海轨道交通|申通地铁|上海公交|(?:公交车.{0,12}(?:扣款|消费|元|¥))|(?:进站.{0,20}出站))"
+        private val GENERAL_PAY_TRANSIT_REGEX = Regex(
+            "(乘车码|地铁|轨交|轨道交通|申通|大都会|随申行|交通卡|公交车|上海公交|羊城通|深圳通|天府通|京津冀|亿通行|杭州通|金陵通|苏e行|武汉通|渝畅行|贵阳轨道|一卡通)"
+        )
+
+        private val PAYMENT_OR_RIDE_REGEX = Regex(
+            "(扣款|消费|实付|支付|付款|支出|行程进行中|进站|出站|¥|￥|\\d+(?:\\.\\d{1,2})?元)"
+        )
+
+        private val STRONG_FALLBACK_REGEX = Regex(
+            "(行程进行中|上海交通卡|上海公共交通卡|上海地铁|北京地铁|广州地铁|深圳地铁|杭州地铁|贵阳地铁|贵阳轨道|南京地铁|苏州轨道|成都地铁|武汉地铁|重庆轨道|申通地铁|(?:公交车.{0,12}(?:扣款|消费|元|¥))|(?:进站.{0,20}出站))"
         )
     }
 }

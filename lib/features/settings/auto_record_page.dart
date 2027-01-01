@@ -1,7 +1,7 @@
-// 实验性功能：零后台耗电自动记账设置页。
+// 自动记录与复合定位设置页（支持全国 26 城离线定位 + 澎湃 OS 焦点通知 + 微信/支付宝乘车码 + iOS 快捷指令）：
 // - Android：独立 `:capture` 纯原生进程监听系统 NFC / 钱包 / 焦点通知，不启动 Flutter 引擎、不锁后台；
 // - iOS：原生 AppIntents + 快捷指令「交易」自动化（刷 Apple Pay 交通卡静默触发）+ shmetro://auto-log 深链；
-// - 支持「全自动记账 / 半自动确认」自由切换、120 分钟公交双向换乘联动、本地解析测试与诊断日志。
+// - 复合定位：GPS 精准定位 + IP 城市兜底 + 刷卡瞬间单次网络补站 + 可选后台被动/显著变化定位（防隧道失星）。
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -11,6 +11,7 @@ import '../../data/models/models.dart';
 import '../../design/glyphs.dart';
 import '../../design/tokens.dart';
 import '../../services/auto_record_bridge.dart';
+import '../../services/composite_location_service.dart';
 import '../../state/toolbox_controller.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
@@ -24,6 +25,7 @@ class AutoRecordPage extends StatefulWidget {
 
 class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObserver {
   bool _notifGranted = false;
+  NativeLocationStatus _locStatus = const NativeLocationStatus(foregroundGranted: false, backgroundGranted: false);
   bool _guideOpen = false;
   bool _diagOpen = false;
   List<AutoCaptureRawEvent> _diagLog = const [];
@@ -53,10 +55,12 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
 
   Future<void> _refreshNativeState() async {
     final granted = await AutoRecordBridge.isNotificationAccessGranted();
+    final locStatus = await AutoRecordBridge.getLocationStatus();
     final diag = await AutoRecordBridge.readDiagnosticLog();
     if (!mounted) return;
     setState(() {
       _notifGranted = granted;
+      _locStatus = locStatus;
       _diagLog = diag;
     });
   }
@@ -72,21 +76,23 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
     );
     final parsed = ctl.transitParser.parse(ev);
     final sync = ctl.ingestAutoCaptureEvents([ev]);
+    final cityName = ctl.cityAtlas.cityName(parsed.cityId);
     final desc = switch (parsed.kind) {
       ParsedTransitKind.metroEntry =>
-        '识别为「地铁进站/行程进行中」${parsed.originName == null ? '（已记录进站时刻）' : '（进站：${parsed.originName}）'}',
+        '[$cityName] 识别为「地铁进站/行程进行中」${parsed.originName == null ? '（已记录进站时刻）' : '（进站：${parsed.originName}）'}',
       ParsedTransitKind.busRide =>
-        '识别为「公交车刷卡 ¥${formatYuan(parsed.deductedAmount ?? 2)}」${sync.busTransferLinked > 0 ? ' · 已联动 120 分钟换乘优惠' : ' · 已缓存 120 分钟换乘窗口'}',
+        '[$cityName] 识别为「公交车刷卡 ¥${formatYuan(parsed.deductedAmount ?? 2)}」${sync.busTransferLinked > 0 ? ' · 已联动 120 分钟换乘优惠' : ' · 已缓存 120 分钟换乘窗口'}',
       ParsedTransitKind.metroExit => () {
         final pair = (parsed.originName != null && parsed.destName != null)
             ? '${parsed.originName} → ${parsed.destName}'
             : (parsed.destName ?? '待补站名');
         final action = sync.autoLogged.isNotEmpty
-            ? '已全自动入账并点亮路网'
+            ? '已全自动入账${parsed.cityId == 'SH' ? '并点亮路网' : '（跨城不扣上海次卡）'}'
             : (sync.addedPending > 0 ? '已加入首页待确认栏' : '3 分钟内重复行程已去重');
-        return '识别为「地铁出站 $pair」${parsed.deductedAmount != null ? '（实扣 ¥${formatYuan(parsed.deductedAmount!)}）' : ''} · $action';
+        return '[$cityName] 识别为「地铁出站 $pair」${parsed.deductedAmount != null ? '（实扣 ¥${formatYuan(parsed.deductedAmount!)}）' : ''} · $action';
       }(),
-      ParsedTransitKind.ignored => '未识别为上海轨交/公交事件（已安全忽略）',
+      ParsedTransitKind.locationPing => '[$cityName] 定位到达 ${parsed.originName ?? ''}',
+      ParsedTransitKind.ignored => '未识别为轨交/公交事件（已安全忽略）',
     };
     setState(() => _simResult = desc);
     if (sync.autoLogged.isNotEmpty) {
@@ -106,14 +112,16 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
   Widget build(BuildContext context) {
     final ctl = ToolboxScope.of(context);
     final prefs = ctl.state.preferences;
+    final liveLoc = ctl.liveLocation;
+    final natFp = ctl.nationalFootprintSummary();
     final c = context.c;
     final dur = context.reduceMotion ? Duration.zero : Motion.slow;
     final isAndroid = AutoRecordBridge.isAndroid;
     final isIOS = AutoRecordBridge.isIOS;
 
     return AppPage(
-      title: '自动记录',
-      subtitle: '实验性功能 · 100% 本地离线解析，零后台定位、零云端上传',
+      title: '自动记录与定位',
+      subtitle: '全国 ${ctl.cityAtlas.cities.length} 城 · ${ctl.cityAtlas.totalStationCount} 站离线坐标 · 极低功耗',
       showBack: true,
       children: [
         AppCard(
@@ -124,13 +132,13 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: ShapeDecoration(color: c.warning.withValues(alpha: 0.16), shape: squircle(8) as OutlinedBorder),
-                    child: Text('实验性 Beta', style: AppText.caption.copyWith(color: c.warning, fontWeight: FontWeight.w700)),
+                    decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(8) as OutlinedBorder),
+                    child: Text('实验性引擎', style: AppText.caption.copyWith(color: c.accentText, fontWeight: FontWeight.w700)),
                   ),
                   const SizedBox(width: Gap.x2),
                   Expanded(
                     child: Text(
-                      isIOS ? 'iOS 快捷指令静默触发' : '独立 :capture 超轻进程监听',
+                      isIOS ? 'iOS 快捷指令 + 显著位置变化' : '独立 :capture 轻量进程 · 不锁后台',
                       style: AppText.footnote.copyWith(color: c.label2),
                     ),
                   ),
@@ -139,7 +147,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
               const SizedBox(height: Gap.x2),
               ToggleRow(
                 title: '开启自动统计记录',
-                subtitle: isIOS ? '配合 iPhone 快捷指令「交易」自动化静默入库' : '捕获手机 NFC / 钱包通知，不锁后台、不唤醒界面引擎',
+                subtitle: isIOS ? '配合 iPhone 快捷指令「交易」自动化静默入库' : '捕获手机 NFC / 焦点通知及微信支付宝乘车码，不唤醒界面引擎',
                 value: prefs.autoRecordEnabled,
                 onChanged: ctl.setAutoRecordEnabled,
               ),
@@ -155,8 +163,8 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
               const SizedBox(height: Gap.x2),
               Text(
                 prefs.autoRecordMode == AutoRecordMode.auto
-                    ? '捕获到完整起讫站时直接记账、扣次卡并点亮全路网（进 App 弹带「撤销」提示）；缺站名时自动降级进待确认栏。'
-                    : '所有捕获行程先进入首页顶部「待确认栏」，由你点一下确认后再入账，适合想把关每笔记录的场景。',
+                    ? '捕获到完整起讫站时直接记账并点亮路网（进 App 弹带「撤销」提示）；跨城行程不误扣上海次卡；缺站名时自动降级进待确认栏。'
+                    : '所有捕获行程先进入首页顶部「待确认栏」，点一下即可确认入账或微调站点。',
                 style: AppText.footnote.copyWith(color: c.label2, height: 1.45),
               ),
               const SizedBox(height: Gap.x2),
@@ -170,7 +178,87 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
             ],
           ),
         ),
-        SectionLabel(isIOS ? 'iPhone 零后台配置指南' : 'Android 授权与澎湃 OS 指南'),
+        const SectionLabel('GPS + IP 复合定位（防隧道失星）'),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: liveLoc == null ? c.label3 : (liveLoc.precision == LocationPrecision.gps ? c.success : c.accent),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: Gap.x2),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          liveLoc?.shortLabel ?? '尚未定位 · 仅在需要时单次定位',
+                          style: AppText.bodyStrong.copyWith(color: c.label),
+                        ),
+                        Text(
+                          _locStatus.foregroundGranted
+                              ? (_locStatus.backgroundGranted ? '已授权始终定位（支持隧道低频感知）' : '已授权使用期间定位（支持就近默认选站）')
+                              : '未授权 GPS 时自动用轻量匿名 IP 识别所在城市',
+                          style: AppText.caption.copyWith(color: c.label2),
+                        ),
+                      ],
+                    ),
+                  ),
+                  PillButton(
+                    label: ctl.isLocating ? '定位中…' : '立即定位',
+                    onTap: ctl.isLocating
+                        ? null
+                        : () async {
+                            final res = await ctl.refreshCompositeLocation(requestPermissionIfNeeded: true, allowIpFallback: true);
+                            await _refreshNativeState();
+                            if (!context.mounted) return;
+                            context.toast(
+                              res != null ? '已定位：${res.shortLabel}' : '暂未获取到位置，请检查定位权限',
+                              kind: res != null ? ToastKind.success : ToastKind.info,
+                            );
+                          },
+                  ),
+                ],
+              ),
+              const SizedBox(height: Gap.x2),
+              Container(height: 0.5, color: c.separator),
+              ToggleRow(
+                title: '刷卡瞬间自动单次定位补站',
+                subtitle: '仅在进站「行程进行中」或微信/支付宝无站名扣款瞬间做 1 次 3 秒网络定位，几乎零耗电',
+                value: prefs.autoLocationAssist,
+                onChanged: (v) async {
+                  if (v && !_locStatus.foregroundGranted) {
+                    await AutoRecordBridge.requestForegroundLocation();
+                    await _refreshNativeState();
+                  }
+                  ctl.setAutoLocationAssist(v);
+                },
+              ),
+              Container(height: 0.5, color: c.separator),
+              ToggleRow(
+                title: '后台低频 / 被动定位感知（防隧道失星）',
+                subtitle: isIOS
+                    ? '采用 iOS 系统显著位置变化（零常驻耗电），隧道失星复星后生成「定位推测」待确认卡'
+                    : '蹭系统 PASSIVE 定位 + 6 分钟/380m 低频网络点，隧道失星复星后仅生成待确认卡（需在系统设置开「始终允许」）',
+                value: prefs.passiveLocationSensing,
+                onChanged: (v) async {
+                  ctl.setPassiveLocationSensing(v);
+                  if (v && !_locStatus.backgroundGranted && context.mounted) {
+                    context.toast('请在系统应用设置中将位置权限设为「始终允许」', kind: ToastKind.info);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+        SectionLabel(isIOS ? 'iPhone 快捷指令零后台配置' : 'Android 授权与澎湃 OS 指南'),
         if (isAndroid || !isIOS)
           AppCard(
             child: Column(
@@ -193,15 +281,13 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
                     PillButton(
                       label: _notifGranted ? '去检查' : '去开启',
                       tone: _notifGranted ? ButtonTone.secondary : ButtonTone.primary,
-                      onTap: () async {
-                        await AutoRecordBridge.openNotificationAccessSettings();
-                      },
+                      onTap: () async => AutoRecordBridge.openNotificationAccessSettings(),
                     ),
                   ],
                 ),
                 const SizedBox(height: Gap.x2),
                 Text(
-                  '原生监听运行在独立的 `:capture` 轻量进程，仅在收到钱包 / NFC / 焦点通知时毫秒级写入本地文件，平时 0% CPU，无需在多任务中锁后台。',
+                  '原生监听运行在独立的 `:capture` 轻量进程，绝不唤醒 Flutter 引擎，不锁后台；对微信/支付宝仅放行含明确「乘车码/地铁/公交」词的支付凭证，绝不读取聊天与普通购物。',
                   style: AppText.footnote.copyWith(color: c.label2, height: 1.45),
                 ),
                 const SizedBox(height: Gap.x2),
@@ -240,9 +326,9 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Text(
-                              '1. 兼容小米澎湃 OS 智能卡（com.miui.tsmclient）、小米钱包、原生 NFC 及焦点通知（miui.focus.param），同时兼容华为/OPPO/vivo/三星钱包与大都会。\n'
-                              '2. 若系统「通知使用权」开关呈灰色（Android 13+ 侧载受限设置）：点下方按钮打开应用信息 → 右上角「⋮」→ 允许受限设置后再开启。\n'
-                              '3. 若澎湃 OS 长时间休眠后解绑监听：在应用信息中开启「允许自启动」并将省电策略设为「无限制」即可（不锁后台、同样不耗电）。',
+                              '1. 原生兼容小米澎湃 OS 智能卡（com.miui.tsmclient）、小米钱包、NFC 与焦点通知（miui.focus.param），并兼容华为/OPPO/vivo/三星钱包、大都会与微信/支付宝乘车码。\n'
+                              '2. 若「通知使用权」开关灰显（Android 13+ 受限设置）：点下方打开应用信息 → 右上角「⋮」→ 允许受限设置。\n'
+                              '3. 如长时间休眠后被解绑：在应用信息中开启「允许自启动」并将省电策略设为「无限制」（不锁后台、平时 0% CPU）。',
                               style: AppText.footnote.copyWith(color: c.label2, height: 1.55),
                             ),
                             const SizedBox(height: Gap.x3),
@@ -268,10 +354,9 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
                 Text('iPhone 刷 Apple Pay 交通卡无感触发（iOS 17+）', style: AppText.bodyStrong.copyWith(color: c.label)),
                 const SizedBox(height: Gap.x2),
                 Text(
-                  '1. 打开系统「快捷指令」→ 底部「自动化」→ 右上角「+」→ 选择「交易」。\n'
-                  '2. 仅勾选你的「上海交通卡 / 交通联合卡」，选择「立即运行」。\n'
-                  '3. 新建空白自动化 → 搜索动作「记录上海轨交/公交行程」（申通工具箱原生 AppIntent），将「金额」绑定为「交易 → 金额」，「原文」绑定为「交易 → 商户名称」。\n'
-                  '4. 刷卡时 iOS 会后台静默写入本地队列，完全不打开 App、零后台耗电；若 Apple Pay 未返回站名，打开 App 时会自动按同票价推荐你的常用路线一键入账。',
+                  '1. 打开「快捷指令」→「自动化」→「+」→「交易」，仅勾选你的交通卡并设为「立即运行」。\n'
+                  '2. 新建空白自动化 → 可选先加「获取当前位置」→ 再搜索动作「记录轨交/公交行程」（原生 AppIntent），绑定交易金额、商户与经纬度。\n'
+                  '3. 刷卡瞬间后台静默写入本地队列，零后台耗电；缺站名时自动按同票价推荐历史常用路线。',
                   style: AppText.footnote.copyWith(color: c.label2, height: 1.55),
                 ),
                 const SizedBox(height: Gap.x3),
@@ -291,12 +376,48 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
               ],
             ),
           ),
-        const SectionLabel('测试与诊断'),
+        SectionLabel('全国 ${ctl.cityAtlas.cities.length} 城离线坐标支持'),
+        AppCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                natFp.visitedCityIds.isEmpty
+                    ? '已内置上海、贵阳、北京、广州、深圳、杭州等 ${ctl.cityAtlas.cities.length} 城共 ${ctl.cityAtlas.totalStationCount} 站离线 WGS-84 坐标，跨城刷交通联合卡同样自动识别。'
+                    : '已点亮 ${natFp.visitedCityIds.length} 座城市 · 跨城记录 ${natFp.nonShanghaiRideCount} 笔（不扣上海次卡）',
+                style: AppText.footnote.copyWith(color: c.label2, height: 1.45),
+              ),
+              const SizedBox(height: Gap.x2),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final city in ctl.cityAtlas.cities)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: ShapeDecoration(
+                        color: natFp.visitedCityIds.contains(city.id) ? c.accentSoft : c.elev2,
+                        shape: squircle(8) as OutlinedBorder,
+                      ),
+                      child: Text(
+                        '${city.name} ${city.stations.length}站',
+                        style: AppText.caption.copyWith(
+                          color: natFp.visitedCityIds.contains(city.id) ? c.accentText : c.label2,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SectionLabel('本地测试与诊断'),
         AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('一键模拟澎湃 OS 通知', style: AppText.subhead.copyWith(color: c.label2)),
+              Text('一键模拟多渠道 / 多城市通知', style: AppText.subhead.copyWith(color: c.label2)),
               const SizedBox(height: Gap.x2),
               Wrap(
                 spacing: 6,
@@ -304,7 +425,9 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
                 children: [
                   PillButton(label: '进站：行程进行中', onTap: () => _runSimulation('上海公共交通卡 · 行程进行中')),
                   PillButton(label: '公交车 ¥2', onTap: () => _runSimulation('上海公共交通卡 · 公交车 扣款 2.00元')),
-                  PillButton(label: '出站：人民广场→世纪大道', onTap: () => _runSimulation('上海公共交通卡 · 人民广场-世纪大道 扣款 ¥3.00 余额 42.50元')),
+                  PillButton(label: '沪：人民广场→世纪大道', onTap: () => _runSimulation('上海公共交通卡 · 人民广场-世纪大道 扣款 ¥3.00 余额 42.50元')),
+                  PillButton(label: '筑：贵阳喷水池→林城西路', onTap: () => _runSimulation('贵阳轨道交通 · 喷水池-林城西路 扣款 ¥4.00')),
+                  PillButton(label: '微信乘车码 ¥4', onTap: () => _runSimulation('微信支付凭证：上海地铁乘车码 付款4.00元')),
                 ],
               ),
               const SizedBox(height: Gap.x3),
@@ -366,15 +489,19 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
                         children: [
                           Row(
                             children: [
-                              PillButton(label: '立即同步队列', glyph: G.sync, onTap: () async {
-                                final res = await ctl.syncNativeAutoCaptures();
-                                await _refreshNativeState();
-                                if (!context.mounted) return;
-                                context.toast(
-                                  res.hasVisibleChange ? '同步完成' : '队列为空，暂无新捕获记录',
-                                  kind: res.hasVisibleChange ? ToastKind.success : ToastKind.info,
-                                );
-                              }),
+                              PillButton(
+                                label: '立即同步队列',
+                                glyph: G.sync,
+                                onTap: () async {
+                                  final res = await ctl.syncNativeAutoCaptures();
+                                  await _refreshNativeState();
+                                  if (!context.mounted) return;
+                                  context.toast(
+                                    res.hasVisibleChange ? '同步完成' : '队列为空，暂无新捕获记录',
+                                    kind: res.hasVisibleChange ? ToastKind.success : ToastKind.info,
+                                  );
+                                },
+                              ),
                               const SizedBox(width: Gap.x2),
                               if (_diagLog.isNotEmpty)
                                 PillButton(
@@ -390,7 +517,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
                           const SizedBox(height: Gap.x2),
                           if (_diagLog.isEmpty)
                             Text(
-                              '还没有捕获到真实通知。开启「通知使用权」后，下次刷地铁/公交时这里会记录真实包名与提取文本，便于验证适配。',
+                              '还没有捕获到真实通知。开启「通知使用权」后，下次刷地铁/公交时这里会记录真实包名、定位与提取文本。',
                               style: AppText.footnote.copyWith(color: c.label2, height: 1.45),
                             )
                           else
@@ -403,7 +530,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      '${item.packageName} · ${_fmtTs(item.timestamp)}',
+                                      '${item.packageName} · ${_fmtTs(item.timestamp)}${item.lat != null ? ' · 含定位' : ''}',
                                       style: AppText.caption.copyWith(color: c.label2),
                                     ),
                                     const SizedBox(height: 2),

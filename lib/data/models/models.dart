@@ -124,6 +124,8 @@ class AppPreferences {
     this.autoRecordEnabled = false,
     this.autoRecordMode = AutoRecordMode.auto,
     this.autoRecordBusTransfer = true,
+    this.autoLocationAssist = true,
+    this.passiveLocationSensing = false,
   });
 
   final AppColorSchemeMode colorScheme;
@@ -136,6 +138,8 @@ class AppPreferences {
   final bool autoRecordEnabled;
   final AutoRecordMode autoRecordMode;
   final bool autoRecordBusTransfer;
+  final bool autoLocationAssist;
+  final bool passiveLocationSensing;
 
   AppPreferences copyWith({
     AppColorSchemeMode? colorScheme,
@@ -147,6 +151,8 @@ class AppPreferences {
     bool? autoRecordEnabled,
     AutoRecordMode? autoRecordMode,
     bool? autoRecordBusTransfer,
+    bool? autoLocationAssist,
+    bool? passiveLocationSensing,
   }) =>
       AppPreferences(
         colorScheme: colorScheme ?? this.colorScheme,
@@ -159,6 +165,8 @@ class AppPreferences {
         autoRecordEnabled: autoRecordEnabled ?? this.autoRecordEnabled,
         autoRecordMode: autoRecordMode ?? this.autoRecordMode,
         autoRecordBusTransfer: autoRecordBusTransfer ?? this.autoRecordBusTransfer,
+        autoLocationAssist: autoLocationAssist ?? this.autoLocationAssist,
+        passiveLocationSensing: passiveLocationSensing ?? this.passiveLocationSensing,
       );
 
   Map<String, dynamic> toJson() => {
@@ -173,6 +181,8 @@ class AppPreferences {
         'autoRecordEnabled': autoRecordEnabled,
         'autoRecordMode': autoRecordMode.raw,
         'autoRecordBusTransfer': autoRecordBusTransfer,
+        'autoLocationAssist': autoLocationAssist,
+        'passiveLocationSensing': passiveLocationSensing,
       };
 
   factory AppPreferences.fromJson(Object? raw) {
@@ -188,15 +198,18 @@ class AppPreferences {
       autoRecordEnabled: _bool(j['autoRecordEnabled'], false),
       autoRecordMode: _enumBy(AutoRecordMode.values, (e) => e.raw, j['autoRecordMode'], AutoRecordMode.auto),
       autoRecordBusTransfer: _bool(j['autoRecordBusTransfer'], true),
+      autoLocationAssist: _bool(j['autoLocationAssist'], true),
+      passiveLocationSensing: _bool(j['passiveLocationSensing'], false),
     );
   }
 }
 
-/// 自动记录捕获到的待确认行程（半自动模式，或全自动模式下缺少站名的降级记录）。
+/// 自动记录捕获到的待确认行程（半自动模式、缺站名降级或定位隧道推测）。
 class PendingAutoRide {
   PendingAutoRide({
     String? id,
     int? timestamp,
+    this.cityId = 'SH',
     this.originName,
     this.destName,
     this.deductedAmount,
@@ -205,11 +218,13 @@ class PendingAutoRide {
     this.busFare = 2.0,
     this.sourcePackage = '',
     this.rawSummary = '',
+    this.isLocationInferred = false,
   })  : id = id ?? newId(),
         timestamp = timestamp ?? nowMillis();
 
   final String id;
   final int timestamp;
+  final String cityId;
   final String? originName;
   final String? destName;
   final double? deductedAmount;
@@ -218,20 +233,24 @@ class PendingAutoRide {
   final double busFare;
   final String sourcePackage;
   final String rawSummary;
+  final bool isLocationInferred;
 
   bool get isComplete => originName != null && destName != null && originName!.isNotEmpty && destName!.isNotEmpty && originName != destName;
 
   PendingAutoRide copyWith({
+    String? cityId,
     String? originName,
     String? destName,
     double? deductedAmount,
     bool? hasBusBefore,
     bool? hasBusAfter,
     double? busFare,
+    bool? isLocationInferred,
   }) =>
       PendingAutoRide(
         id: id,
         timestamp: timestamp,
+        cityId: cityId ?? this.cityId,
         originName: originName ?? this.originName,
         destName: destName ?? this.destName,
         deductedAmount: deductedAmount ?? this.deductedAmount,
@@ -240,11 +259,13 @@ class PendingAutoRide {
         busFare: busFare ?? this.busFare,
         sourcePackage: sourcePackage,
         rawSummary: rawSummary,
+        isLocationInferred: isLocationInferred ?? this.isLocationInferred,
       );
 
   Map<String, dynamic> toJson() => {
         'id': id,
         'timestamp': encodeAppleDate(timestamp),
+        'cityId': cityId,
         'originName': originName,
         'destName': destName,
         'deductedAmount': deductedAmount,
@@ -253,6 +274,7 @@ class PendingAutoRide {
         'busFare': busFare,
         'sourcePackage': sourcePackage,
         'rawSummary': rawSummary,
+        'isLocationInferred': isLocationInferred,
       };
 
   factory PendingAutoRide.fromJson(Object? raw) {
@@ -260,6 +282,7 @@ class PendingAutoRide {
     return PendingAutoRide(
       id: _str(j['id'], newId()),
       timestamp: decodeAppleDate(j['timestamp']),
+      cityId: _str(j['cityId'], 'SH'),
       originName: j['originName'] is String ? j['originName'] as String : null,
       destName: j['destName'] is String ? j['destName'] as String : null,
       deductedAmount: j['deductedAmount'] is num ? (j['deductedAmount'] as num).toDouble() : null,
@@ -268,38 +291,55 @@ class PendingAutoRide {
       busFare: _dbl(j['busFare'], 2.0),
       sourcePackage: _str(j['sourcePackage'], ''),
       rawSummary: _str(j['rawSummary'], ''),
+      isLocationInferred: _bool(j['isLocationInferred'], false),
     );
   }
 }
 
-/// 跨重启保存的轻量自动记录上下文：正在进行的地铁进站 + 最近一次公交刷卡（120 分钟换乘窗口）。
+/// 跨重启保存的轻量自动记录上下文：正在进行的地铁进站 + 最近一次公交刷卡 + 被动定位最近站（用于隧道失星复星推断）。
 class AutoCaptureContext {
   const AutoCaptureContext({
+    this.activeEntryCityId,
     this.activeEntryStation,
     this.activeEntryAt,
     this.lastBusTapAt,
     this.lastBusFare,
+    this.lastLocCityId,
+    this.lastLocStation,
+    this.lastLocAt,
   });
 
+  final String? activeEntryCityId;
   final String? activeEntryStation;
   final int? activeEntryAt;
   final int? lastBusTapAt;
   final double? lastBusFare;
+  final String? lastLocCityId;
+  final String? lastLocStation;
+  final int? lastLocAt;
 
   Map<String, dynamic> toJson() => {
+        'activeEntryCityId': activeEntryCityId,
         'activeEntryStation': activeEntryStation,
         'activeEntryAt': activeEntryAt == null ? null : encodeAppleDate(activeEntryAt!),
         'lastBusTapAt': lastBusTapAt == null ? null : encodeAppleDate(lastBusTapAt!),
         'lastBusFare': lastBusFare,
+        'lastLocCityId': lastLocCityId,
+        'lastLocStation': lastLocStation,
+        'lastLocAt': lastLocAt == null ? null : encodeAppleDate(lastLocAt!),
       };
 
   factory AutoCaptureContext.fromJson(Object? raw) {
     final j = _map(raw);
     return AutoCaptureContext(
+      activeEntryCityId: j['activeEntryCityId'] is String ? j['activeEntryCityId'] as String : null,
       activeEntryStation: j['activeEntryStation'] is String ? j['activeEntryStation'] as String : null,
       activeEntryAt: decodeAppleDateOrNull(j['activeEntryAt']),
       lastBusTapAt: decodeAppleDateOrNull(j['lastBusTapAt']),
       lastBusFare: j['lastBusFare'] is num ? (j['lastBusFare'] as num).toDouble() : null,
+      lastLocCityId: j['lastLocCityId'] is String ? j['lastLocCityId'] as String : null,
+      lastLocStation: j['lastLocStation'] is String ? j['lastLocStation'] as String : null,
+      lastLocAt: decodeAppleDateOrNull(j['lastLocAt']),
     );
   }
 }
@@ -435,6 +475,7 @@ class PassRideRecord {
   PassRideRecord({
     String? id,
     int? date,
+    this.cityId = 'SH',
     required this.originName,
     required this.destName,
     required this.singleFare,
@@ -448,6 +489,7 @@ class PassRideRecord {
 
   final String id;
   final int date;
+  final String cityId;
   final String originName;
   final String destName;
   final int singleFare;
@@ -468,6 +510,7 @@ class PassRideRecord {
 
   PassRideRecord copyWith({
     int? date,
+    String? cityId,
     String? originName,
     String? destName,
     int? singleFare,
@@ -480,6 +523,7 @@ class PassRideRecord {
       PassRideRecord(
         id: id,
         date: date ?? this.date,
+        cityId: cityId ?? this.cityId,
         originName: originName ?? this.originName,
         destName: destName ?? this.destName,
         singleFare: singleFare ?? this.singleFare,
@@ -493,6 +537,7 @@ class PassRideRecord {
   Map<String, dynamic> toJson() => {
         'id': id,
         'date': encodeAppleDate(date),
+        if (cityId != 'SH') 'cityId': cityId,
         'originName': originName,
         'destName': destName,
         'singleFare': singleFare,
@@ -508,6 +553,7 @@ class PassRideRecord {
     return PassRideRecord(
       id: _str(j['id'], newId()),
       date: decodeAppleDate(j['date']),
+      cityId: _str(j['cityId'], 'SH'),
       originName: _str(j['originName'], ''),
       destName: _str(j['destName'], ''),
       singleFare: _int(j['singleFare'], 3),

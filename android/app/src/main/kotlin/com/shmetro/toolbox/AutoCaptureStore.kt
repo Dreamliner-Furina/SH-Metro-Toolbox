@@ -8,17 +8,23 @@ import java.io.RandomAccessFile
 import java.nio.charset.StandardCharsets
 
 /**
- * 跨进程安全的极简本地存储（供主 Flutter 进程与独立的 `:capture` 通知监听进程共享）。
- * 不使用跨进程不安全的 SharedPreferences，直接通过 FileChannel 排他锁读写极小文件。
+ * 跨进程安全的极简本地存储（供主 Flutter 进程与独立的 `:capture` 通知/被动定位进程共享）。
+ * 通过 FileChannel 排他锁原子读写极小 JSON 文件，零 IPC 负担、零跨进程 SharedPreferences 竞态。
  */
 internal object AutoCaptureStore {
     private const val DIR_NAME = "ShanghaiMetroFare"
-    private const val FLAG_FILE = "auto_record_enabled.flag"
+    private const val CONFIG_FILE = "auto_record_config.json"
     private const val QUEUE_FILE = "auto_capture_queue.jsonl"
     private const val DIAG_FILE = "auto_capture_diag.jsonl"
     private const val LOCK_FILE = "auto_capture.lock"
-    private const val MAX_QUEUE = 120
-    private const val MAX_DIAG = 16
+    private const val MAX_QUEUE = 160
+    private const val MAX_DIAG = 20
+
+    data class NativeConfig(
+        val enabled: Boolean = false,
+        val locationAssist: Boolean = true,
+        val passiveLocation: Boolean = false,
+    )
 
     private fun dir(context: Context): File {
         val d = File(context.filesDir, DIR_NAME)
@@ -36,38 +42,66 @@ internal object AutoCaptureStore {
         }
     }
 
-    fun isEnabled(context: Context): Boolean {
+    fun readConfig(context: Context): NativeConfig {
         return try {
-            val f = File(dir(context), FLAG_FILE)
-            f.exists() && f.readText(StandardCharsets.UTF_8).trim() == "1"
+            val f = File(dir(context), CONFIG_FILE)
+            if (!f.exists()) return NativeConfig()
+            val j = JSONObject(f.readText(StandardCharsets.UTF_8))
+            NativeConfig(
+                enabled = j.optBoolean("enabled", false),
+                locationAssist = j.optBoolean("locationAssist", true),
+                passiveLocation = j.optBoolean("passiveLocation", false),
+            )
         } catch (_: Throwable) {
-            false
+            NativeConfig()
         }
     }
 
-    fun setEnabled(context: Context, enabled: Boolean) {
+    fun writeConfig(context: Context, cfg: NativeConfig) {
         try {
+            val body = JSONObject().apply {
+                put("enabled", cfg.enabled)
+                put("locationAssist", cfg.locationAssist)
+                put("passiveLocation", cfg.passiveLocation)
+            }.toString()
             withLock(context) { d ->
-                File(d, FLAG_FILE).writeText(if (enabled) "1" else "0", StandardCharsets.UTF_8)
+                File(d, CONFIG_FILE).writeText(body, StandardCharsets.UTF_8)
             }
         } catch (_: Throwable) {
         }
     }
 
-    fun appendCaptured(context: Context, timestamp: Long, pkg: String, text: String, addToQueue: Boolean = true) {
+    fun isEnabled(context: Context): Boolean = readConfig(context).enabled
+
+    fun appendCaptured(
+        context: Context,
+        timestamp: Long,
+        pkg: String,
+        text: String,
+        lat: Double? = null,
+        lon: Double? = null,
+        acc: Float? = null,
+        kind: String = "notif",
+        addToQueue: Boolean = true,
+        addToDiag: Boolean = true,
+    ) {
         val clean = text.replace(Regex("\\s+"), " ").trim().take(480)
-        if (clean.isEmpty()) return
+        if (clean.isEmpty() && kind != "loc") return
         val obj = JSONObject().apply {
             put("ts", timestamp)
             put("pkg", pkg)
             put("text", clean)
+            put("kind", kind)
+            if (lat != null && lon != null) {
+                put("lat", lat)
+                put("lon", lon)
+                if (acc != null) put("acc", acc.toDouble())
+            }
         }.toString()
         try {
             withLock(context) { d ->
-                if (addToQueue) {
-                    appendBoundedLine(File(d, QUEUE_FILE), obj, MAX_QUEUE)
-                }
-                appendBoundedLine(File(d, DIAG_FILE), obj, MAX_DIAG)
+                if (addToQueue) appendBoundedLine(File(d, QUEUE_FILE), obj, MAX_QUEUE)
+                if (addToDiag) appendBoundedLine(File(d, DIAG_FILE), obj, MAX_DIAG)
             }
         } catch (_: Throwable) {
         }
@@ -127,23 +161,24 @@ internal object AutoCaptureStore {
             if (s.isEmpty()) continue
             try {
                 val j = JSONObject(s)
-                out.add(
-                    mapOf(
-                        "ts" to j.optLong("ts", System.currentTimeMillis()),
-                        "pkg" to j.optString("pkg", ""),
-                        "text" to j.optString("text", ""),
-                    )
+                val map = mutableMapOf<String, Any>(
+                    "ts" to j.optLong("ts", System.currentTimeMillis()),
+                    "pkg" to j.optString("pkg", ""),
+                    "text" to j.optString("text", ""),
+                    "kind" to j.optString("kind", "notif"),
                 )
+                if (j.has("lat") && j.has("lon")) {
+                    map["lat"] = j.optDouble("lat")
+                    map["lon"] = j.optDouble("lon")
+                    if (j.has("acc")) map["acc"] = j.optDouble("acc")
+                }
+                out.add(map)
             } catch (_: Throwable) {
             }
         }
         return out
     }
 
-    /**
-     * 递归提取澎湃 OS 焦点通知（`miui.focus.param` JSON）中的人类可读文本字段，
-     * 跳过图标键名（miui.focus.pic_*）、十六进制颜色码与纯数字/布尔值。
-     */
     fun extractHyperOsFocusTexts(rawJson: String): List<String> {
         val result = LinkedHashSet<String>()
         fun visit(node: Any?) {
@@ -163,9 +198,7 @@ internal object AutoCaptureStore {
                     }
                 }
                 is JSONArray -> {
-                    for (i in 0 until node.length()) {
-                        visit(node.opt(i))
-                    }
+                    for (i in 0 until node.length()) visit(node.opt(i))
                 }
                 is String -> {
                     val s = node.trim()

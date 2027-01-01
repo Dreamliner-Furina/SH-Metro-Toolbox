@@ -101,13 +101,21 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin, Wid
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncAutoCaptures());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncAutoCaptures();
+      if (mounted) {
+        ToolboxScope.read(context).refreshCompositeLocation(requestPermissionIfNeeded: false, allowIpFallback: true);
+      }
+    });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _syncAutoCaptures();
+      if (mounted) {
+        ToolboxScope.read(context).refreshCompositeLocation(requestPermissionIfNeeded: false, allowIpFallback: true);
+      }
     }
   }
 

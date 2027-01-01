@@ -4,6 +4,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
+import '../../data/fleet/city_fleets.dart';
 import '../../data/fleet/fleet_database.dart';
 import '../../data/trivia/metro_trivia.dart';
 import '../../design/glyphs.dart';
@@ -28,6 +29,7 @@ enum _CatalogFilter { all, uncollected, collected }
 class _FleetPageState extends State<FleetPage> {
   _FleetMode _mode = _FleetMode.catalog;
   _CatalogFilter _filter = _CatalogFilter.all;
+  String? _cityOverride;
   String _lineFilter = '1号线';
   final _search = TextEditingController();
   String _q = '';
@@ -43,40 +45,153 @@ class _FleetPageState extends State<FleetPage> {
   Widget build(BuildContext context) {
     final ctl = ToolboxScope.of(context);
     final c = context.c;
+    final activeCityId = _cityOverride ?? ctl.detectedCityId;
+    final activeCityName = ctl.cityAtlas.cityName(activeCityId);
+    final hasFleet = CityFleetDatabase.hasFleet(activeCityId);
+    final citySeries = CityFleetDatabase.seriesForCity(activeCityId);
     final records = ctl.state.trainCheckIns;
     final checkedNums = {for (final r in records) r.trainNumber.toUpperCase()};
-    final collectedSeries = MetroFleetDatabase.allSeries
+    final collectedSeries = citySeries
         .where((s) => s.trainNumbers.any((n) => checkedNums.contains(n.toUpperCase())))
         .length;
     final searching = _q.trim().isNotEmpty;
     void toggle(MetroTrainSeries s) => setState(() {
       if (!_expanded.remove(s.id)) _expanded.add(s.id);
     });
-    final lines = MetroFleetDatabase.lineNamesOrdered;
-    final (hit, matched) = MetroFleetDatabase.search(_q);
+    final lines = CityFleetDatabase.lineNamesForCity(activeCityId);
+    final effectiveLine = lines.contains(_lineFilter) ? _lineFilter : (lines.isNotEmpty ? lines.first : '');
+    final (hit, matched) = activeCityId == 'SH'
+        ? MetroFleetDatabase.search(_q)
+        : () {
+            final q = _q.trim().toUpperCase().replaceAll(' ', '');
+            if (q.isEmpty) return (null, const <MetroTrainSeries>[]);
+            final exact = CityFleetDatabase.lookupAnyCity(q, cityId: activeCityId);
+            final list = citySeries
+                .where(
+                  (s) =>
+                      s.modelCode.toUpperCase().contains(q) ||
+                      s.lineName.toUpperCase().contains(q) ||
+                      (s.legacyCode?.toUpperCase().contains(q) ?? false) ||
+                      s.manufacturer.toUpperCase().contains(q) ||
+                      exact?.series.id == s.id,
+                )
+                .toList();
+            return (exact, list);
+          }();
 
-    Color lineColor(String name) =>
-        Color(MetroFleetDatabase.lineColor(name) ?? ctl.fullMap.line(ctl.fullMap.lineID(name) ?? 0)!.colorArgb);
+    Color lineColor(String name) {
+      if (activeCityId != 'SH') {
+        final found = citySeries.where((s) => s.lineName == name).firstOrNull;
+        if (found != null) return Color(found.lineColorArgb);
+      }
+      return Color(MetroFleetDatabase.lineColor(name) ?? ctl.fullMap.line(ctl.fullMap.lineID(name) ?? 0)?.colorArgb ?? 0xFF0A5FD8);
+    }
+
     String shortOf(String name) =>
-        ctl.fullMap.lineID(name) != null ? ctl.fullMap.line(ctl.fullMap.lineID(name)!)!.shortName : name.replaceAll('号线', '');
+        activeCityId == 'SH' && ctl.fullMap.lineID(name) != null
+            ? ctl.fullMap.line(ctl.fullMap.lineID(name)!)!.shortName
+            : name.replaceAll('号线', '');
+
+    // 城市快速切换列表：已收录车型城市优先（上海、贵阳、北京、广州、深圳、杭州），后接全国其余 20 城
+    final cityIds = <String>[
+      ...CityFleetDatabase.supportedFleetCities,
+      for (final city in ctl.cityAtlas.cities)
+        if (!CityFleetDatabase.supportedFleetCities.contains(city.id)) city.id,
+    ];
 
     return AppPage(
       title: '车辆',
       bottomInset: widget.bottomInset,
       actions: [SettingsAction(onTap: () => pushPage(context, (_) => const SettingsPage()))],
       children: [
-        Row(
-          children: [
-            GlyphIcon(G.train, size: 18, color: c.accentText),
-            const SizedBox(width: 8),
-            RollingNumber('${records.length}', style: AppText.num(20)),
-            Expanded(
-              child: Text(' / ${MetroFleetDatabase.totalTrainCount} 列', style: AppText.subhead.copyWith(color: c.label2)),
-            ),
-            RollingNumber('$collectedSeries', style: AppText.num(20)),
-            Text(' / ${MetroFleetDatabase.allSeries.length} 车型', style: AppText.subhead.copyWith(color: c.label2)),
-          ],
+        SizedBox(
+          height: 40,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: cityIds.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 6),
+            itemBuilder: (_, idx) {
+              final cid = cityIds[idx];
+              final selected = cid == activeCityId;
+              final supported = CityFleetDatabase.hasFleet(cid);
+              return Pressable(
+                onTap: () => setState(() {
+                  _cityOverride = cid;
+                  final nextLines = CityFleetDatabase.lineNamesForCity(cid);
+                  if (nextLines.isNotEmpty) _lineFilter = nextLines.first;
+                }),
+                scale: 0.94,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  alignment: Alignment.center,
+                  decoration: ShapeDecoration(
+                    color: selected ? c.accent : c.elev1,
+                    shape: squircle(16) as OutlinedBorder,
+                  ),
+                  child: Text(
+                    '${ctl.cityAtlas.cityName(cid)}${supported ? '' : ' · 待收录'}',
+                    style: AppText.caption.copyWith(
+                      color: selected ? c.onAccent : (supported ? c.label : c.label3),
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
         ),
+        const SizedBox(height: Gap.x2),
+        if (!hasFleet)
+          AppCard(
+            child: Column(
+              children: [
+                EmptyHint(
+                  glyph: G.train,
+                  title: '$activeCityName暂未收录车型库',
+                  message: '当前城市已支持 GPS/IP 定位与自动跨城记账；车型图鉴现已收录上海（57 款）、贵阳（全 4 线）及北/广/深/杭主力车型。',
+                ),
+                const SizedBox(height: Gap.x2),
+                Wrap(
+                  spacing: Gap.x2,
+                  runSpacing: Gap.x2,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    PillButton(
+                      label: '查看上海（57 款）',
+                      tone: ButtonTone.primary,
+                      onTap: () => setState(() {
+                        _cityOverride = 'SH';
+                        _lineFilter = '1号线';
+                      }),
+                    ),
+                    PillButton(
+                      label: '查看贵阳（全 4 线）',
+                      onTap: () => setState(() {
+                        _cityOverride = 'GY';
+                        _lineFilter = '1号线';
+                      }),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          )
+        else ...[
+          Row(
+            children: [
+              GlyphIcon(G.train, size: 18, color: c.accentText),
+              const SizedBox(width: 8),
+              RollingNumber(
+                '${citySeries.fold<int>(0, (sum, s) => sum + s.trainNumbers.where((n) => checkedNums.contains(n.toUpperCase())).length)}',
+                style: AppText.num(20),
+              ),
+              Expanded(
+                child: Text(' / ${CityFleetDatabase.totalTrainCount(activeCityId)} 列', style: AppText.subhead.copyWith(color: c.label2)),
+              ),
+              RollingNumber('$collectedSeries', style: AppText.num(20)),
+              Text(' / ${citySeries.length} 车型', style: AppText.subhead.copyWith(color: c.label2)),
+            ],
+          ),
         const SizedBox(height: Gap.x3),
         prism.SearchField(controller: _search, hintText: '车号、车厢号或车型', autocorrect: false, onChanged: (v) => setState(() => _q = v)),
         if (!searching)
@@ -144,7 +259,7 @@ class _FleetPageState extends State<FleetPage> {
               items: [
                 for (var i = 0; i < lines.length; i++) LineChipItem(id: i, label: shortOf(lines[i]), color: lineColor(lines[i])),
               ],
-              selected: {lines.indexOf(_lineFilter)},
+              selected: {lines.indexOf(effectiveLine)},
               onTap: (i) => setState(() => _lineFilter = lines[i]),
             ),
             const SizedBox(height: Gap.x2),
@@ -180,7 +295,7 @@ class _FleetPageState extends State<FleetPage> {
             ),
             const SizedBox(height: Gap.x3),
             () {
-              final raw = MetroFleetDatabase.seriesByLine[_lineFilter]!;
+              final raw = CityFleetDatabase.seriesByLine(activeCityId, effectiveLine);
               final filtered = switch (_filter) {
                 _CatalogFilter.all => raw,
                 _CatalogFilter.uncollected => raw.where((s) => s.trainNumbers.any((n) => !checkedNums.contains(n.toUpperCase()))).toList(),
@@ -195,7 +310,7 @@ class _FleetPageState extends State<FleetPage> {
                   ),
                 );
               }
-              return _Gallery(key: ValueKey((_lineFilter, _filter)), models: filtered, checked: checkedNums);
+              return _Gallery(key: ValueKey((activeCityId, effectiveLine, _filter)), models: filtered, checked: checkedNums);
             }(),
           ] else if (records.isEmpty)
             const AppCard(
@@ -219,7 +334,7 @@ class _FleetPageState extends State<FleetPage> {
                             children: [
                               _Head(
                                 name:
-                                    MetroFleetDatabase.lookup(r.trainNumber)?.headAssetName ??
+                                    CityFleetDatabase.lookupAnyCity(r.trainNumber)?.headAssetName ??
                                     MetroFleetDatabase.trainHeadAssetName(r.modelCode, r.modelCode, r.trainNumber),
                                 size: 40,
                               ),
@@ -260,6 +375,7 @@ class _FleetPageState extends State<FleetPage> {
                 ),
               ),
             ],
+        ],
         ],
       ],
     );
@@ -939,7 +1055,7 @@ class _TrainDetailState extends State<_TrainDetail> {
     final ctl = ToolboxScope.of(context);
     final c = context.c;
     final rec = ctl.trainCheckIn(widget.number);
-    final match = MetroFleetDatabase.lookup(widget.number);
+    final match = CityFleetDatabase.lookupAnyCity(widget.number);
     final s = match?.series;
     final first = rec == null ? null : DateTime.fromMillisecondsSinceEpoch(rec.firstRiddenAt);
     return SheetBody(

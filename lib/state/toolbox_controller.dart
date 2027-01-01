@@ -11,10 +11,13 @@ import 'package:path_provider/path_provider.dart';
 
 import '../data/auto_record/transit_notification_parser.dart';
 import '../data/engine/commute_engine.dart';
+import '../data/engine/commute_mental_model.dart';
 import '../data/fleet/fleet_database.dart';
 import '../data/models/models.dart';
+import '../data/network/city_station_atlas.dart';
 import '../data/network/metro_network.dart';
 import '../services/auto_record_bridge.dart';
+import '../services/composite_location_service.dart';
 import '../widgets/core.dart' show Haptic;
 
 class AutoRecordSyncResult {
@@ -23,23 +26,38 @@ class AutoRecordSyncResult {
     this.addedPending = 0,
     this.busTransferLinked = 0,
     this.entryDetected = false,
+    this.locationInferredCount = 0,
   });
 
   final List<PassRideRecord> autoLogged;
   final int addedPending;
   final int busTransferLinked;
   final bool entryDetected;
+  final int locationInferredCount;
 
   bool get hasVisibleChange => autoLogged.isNotEmpty || addedPending > 0 || busTransferLinked > 0;
 }
 
+class NationalFootprintSummary {
+  const NationalFootprintSummary({
+    required this.visitedCityIds,
+    required this.nonShanghaiRideCount,
+    required this.rideCountByCity,
+  });
+
+  final List<String> visitedCityIds;
+  final int nonShanghaiRideCount;
+  final Map<String, int> rideCountByCity;
+}
+
 class ToolboxController extends ChangeNotifier {
-  ToolboxController._(this.network, this.fullMap, this._file)
+  ToolboxController._(this.network, this.fullMap, this.cityAtlas, this._file)
     : engine = CommuteEngine(network, fullMap),
-      transitParser = TransitNotificationParser(fullMap);
+      transitParser = TransitNotificationParser(fullMap, cityAtlas);
 
   final MetroCompactNetwork network;
   final MetroFullMapNetwork fullMap;
+  final CityStationAtlas cityAtlas;
   final CommuteEngine engine;
   final TransitNotificationParser transitParser;
   final File? _file;
@@ -65,11 +83,96 @@ class ToolboxController extends ChangeNotifier {
   int? storageFileSizeBytes;
   String? loadError;
 
+  /// GPS + IP 复合定位实时状态（内存态，不污染持久化备份，不阻塞启动）。
+  CompositeLocationResult? liveLocation;
+  bool _userEditedCalcRouteThisSession = false;
+  bool _locating = false;
+  bool get isLocating => _locating;
+
+  /// 当前检测或活跃城市（优先实时定位城市，否则默认上海 SH）。
+  String get detectedCityId => liveLocation?.city.id ?? _state.autoCaptureContext.lastLocCityId ?? 'SH';
+
+  /// 当前最近上海车站（若在 25km 内定位到上海某站，优先用于默认出发站与就近提示）。
+  String? get nearestShanghaiStation {
+    final loc = liveLocation;
+    if (loc != null && loc.city.id == 'SH' && loc.nearestStation != null) {
+      return loc.nearestStation!.name;
+    }
+    if (_state.autoCaptureContext.lastLocCityId == 'SH') {
+      return _state.autoCaptureContext.lastLocStation;
+    }
+    return null;
+  }
+
+  /// 刷新 GPS + IP 复合定位；若定位到上海某站且本会话用户尚未手动改过起止站，自动将票价页默认出发站切到最近站。
+  Future<CompositeLocationResult?> refreshCompositeLocation({
+    bool requestPermissionIfNeeded = false,
+    bool allowIpFallback = true,
+    bool autoApplyNearestOrigin = true,
+  }) async {
+    if (_locating) return liveLocation;
+    _locating = true;
+    notifyListeners();
+    try {
+      final res = await CompositeLocationService.resolve(
+        cityAtlas,
+        requestPermissionIfNeeded: requestPermissionIfNeeded,
+        allowIpFallback: allowIpFallback,
+      );
+      if (res != null) {
+        liveLocation = res;
+        if (autoApplyNearestOrigin &&
+            !_userEditedCalcRouteThisSession &&
+            res.city.id == 'SH' &&
+            res.nearestStation != null) {
+          final nearName = res.nearestStation!.name;
+          if (network.stationID(nearName) != null && _state.calcOriginName != nearName) {
+            var nextDest = _state.calcDestName;
+            if (nextDest == nearName) {
+              final preds = predictDestinations(cityId: 'SH', origin: nearName, limit: 1);
+              if (preds.isNotEmpty) nextDest = preds.first.stationName;
+            }
+            if (nextDest != nearName) {
+              _state = _state.copyWith(calcOriginName: nearName, calcDestName: nextDest, calcFareOffset: 0);
+            }
+          }
+        }
+      }
+      return res;
+    } finally {
+      _locating = false;
+      notifyListeners();
+    }
+  }
+
+  /// 出行心智模型预测此刻最可能的目的地（融合时段节律、10 小时返程、历史频率衰减、同线换乘枢纽与城市枢纽）。
+  List<SmartDestination> predictDestinations({String? cityId, String? origin, DateTime? now, int limit = 6}) {
+    final cid = cityId ?? 'SH';
+    final orig = origin ?? (cid == 'SH' ? _state.calcOriginName : (liveLocation?.nearestStation?.name ?? ''));
+    return CommuteMentalModel.predictDestinations(
+      data: _state,
+      network: network,
+      fullMap: fullMap,
+      atlas: cityAtlas,
+      cityId: cid,
+      currentOrigin: orig,
+      now: now,
+      limit: limit,
+    );
+  }
+
   Future<void> _writeChain = Future.value();
 
   static Future<ToolboxController> load() async {
     final compact = await rootBundle.loadString('assets/data/shmetro_compact.json');
     final full = await rootBundle.loadString('assets/data/shmetro_full_map.json');
+    CityStationAtlas atlas;
+    try {
+      final rawAtlas = await rootBundle.loadString('assets/data/china_metro_stations.json');
+      atlas = CityStationAtlas.fromJsonString(rawAtlas);
+    } catch (_) {
+      atlas = CityStationAtlas.empty();
+    }
     MetroFleetDatabase.ensureIndexed();
     File? file;
     try {
@@ -79,16 +182,17 @@ class ToolboxController extends ChangeNotifier {
     } catch (_) {
       file = null;
     }
-    final c = ToolboxController._(MetroCompactNetwork(compact), MetroFullMapNetwork(full), file);
+    final c = ToolboxController._(MetroCompactNetwork(compact), MetroFullMapNetwork(full), atlas, file);
     c.reloadFromDisk();
-    unawaited(AutoRecordBridge.setNativeEnabled(c.state.preferences.autoRecordEnabled));
+    c._syncNativeAutoRecordConfig();
     return c;
   }
 
   /// 测试 / 预览用：不落盘。
-  factory ToolboxController.inMemory(String compactJson, String fullJson) {
+  factory ToolboxController.inMemory(String compactJson, String fullJson, {String? atlasJson}) {
     MetroFleetDatabase.ensureIndexed();
-    return ToolboxController._(MetroCompactNetwork(compactJson), MetroFullMapNetwork(fullJson), null);
+    final atlas = atlasJson != null ? CityStationAtlas.fromJsonString(atlasJson) : CityStationAtlas.empty();
+    return ToolboxController._(MetroCompactNetwork(compactJson), MetroFullMapNetwork(fullJson), atlas, null);
   }
 
   // MARK: - 派生计算
@@ -113,15 +217,64 @@ class ToolboxController extends ChangeNotifier {
   void setHapticEnabled(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(hapticEnabled: v)));
   void setAutoPopAfterRideLog(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(autoPopAfterRideLog: v)));
 
+  void _syncNativeAutoRecordConfig() {
+    final p = _state.preferences;
+    unawaited(
+      AutoRecordBridge.setNativeConfig(
+        enabled: p.autoRecordEnabled,
+        locationAssist: p.autoLocationAssist,
+        passiveLocation: p.passiveLocationSensing,
+      ),
+    );
+  }
+
   void setAutoRecordEnabled(bool v) {
     _commit((d) => d.copyWith(preferences: d.preferences.copyWith(autoRecordEnabled: v)));
-    unawaited(AutoRecordBridge.setNativeEnabled(v));
+    _syncNativeAutoRecordConfig();
   }
 
   void setAutoRecordMode(AutoRecordMode m) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(autoRecordMode: m)));
   void setAutoRecordBusTransfer(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(autoRecordBusTransfer: v)));
 
-  // MARK: - 自动记录引擎（实验性）
+  void setAutoLocationAssist(bool v) {
+    _commit((d) => d.copyWith(preferences: d.preferences.copyWith(autoLocationAssist: v)));
+    _syncNativeAutoRecordConfig();
+  }
+
+  void setPassiveLocationSensing(bool v) {
+    _commit((d) => d.copyWith(preferences: d.preferences.copyWith(passiveLocationSensing: v)));
+    _syncNativeAutoRecordConfig();
+  }
+
+  /// 前台一键查找离当前位置最近的全国 26 城轨交车站。
+  Future<NearestStationMatch?> locateNearestStation({double maxDistanceMeters = 3000.0}) async {
+    final ok = await AutoRecordBridge.requestForegroundLocation();
+    if (!ok) return null;
+    final fix = await AutoRecordBridge.getCurrentLocation();
+    if (fix == null) return null;
+    return cityAtlas.nearestStation(fix.lat, fix.lon, maxDistanceMeters: maxDistanceMeters);
+  }
+
+  NationalFootprintSummary nationalFootprintSummary() {
+    final counts = <String, int>{};
+    var nonSh = 0;
+    for (final r in _state.rideLogs) {
+      counts[r.cityId] = (counts[r.cityId] ?? 0) + 1;
+      if (r.cityId != 'SH') nonSh++;
+    }
+    if (_state.checkedInSegments.isNotEmpty) {
+      counts.putIfAbsent('SH', () => 0);
+    }
+    final ordered = counts.keys.toList()
+      ..sort((a, b) {
+        if (a == 'SH') return -1;
+        if (b == 'SH') return 1;
+        return (counts[b] ?? 0).compareTo(counts[a] ?? 0);
+      });
+    return NationalFootprintSummary(visitedCityIds: ordered, nonShanghaiRideCount: nonSh, rideCountByCity: counts);
+  }
+
+  // MARK: - 自动记录引擎（支持全国 26 城、NFC/焦点通知、微信支付宝乘车码与隧道低功耗定位）
 
   Future<AutoRecordSyncResult> syncNativeAutoCaptures() async {
     final events = await AutoRecordBridge.drainCapturedQueue();
@@ -142,11 +295,14 @@ class ToolboxController extends ChangeNotifier {
     var addedPending = 0;
     var busTransferLinked = 0;
     var entryDetected = false;
+    var locationInferredCount = 0;
     var dirty = false;
 
     const busWindowMs = 120 * 60 * 1000;
     const entryWindowMs = 4 * 60 * 60 * 1000;
     const dedupeWindowMs = 3 * 60 * 1000;
+    const minTunnelTravelMs = 4 * 60 * 1000;
+    const maxTunnelTravelMs = 95 * 60 * 1000;
 
     for (final raw in ordered) {
       final ev = transitParser.parse(raw);
@@ -154,15 +310,71 @@ class ToolboxController extends ChangeNotifier {
         case ParsedTransitKind.ignored:
           continue;
 
+        case ParsedTransitKind.locationPing:
+          final station = ev.originName;
+          if (station == null) continue;
+          // 隧道失星复星启发式：上一站 4~95 分钟前且同城不同站、直线距离 >= 0.8 km、合理速度 10~115 km/h → 仅入待确认（标注「定位推测」）
+          if (ctx.lastLocStation != null &&
+              ctx.lastLocAt != null &&
+              ctx.lastLocCityId == ev.cityId &&
+              ctx.lastLocStation != station) {
+            final dtMs = ev.timestamp - ctx.lastLocAt!;
+            if (dtMs >= minTunnelTravelMs && dtMs <= maxTunnelTravelMs) {
+              final distKm = cityAtlas.estimateDistanceKm(ev.cityId, ctx.lastLocStation!, station) ?? 0.0;
+              final hours = dtMs / 3600000.0;
+              final speedKmh = hours > 0 ? distKm / hours : 0.0;
+              if (distKm >= 0.9 && speedKmh >= 10.0 && speedKmh <= 115.0) {
+                final dup = working.rideLogs.any(
+                      (r) =>
+                          r.cityId == ev.cityId &&
+                          r.originName == ctx.lastLocStation &&
+                          r.destName == station &&
+                          (r.date - ev.timestamp).abs() <= 15 * 60 * 1000,
+                    ) ||
+                    working.pendingAutoRides.any(
+                      (p) =>
+                          p.cityId == ev.cityId &&
+                          p.originName == ctx.lastLocStation &&
+                          p.destName == station &&
+                          (p.timestamp - ev.timestamp).abs() <= 15 * 60 * 1000,
+                    );
+                if (!dup) {
+                  final pending = PendingAutoRide(
+                    timestamp: ev.timestamp,
+                    cityId: ev.cityId,
+                    originName: ctx.lastLocStation,
+                    destName: station,
+                    sourcePackage: ev.sourcePackage,
+                    rawSummary: '定位推测：${ctx.lastLocStation} → $station（间隔 ${(dtMs / 60000).round()} 分钟）',
+                    isLocationInferred: true,
+                  );
+                  working = working.copyWith(pendingAutoRides: [pending, ...working.pendingAutoRides].take(20).toList());
+                  addedPending++;
+                  locationInferredCount++;
+                }
+              }
+            }
+          }
+          ctx = AutoCaptureContext(
+            activeEntryCityId: ctx.activeEntryCityId,
+            activeEntryStation: ctx.activeEntryStation,
+            activeEntryAt: ctx.activeEntryAt,
+            lastBusTapAt: ctx.lastBusTapAt,
+            lastBusFare: ctx.lastBusFare,
+            lastLocCityId: ev.cityId,
+            lastLocStation: station,
+            lastLocAt: ev.timestamp,
+          );
+          dirty = true;
+
         case ParsedTransitKind.busRide:
           if (!busEnabled) continue;
           final busFare = (ev.deductedAmount ?? working.busFare).clamp(1.0, 4.0);
           var linkedPost = false;
 
-          // 1) 若 120 分钟内刚有一笔地铁出站，自动补挂「出站后公交 -¥1」
           if (working.rideLogs.isNotEmpty) {
             final idx = working.rideLogs.indexWhere(
-              (r) => !r.hasBusAfter && ev.timestamp >= r.date && (ev.timestamp - r.date) <= busWindowMs,
+              (r) => r.cityId == ev.cityId && !r.hasBusAfter && ev.timestamp >= r.date && (ev.timestamp - r.date) <= busWindowMs,
             );
             if (idx >= 0) {
               final target = working.rideLogs[idx];
@@ -174,7 +386,7 @@ class ToolboxController extends ChangeNotifier {
           }
           if (!linkedPost && working.pendingAutoRides.isNotEmpty) {
             final idx = working.pendingAutoRides.indexWhere(
-              (p) => !p.hasBusAfter && ev.timestamp >= p.timestamp && (ev.timestamp - p.timestamp) <= busWindowMs,
+              (p) => p.cityId == ev.cityId && !p.hasBusAfter && ev.timestamp >= p.timestamp && (ev.timestamp - p.timestamp) <= busWindowMs,
             );
             if (idx >= 0) {
               final nextPending = [...working.pendingAutoRides];
@@ -184,35 +396,57 @@ class ToolboxController extends ChangeNotifier {
               dirty = true;
             }
           }
-          // 2) 同时缓存本次公交刷卡，若 120 分钟内进站乘地铁则自动挂「进站前公交 -¥1」
           ctx = AutoCaptureContext(
+            activeEntryCityId: ctx.activeEntryCityId,
             activeEntryStation: ctx.activeEntryStation,
             activeEntryAt: ctx.activeEntryAt,
             lastBusTapAt: ev.timestamp,
             lastBusFare: busFare,
+            lastLocCityId: ctx.lastLocCityId,
+            lastLocStation: ctx.lastLocStation,
+            lastLocAt: ctx.lastLocAt,
           );
           dirty = true;
 
         case ParsedTransitKind.metroEntry:
           ctx = AutoCaptureContext(
+            activeEntryCityId: ev.cityId,
             activeEntryStation: ev.originName ?? ctx.activeEntryStation,
             activeEntryAt: ev.timestamp,
             lastBusTapAt: ctx.lastBusTapAt,
             lastBusFare: ctx.lastBusFare,
+            lastLocCityId: ev.originName != null ? ev.cityId : ctx.lastLocCityId,
+            lastLocStation: ev.originName ?? ctx.lastLocStation,
+            lastLocAt: ev.originName != null ? ev.timestamp : ctx.lastLocAt,
           );
           entryDetected = true;
           dirty = true;
 
         case ParsedTransitKind.metroExit:
+          final cityId = ev.cityId;
           var origin = ev.originName;
           final dest = ev.destName;
           if (origin == null &&
               ctx.activeEntryStation != null &&
               ctx.activeEntryAt != null &&
+              (ctx.activeEntryCityId == null || ctx.activeEntryCityId == cityId) &&
               ev.timestamp >= ctx.activeEntryAt! &&
               (ev.timestamp - ctx.activeEntryAt!) <= entryWindowMs &&
               ctx.activeEntryStation != dest) {
             origin = ctx.activeEntryStation;
+          }
+          // 若进站通知没带站名但被动定位曾记录过上车前所在地铁站（95 分钟内），也可补出出发站（此时走待确认防误判）
+          var usedPassiveOrigin = false;
+          if (origin == null &&
+              dest != null &&
+              ctx.lastLocStation != null &&
+              ctx.lastLocAt != null &&
+              ctx.lastLocCityId == cityId &&
+              ctx.lastLocStation != dest &&
+              ev.timestamp >= ctx.lastLocAt! &&
+              (ev.timestamp - ctx.lastLocAt!) <= maxTunnelTravelMs) {
+            origin = ctx.lastLocStation;
+            usedPassiveOrigin = true;
           }
 
           var hasBusBefore = false;
@@ -234,23 +468,25 @@ class ToolboxController extends ChangeNotifier {
             }
           }
 
-          // 出站后清空进行中的进站缓存
           ctx = AutoCaptureContext(
+            activeEntryCityId: null,
             activeEntryStation: null,
             activeEntryAt: null,
             lastBusTapAt: nextBusTapAt,
             lastBusFare: nextBusFare,
+            lastLocCityId: dest != null ? cityId : ctx.lastLocCityId,
+            lastLocStation: dest ?? ctx.lastLocStation,
+            lastLocAt: dest != null ? ev.timestamp : ctx.lastLocAt,
           );
 
           final isComplete = origin != null && dest != null && origin != dest;
 
-          // 3 分钟幂等去重
           if (isComplete) {
             final dupLog = working.rideLogs.any(
-              (r) => r.originName == origin && r.destName == dest && (r.date - ev.timestamp).abs() <= dedupeWindowMs,
+              (r) => r.cityId == cityId && r.originName == origin && r.destName == dest && (r.date - ev.timestamp).abs() <= dedupeWindowMs,
             );
             final dupPending = working.pendingAutoRides.any(
-              (p) => p.originName == origin && p.destName == dest && (p.timestamp - ev.timestamp).abs() <= dedupeWindowMs,
+              (p) => p.cityId == cityId && p.originName == origin && p.destName == dest && (p.timestamp - ev.timestamp).abs() <= dedupeWindowMs,
             );
             if (dupLog || dupPending) {
               dirty = true;
@@ -259,6 +495,7 @@ class ToolboxController extends ChangeNotifier {
           } else {
             final dupPartial = working.pendingAutoRides.any(
               (p) =>
+                  p.cityId == cityId &&
                   p.originName == origin &&
                   p.destName == dest &&
                   p.deductedAmount == ev.deductedAmount &&
@@ -270,11 +507,12 @@ class ToolboxController extends ChangeNotifier {
             }
           }
 
-          if (autoMode && isComplete) {
-            final baseFare = _canonicalMetroFare(origin, dest, ev.deductedAmount);
+          if (autoMode && isComplete && !usedPassiveOrigin) {
+            final baseFare = _canonicalMetroFare(cityId, origin, dest, ev.deductedAmount);
             final beforeCount = working.rideLogs.length;
             working = engine.addRideRecord(
               working,
+              cityId: cityId,
               originName: origin,
               destName: dest,
               singleFare: baseFare,
@@ -290,6 +528,7 @@ class ToolboxController extends ChangeNotifier {
           } else {
             final pending = PendingAutoRide(
               timestamp: ev.timestamp,
+              cityId: cityId,
               originName: origin,
               destName: dest,
               deductedAmount: ev.deductedAmount,
@@ -298,6 +537,7 @@ class ToolboxController extends ChangeNotifier {
               busFare: busFare,
               sourcePackage: ev.sourcePackage,
               rawSummary: ev.rawSummary,
+              isLocationInferred: usedPassiveOrigin,
             );
             working = working.copyWith(pendingAutoRides: [pending, ...working.pendingAutoRides].take(20).toList());
             addedPending++;
@@ -314,33 +554,37 @@ class ToolboxController extends ChangeNotifier {
       addedPending: addedPending,
       busTransferLinked: busTransferLinked,
       entryDetected: entryDetected,
+      locationInferredCount: locationInferredCount,
     );
   }
 
-  int _canonicalMetroFare(String origin, String dest, double? deductedAmount) {
-    final o = network.stationID(origin);
-    final t = network.stationID(dest);
-    if (o != null && t != null) {
-      final route = network.shortestRoute(o, t);
-      if (route != null) return route.fare2026;
+  int _canonicalMetroFare(String cityId, String origin, String dest, double? deductedAmount) {
+    if (cityId == 'SH') {
+      final o = network.stationID(origin);
+      final t = network.stationID(dest);
+      if (o != null && t != null) {
+        final route = network.shortestRoute(o, t);
+        if (route != null) return route.fare2026;
+      }
     }
-    return (deductedAmount?.round() ?? 4).clamp(3, 30);
+    return (deductedAmount?.round() ?? 4).clamp(2, 40);
   }
 
-  /// 对仅含扣款金额、缺站名的通知（如部分 iOS Apple Pay 交易），优先从历史记录匹配同票价最常坐路线。
   (String, String)? suggestRouteForPending(PendingAutoRide pending) {
     if (pending.isComplete) return (pending.originName!, pending.destName!);
     final amt = pending.deductedAmount;
     final candidates = <(String, String)>[
-      for (final r in _state.rideLogs) (r.originName, r.destName),
-      for (final q in _state.recentQueries) (q.originName, q.destName),
-      for (final p in _state.savedProfiles)
-        if (p.passInputMode == PassInputMode.station) (p.passOriginName, p.passDestName),
+      for (final r in _state.rideLogs.where((x) => x.cityId == pending.cityId)) (r.originName, r.destName),
+      if (pending.cityId == 'SH') ...[
+        for (final q in _state.recentQueries) (q.originName, q.destName),
+        for (final p in _state.savedProfiles)
+          if (p.passInputMode == PassInputMode.station) (p.passOriginName, p.passDestName),
+      ],
     ];
     if (amt != null) {
       for (final (o, d) in candidates) {
         if (o == d) continue;
-        final fare = _canonicalMetroFare(o, d, null);
+        final fare = _canonicalMetroFare(pending.cityId, o, d, null);
         if ((fare - amt).abs() <= 0.05 || (fare - 1.0 - amt).abs() <= 0.05 || (fare * 0.9 - amt).abs() <= 0.15) {
           return (o, d);
         }
@@ -356,10 +600,11 @@ class ToolboxController extends ChangeNotifier {
     final dest = destOverride ?? target.destName;
     if (origin == null || dest == null || origin.isEmpty || dest.isEmpty || origin == dest) return null;
 
-    final baseFare = _canonicalMetroFare(origin, dest, target.deductedAmount);
+    final baseFare = _canonicalMetroFare(target.cityId, origin, dest, target.deductedAmount);
     var next = _state.copyWith(pendingAutoRides: _state.pendingAutoRides.where((p) => p.id != id).toList());
     next = engine.addRideRecord(
       next,
+      cityId: target.cityId,
       originName: origin,
       destName: dest,
       singleFare: baseFare,
@@ -383,6 +628,7 @@ class ToolboxController extends ChangeNotifier {
   void setCalcDest(String name) => setCalcRoute(_state.calcOriginName, name);
 
   void setCalcRoute(String origin, String dest, [int offset = 0]) {
+    _userEditedCalcRouteThisSession = true;
     final value = offset.clamp(-5, 5);
     final entry = RecentFareQuery(originName: origin, destName: dest, fareOffset: value);
     _commit(

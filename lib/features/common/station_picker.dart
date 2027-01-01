@@ -32,8 +32,18 @@ class _StationPickerState extends State<_StationPicker> {
     final net = ctl.network;
     final c = context.c;
     final results = net.searchStations(_q, lineID: _line);
+    final nearStation = ctl.nearestShanghaiStation;
+    final smartPreds = (_line == null && _q.trim().isEmpty)
+        ? ctl.predictDestinations(cityId: 'SH', origin: nearStation ?? ctl.state.calcOriginName, limit: 4)
+        : const [];
+    final smartTagByName = <String, String>{
+      if (nearStation != null) nearStation: '离你最近',
+      for (final p in smartPreds) p.stationName: p.reasonTag,
+    };
     if (_line == null && _q.trim().isEmpty) {
       final recents = <String>{
+        if (nearStation != null) nearStation,
+        for (final p in smartPreds) p.stationName,
         for (final query in ctl.state.recentQueries.take(5)) ...[query.originName, query.destName],
         for (final ride in ctl.state.rideLogs.take(3)) ...[ride.originName, ride.destName],
       }..remove(widget.current);
@@ -97,12 +107,37 @@ class _StationPickerState extends State<_StationPicker> {
                                       crossAxisAlignment: CrossAxisAlignment.start,
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Text(
-                                          st.name,
-                                          style: AppText.body.copyWith(
-                                            color: c.label,
-                                            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                                          ),
+                                        Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                st.name,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AppText.body.copyWith(
+                                                  color: c.label,
+                                                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                                                ),
+                                              ),
+                                            ),
+                                            if (smartTagByName[st.name] case final tag?) ...[
+                                              const SizedBox(width: 6),
+                                              Container(
+                                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                decoration: ShapeDecoration(
+                                                  color: tag == '离你最近' ? c.success.withValues(alpha: 0.14) : c.accentSoft,
+                                                  shape: squircle(6) as OutlinedBorder,
+                                                ),
+                                                child: Text(
+                                                  tag,
+                                                  style: AppText.caption.copyWith(
+                                                    color: tag == '离你最近' ? c.success : c.accentText,
+                                                    fontSize: 10.5,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
                                         ),
                                         Text(
                                           st.fullPinyin,

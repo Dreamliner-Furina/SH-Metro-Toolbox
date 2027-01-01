@@ -1,9 +1,11 @@
 package com.shmetro.toolbox
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
+import androidx.core.app.ActivityCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -11,7 +13,10 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL = "com.shmetro.toolbox/auto_record"
+        private const val REQ_LOCATION = 2309
     }
+
+    private var pendingLocationResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,13 +38,24 @@ class MainActivity : FlutterActivity() {
         data.getQueryParameter("text")?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
         data.getQueryParameter("amount")?.takeIf { it.isNotBlank() }?.let { parts.add("扣款 ¥$it") }
         if (parts.isNotEmpty()) {
+            val loc = LowDrainLocationHelper.bestLastKnown(applicationContext)
             AutoCaptureStore.appendCaptured(
-                applicationContext,
-                System.currentTimeMillis(),
-                "shmetro.deeplink",
-                parts.joinToString(" · "),
-                addToQueue = true,
+                context = applicationContext,
+                timestamp = System.currentTimeMillis(),
+                pkg = "shmetro.deeplink",
+                text = parts.joinToString(" · "),
+                lat = loc?.latitude,
+                lon = loc?.longitude,
+                acc = loc?.accuracy,
             )
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_LOCATION) {
+            pendingLocationResult?.success(LowDrainLocationHelper.hasForegroundPermission(applicationContext))
+            pendingLocationResult = null
         }
     }
 
@@ -47,41 +63,69 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             when (call.method) {
-                "isNotificationAccessGranted" -> {
-                    result.success(isNotificationListenerEnabled())
-                }
+                "isNotificationAccessGranted" -> result.success(isNotificationListenerEnabled())
                 "openNotificationAccessSettings" -> {
                     try {
-                        val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        startActivity(intent)
+                        startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     } catch (_: Throwable) {
                     }
                     result.success(null)
                 }
                 "openAppBatterySettings" -> {
                     try {
-                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.parse("package:$packageName")
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        startActivity(intent)
+                        startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.parse("package:$packageName")
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                        )
                     } catch (_: Throwable) {
                     }
                     result.success(null)
                 }
-                "setNativeEnabled" -> {
+                "setNativeConfig" -> {
                     val enabled = call.argument<Boolean>("enabled") ?: false
-                    AutoCaptureStore.setEnabled(applicationContext, enabled)
+                    val locationAssist = call.argument<Boolean>("locationAssist") ?: true
+                    val passiveLocation = call.argument<Boolean>("passiveLocation") ?: false
+                    AutoCaptureStore.writeConfig(
+                        applicationContext,
+                        AutoCaptureStore.NativeConfig(enabled, locationAssist, passiveLocation),
+                    )
+                    LowDrainLocationHelper.syncPassiveUpdates(applicationContext, enabled && passiveLocation)
                     result.success(null)
                 }
-                "drainCapturedQueue" -> {
-                    result.success(AutoCaptureStore.drainQueue(applicationContext))
+                "getLocationStatus" -> {
+                    result.success(
+                        mapOf(
+                            "foreground" to LowDrainLocationHelper.hasForegroundPermission(applicationContext),
+                            "background" to LowDrainLocationHelper.hasBackgroundPermission(applicationContext),
+                        )
+                    )
                 }
-                "readDiagnosticLog" -> {
-                    result.success(AutoCaptureStore.readDiag(applicationContext))
+                "requestForegroundLocation" -> {
+                    if (LowDrainLocationHelper.hasForegroundPermission(applicationContext)) {
+                        result.success(true)
+                    } else {
+                        pendingLocationResult?.success(false)
+                        pendingLocationResult = result
+                        ActivityCompat.requestPermissions(
+                            this,
+                            arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION),
+                            REQ_LOCATION,
+                        )
+                    }
                 }
+                "getCurrentLocation" -> {
+                    LowDrainLocationHelper.fetchQuickFix(applicationContext, allowFreshNetwork = true, timeoutMs = 4000L) { loc ->
+                        if (loc == null) {
+                            result.success(null)
+                        } else {
+                            result.success(mapOf("lat" to loc.latitude, "lon" to loc.longitude, "acc" to loc.accuracy.toDouble()))
+                        }
+                    }
+                }
+                "drainCapturedQueue" -> result.success(AutoCaptureStore.drainQueue(applicationContext))
+                "readDiagnosticLog" -> result.success(AutoCaptureStore.readDiag(applicationContext))
                 "clearDiagnosticLog" -> {
                     AutoCaptureStore.clearDiag(applicationContext)
                     result.success(null)

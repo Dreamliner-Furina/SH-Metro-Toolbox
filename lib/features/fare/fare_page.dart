@@ -7,6 +7,7 @@ import '../../data/network/metro_network.dart';
 import '../../data/trivia/metro_trivia.dart';
 import '../../design/glyphs.dart';
 import '../../design/tokens.dart';
+import '../../services/composite_location_service.dart';
 import '../../state/toolbox_controller.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
@@ -44,11 +45,53 @@ class FarePage extends StatelessWidget {
       ];
     }
 
+    final liveLoc = ctl.liveLocation;
+    final smartDests = ctl.predictDestinations(cityId: 'SH', origin: d.calcOriginName, limit: 6);
+
     return AppPage(
       title: '票价',
       bottomInset: bottomInset,
       actions: [SettingsAction(onTap: () => pushPage(context, (_) => const SettingsPage()))],
       children: [
+        _LocationQuickStrip(
+          location: liveLoc,
+          locating: ctl.isLocating,
+          currentOrigin: d.calcOriginName,
+          onRefresh: () async {
+            final res = await ctl.refreshCompositeLocation(requestPermissionIfNeeded: true, allowIpFallback: true);
+            if (!context.mounted) return;
+            if (res == null) {
+              context.toast('未能获取定位，请检查系统定位权限', kind: ToastKind.info);
+            } else if (res.city.id == 'SH' && res.nearestStation != null && ctl.network.stationID(res.nearestStation!.name) != null) {
+              final near = res.nearestStation!.name;
+              var dest = d.calcDestName;
+              if (dest == near) {
+                final pred = ctl.predictDestinations(cityId: 'SH', origin: near, limit: 1);
+                if (pred.isNotEmpty) dest = pred.first.stationName;
+              }
+              ctl.setCalcRoute(near, dest);
+              context.toast('已定位到最近车站：$near');
+            } else {
+              context.toast('当前位于 ${res.shortLabel}', kind: ToastKind.info);
+            }
+          },
+          onUseNearest: liveLoc != null &&
+                  liveLoc.city.id == 'SH' &&
+                  liveLoc.nearestStation != null &&
+                  liveLoc.nearestStation!.name != d.calcOriginName &&
+                  ctl.network.stationID(liveLoc.nearestStation!.name) != null
+              ? () {
+                  final near = liveLoc.nearestStation!.name;
+                  var dest = d.calcDestName;
+                  if (dest == near) {
+                    final pred = ctl.predictDestinations(cityId: 'SH', origin: near, limit: 1);
+                    if (pred.isNotEmpty) dest = pred.first.stationName;
+                  }
+                  ctl.setCalcRoute(near, dest);
+                }
+              : null,
+        ),
+        const SizedBox(height: Gap.x2),
         StationPair(
           origin: d.calcOriginName,
           dest: d.calcDestName,
@@ -237,6 +280,40 @@ class FarePage extends StatelessWidget {
             ],
           ),
         ],
+        if (smartDests.isNotEmpty) ...[
+          const SectionLabel('智能目的地 · 结合位置与节律'),
+          Wrap(
+            spacing: Gap.x2,
+            runSpacing: Gap.x2,
+            children: [
+              for (final s in smartDests)
+                Pressable(
+                  onTap: () => ctl.setCalcRoute(d.calcOriginName, s.stationName),
+                  scale: 0.95,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: ShapeDecoration(color: c.elev1, shape: squircle(14) as OutlinedBorder),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(s.stationName, style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w600)),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(6) as OutlinedBorder),
+                          child: Text(s.reasonTag, style: AppText.caption.copyWith(color: c.accentText, fontSize: 10.5)),
+                        ),
+                        if (s.estimatedFare != null) ...[
+                          const SizedBox(width: 5),
+                          Text('¥${s.estimatedFare}', style: AppText.num(12).copyWith(color: c.label2)),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
         const SectionLabel('热门通勤'),
         _RouteChips(routes: [for (final r in popularRoutes) (r.$1, r.$2)], onTap: (o, t) => ctl.setCalcRoute(o, t)),
         if (d.recentQueries.isNotEmpty) ...[
@@ -259,6 +336,76 @@ class FarePage extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _LocationQuickStrip extends StatelessWidget {
+  const _LocationQuickStrip({
+    required this.location,
+    required this.locating,
+    required this.currentOrigin,
+    required this.onRefresh,
+    this.onUseNearest,
+  });
+
+  final CompositeLocationResult? location;
+  final bool locating;
+  final String currentOrigin;
+  final VoidCallback onRefresh;
+  final VoidCallback? onUseNearest;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final loc = location;
+    final label = locating
+        ? '正在定位附近车站…'
+        : (loc != null ? loc.shortLabel : '点此开启 GPS / IP 复合定位，默认就近选站');
+    return AppCard(
+      padding: const EdgeInsets.symmetric(horizontal: Gap.x3, vertical: Gap.x2),
+      child: Row(
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: loc == null ? c.label3 : (loc.precision == LocationPrecision.gps ? c.success : c.accent),
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: Gap.x2),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppText.footnote.copyWith(color: loc == null ? c.label2 : c.label, fontWeight: FontWeight.w500),
+            ),
+          ),
+          if (onUseNearest != null) ...[
+            const SizedBox(width: Gap.x1),
+            Pressable(
+              onTap: onUseNearest,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(10) as OutlinedBorder),
+                child: Text('设为出发', style: AppText.caption.copyWith(color: c.accentText, fontWeight: FontWeight.w600)),
+              ),
+            ),
+          ],
+          const SizedBox(width: 4),
+          Pressable(
+            onTap: locating ? null : onRefresh,
+            semanticLabel: '刷新定位',
+            child: SizedBox(
+              width: 34,
+              height: 34,
+              child: Center(child: GlyphIcon(G.sync, size: 15, color: c.accentText)),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

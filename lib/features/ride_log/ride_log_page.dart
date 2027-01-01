@@ -30,7 +30,7 @@ class RideLogPage extends StatelessWidget {
       showBack: true,
       children: [
         RideForm(
-          initialOrigin: initialOrigin ?? (d.rideLogs.isNotEmpty ? d.rideLogs.first.originName : d.calcOriginName),
+          initialOrigin: initialOrigin ?? ctl.nearestShanghaiStation ?? (d.rideLogs.isNotEmpty ? d.rideLogs.first.originName : d.calcOriginName),
           initialDest: initialDest ?? (d.rideLogs.isNotEmpty ? d.rideLogs.first.destName : d.calcDestName),
           initialOffset: fareOffset,
           submitLabel: '确认登记',
@@ -132,7 +132,21 @@ class RideRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('${ride.originName} → ${ride.destName}', style: AppText.bodyStrong.copyWith(color: c.label)),
+                Row(
+                  children: [
+                    if (ride.cityId != 'SH') ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                        decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(5) as OutlinedBorder),
+                        child: Text(ctl.cityAtlas.cityShort(ride.cityId), style: AppText.caption.copyWith(color: c.accentText, fontSize: 10)),
+                      ),
+                      const SizedBox(width: 5),
+                    ],
+                    Expanded(
+                      child: Text('${ride.originName} → ${ride.destName}', style: AppText.bodyStrong.copyWith(color: c.label)),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 3),
                 Wrap(
                   spacing: 4,

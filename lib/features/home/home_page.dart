@@ -42,6 +42,12 @@ class HomePage extends StatelessWidget {
       _ => c.warning,
     };
 
+    final liveLoc = ctl.liveLocation;
+    final nearSh = (liveLoc != null && liveLoc.city.id == 'SH' && liveLoc.nearestStation != null && (liveLoc.distanceMeters ?? 9999) <= 2200)
+        ? liveLoc.nearestStation!.name
+        : null;
+    final quickPred = nearSh != null ? ctl.predictDestinations(cityId: 'SH', origin: nearSh, limit: 1).firstOrNull : null;
+
     return AppPage(
       title: '申通工具箱',
       bottomInset: bottomInset,
@@ -49,6 +55,27 @@ class HomePage extends StatelessWidget {
       children: [
         if (d.pendingAutoRides.isNotEmpty) ...[
           _PendingAutoRidesBanner(pending: d.pendingAutoRides),
+          const SizedBox(height: Gap.x3),
+        ],
+        if (nearSh != null && quickPred != null && d.pendingAutoRides.isEmpty) ...[
+          _NearbyQuickCommuteCard(
+            origin: nearSh,
+            distanceMeters: liveLoc?.distanceMeters,
+            dest: quickPred.stationName,
+            reasonTag: quickPred.reasonTag,
+            fare: quickPred.estimatedFare ?? 4,
+            onQuickLog: () {
+              ctl.addRideRecord(
+                originName: nearSh,
+                destName: quickPred.stationName,
+                singleFare: quickPred.estimatedFare ?? 4,
+                hasBusBefore: false,
+                hasBusAfter: false,
+                busFare: d.busFare,
+              );
+              context.toast('已登记 $nearSh → ${quickPred.stationName}');
+            },
+          ),
           const SizedBox(height: Gap.x3),
         ],
         if (!pass.isRegistered && !hasMilestonesOnly)
@@ -379,6 +406,14 @@ class HomePage extends StatelessWidget {
               children: [
                 Row(
                   children: [
+                    if (last.cityId != 'SH') ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(6) as OutlinedBorder),
+                        child: Text(ctl.cityAtlas.cityShort(last.cityId), style: AppText.caption.copyWith(color: c.accentText)),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
                     Expanded(
                       child: Text('${last.originName} → ${last.destName}', style: AppText.headline.copyWith(color: c.label)),
                     ),
@@ -504,9 +539,19 @@ class _PendingAutoRidesBanner extends StatelessWidget {
             children: [
               GlyphIcon(G.sparkle, size: 15, color: c.accentText),
               const SizedBox(width: 6),
+              if (first.cityId != 'SH') ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(6) as OutlinedBorder),
+                  child: Text(ctl.cityAtlas.cityName(first.cityId), style: AppText.caption.copyWith(color: c.accentText, fontSize: 10.5)),
+                ),
+                const SizedBox(width: 6),
+              ],
               Expanded(
                 child: Text(
-                  pending.length == 1 ? '自动捕获到 1 笔新行程' : '自动捕获到 ${pending.length} 笔待确认行程',
+                  first.isLocationInferred
+                      ? '定位推测 1 笔行程${pending.length > 1 ? '（共 ${pending.length} 笔）' : ''}'
+                      : (pending.length == 1 ? '自动捕获到 1 笔新行程' : '自动捕获到 ${pending.length} 笔待确认行程'),
                   style: AppText.subhead.copyWith(color: c.accentText, fontWeight: FontWeight.w600),
                 ),
               ),
@@ -574,6 +619,59 @@ class _PendingAutoRidesBanner extends StatelessWidget {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 首页智能出行感知条：GPS 检测到在某地铁站附近时，结合心智模型给出 1 键直达快捷记账。
+class _NearbyQuickCommuteCard extends StatelessWidget {
+  const _NearbyQuickCommuteCard({
+    required this.origin,
+    required this.dest,
+    required this.reasonTag,
+    required this.fare,
+    required this.onQuickLog,
+    this.distanceMeters,
+  });
+
+  final String origin;
+  final String dest;
+  final String reasonTag;
+  final int fare;
+  final double? distanceMeters;
+  final VoidCallback onQuickLog;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final distText = distanceMeters == null
+        ? '附近'
+        : (distanceMeters! >= 1000 ? '约 ${(distanceMeters! / 1000).toStringAsFixed(1)} km' : '约 ${distanceMeters!.round()} m');
+    return AppCard(
+      padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x3),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: ShapeDecoration(color: c.success.withValues(alpha: 0.14), shape: squircle(10) as OutlinedBorder),
+            child: Center(child: GlyphIcon(G.sparkle, size: 17, color: c.success)),
+          ),
+          const SizedBox(width: Gap.x3),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('$origin（$distText）· $reasonTag', style: AppText.caption.copyWith(color: c.label2)),
+                const SizedBox(height: 2),
+                Text('$origin → $dest · ¥$fare', style: AppText.bodyStrong.copyWith(color: c.label)),
+              ],
+            ),
+          ),
+          const SizedBox(width: Gap.x2),
+          PillButton(label: '一键 +1', tone: ButtonTone.primary, onTap: onQuickLog),
         ],
       ),
     );

@@ -239,7 +239,7 @@ class _SettingsPageState extends State<SettingsPage> {
         const SizedBox(height: Gap.x6),
         Center(
           child: Text(
-            '申通工具箱 2.3 Beta · 24 线全路网 · 57 种在役车型 · 100% 离线',
+            '申通工具箱 2.3 · 全国 26 城离线定位 · 24 线上海全路网 · 100% 离线',
             textAlign: TextAlign.center,
             style: AppText.footnote.copyWith(color: c.label3),
           ),
