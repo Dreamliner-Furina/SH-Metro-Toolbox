@@ -119,8 +119,12 @@ def collate_batch(batch: List[Dict[str, object]], device: torch.device) -> Dict[
     }
 
 
-def compute_loss(out: Dict[str, torch.Tensor], targets: torch.Tensor, deep_sup: bool) -> torch.Tensor:
+def compute_loss(out: Dict[str, torch.Tensor], targets: torch.Tensor, hist_len: torch.Tensor, deep_sup: bool) -> torch.Tensor:
     b_idx = torch.arange(targets.size(0), device=targets.device)
+    # Upweight zero-history & early cold-start samples so global 415-station foundation sharpens!
+    sample_w = torch.where(hist_len == 0, 2.5, torch.where(hist_len <= 5, 1.35, 1.0))
+    w_norm = sample_w / sample_w.mean().clamp_min(1e-6)
+
     step_probs = out["step_probs"]
     if deep_sup and len(step_probs) > 1:
         raw_w = [2.0 ** t for t in range(len(step_probs))]
@@ -128,14 +132,15 @@ def compute_loss(out: Dict[str, torch.Tensor], targets: torch.Tensor, deep_sup: 
         loss = torch.zeros((), device=targets.device)
         for w, sp in zip(raw_w, step_probs):
             p_y = sp[b_idx, targets].clamp_min(1e-7)
-            loss = loss + (w / sw) * (-torch.log(p_y).mean())
+            loss = loss + (w / sw) * ((-torch.log(p_y)) * w_norm).mean()
     else:
         p_y = out["probs"][b_idx, targets].clamp_min(1e-7)
-        loss = -torch.log(p_y).mean()
+        loss = ((-torch.log(p_y)) * w_norm).mean()
 
-    # Light auxiliary loss on Global Head so unseen stations stay sharply calibrated
+    # Auxiliary supervision on Global Head (stronger for cold-start) for unseen-station recall
     p_g = out["p_global"][b_idx, targets].clamp_min(1e-7)
-    loss = loss + 0.12 * (-torch.log(p_g).mean())
+    g_w = torch.where(hist_len <= 3, 0.25, 0.10)
+    loss = loss + ((-torch.log(p_g)) * g_w).mean()
     return loss
 
 
@@ -230,8 +235,9 @@ def main():
     ap.add_argument("--max-per-user", type=int, default=40)
     ap.add_argument("--epochs", type=int, default=16)
     ap.add_argument("--batch-size", type=int, default=128)
-    ap.add_argument("--lr", type=float, default=3e-3)
-    ap.add_argument("--weight-decay", type=float, default=1e-2)
+    ap.add_argument("--lr", type=float, default=2.5e-3)
+    ap.add_argument("--weight-decay", type=float, default=4e-2)
+    ap.add_argument("--dropout", type=float, default=0.15)
     ap.add_argument("--seed", type=int, default=2027)
     ap.add_argument("--out-dir", default="ml/checkpoints")
     ap.add_argument("--resume", default="", help="Path to checkpoint .pt to resume training")
@@ -266,6 +272,7 @@ def main():
         n_heads=args.n_heads,
         ff_dim=args.ff_dim,
         n_loops=args.n_loops,
+        dropout=args.dropout,
         use_graph_features=not args.no_graph,
         use_pointer_gen=not args.no_pointer_gen,
         deep_supervision=not args.no_deep_sup,
@@ -315,7 +322,7 @@ def main():
                 batch["same_line_all"],
                 batch["origin_mask_id"],
             )
-            loss = compute_loss(out, batch["targets"], cfg.deep_supervision)
+            loss = compute_loss(out, batch["targets"], batch["hist_len"], cfg.deep_supervision)
             loss.backward()
             nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optimizer.step()

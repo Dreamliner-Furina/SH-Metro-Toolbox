@@ -158,7 +158,7 @@ class OnDevicePersonalAdapter:
             self.drift_events += 1
         self.ema_loss = loss_val if self.steps == 0 else (0.88 * self.ema_loss + 0.12 * loss_val)
 
-        if self.use_lora and self.params:
+        if self.use_lora and self.params and loss.requires_grad:
             grads = torch.autograd.grad(loss, list(self.params.values()), allow_unused=True)
             self.steps += 1
             b1, b2 = 0.9, self.beta2

@@ -46,6 +46,7 @@ class V3Config:
     ff_dim: int = 96
     n_loops: int = 2
     lora_rank: int = 4
+    dropout: float = 0.15
     use_graph_features: bool = True
     use_pointer_gen: bool = True
     deep_supervision: bool = True
@@ -132,6 +133,7 @@ class TripTransformerV3(nn.Module):
         self.gate_h = nn.Linear(d, 1)
         self.gate_stats = nn.Linear(4, 1, bias=False)
         nn.init.constant_(self.gate_h.bias, -0.2)
+        self.drop = nn.Dropout(cfg.dropout)
 
     def station_table(self) -> torch.Tensor:
         """Compute fused (416, d_model) station representation table."""
@@ -170,7 +172,7 @@ class TripTransformerV3(nn.Module):
         sta_valid = sta_table[: self.cfg.n_stations]  # (415, d)
 
         # Query embedding q0: (B, d)
-        q0 = (
+        q0 = self.drop(
             self.q_feat_proj(q_feat)
             + self.q_origin_proj(sta_table[q_origin_id])
             + self.q_last_proj(sta_table[q_last_to_id])
@@ -183,7 +185,7 @@ class TripTransformerV3(nn.Module):
         if M > 0:
             safe_lbl = mem_label_ids.clamp(0, self.cfg.n_stations)
             safe_oth = mem_other_ids.clamp(0, self.cfg.n_stations)
-            mem_emb = (
+            mem_emb = self.drop(
                 self.m_feat_proj(mem_feat)
                 + self.m_label_proj(sta_table[safe_lbl])
                 + self.m_other_proj(sta_table[safe_oth])
@@ -280,9 +282,9 @@ class TripTransformerV3(nn.Module):
             else:
                 o_proj = torch.zeros_like(h_state)
 
-            r = h_state + self.loop_res_gain[t] * o_proj
-            ff = self.w_down(F.silu(self.w_up(self.norm_ff(r))))
-            h_state = r + self.loop_res_gain[t] * ff
+            r = h_state + self.loop_res_gain[t] * self.drop(o_proj)
+            ff = self.w_down(self.drop(F.silu(self.w_up(self.norm_ff(r)))))
+            h_state = r + self.loop_res_gain[t] * self.drop(ff)
 
             if t == self.cfg.n_loops - 1 or self.cfg.deep_supervision:
                 p_final, p_global, p_ptr_sta, gate = compute_heads(h_state)
