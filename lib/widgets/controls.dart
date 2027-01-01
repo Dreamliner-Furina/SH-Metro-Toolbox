@@ -516,26 +516,118 @@ class CheckRow extends StatelessWidget {
   );
 }
 
-/// 分段控件：prism 的滑动玻璃滑块。
-class Segmented<T> extends StatelessWidget {
+/// 单一滑块：拖动时直接追随手指，松开按速度吸附。
+class Segmented<T> extends StatefulWidget {
   const Segmented({super.key, required this.segments, required this.value, required this.onChanged});
   final List<(T, String)> segments;
   final T value;
   final ValueChanged<T> onChanged;
   @override
-  Widget build(BuildContext context) => SizedBox(
-    height: Gap.hit,
-    child: Center(
-      child: prism.SegmentedControl<T>(
-        segments: segments,
-        value: value,
-        onChanged: (v) {
-          Haptic.tap();
-          onChanged(v);
+  State<Segmented<T>> createState() => _SegmentedState<T>();
+}
+
+class _SegmentedState<T> extends State<Segmented<T>> with SingleTickerProviderStateMixin {
+  int get index => widget.segments.indexWhere((v) => v.$1 == widget.value).clamp(0, widget.segments.length - 1);
+  late final _position = AnimationController.unbounded(vsync: this, value: index.toDouble());
+  bool dragging = false;
+
+  void snap(int i, [double velocity = 0]) {
+    if (context.reduceMotion) {
+      _position.value = i.toDouble();
+      return;
+    }
+    _position.animateWith(SpringSimulation(Motion.snappy, _position.value, i.toDouble(), velocity));
+  }
+
+  void select(int i) {
+    dragging = false;
+    if (index != i) {
+      Haptic.tap();
+      widget.onChanged(widget.segments[i].$1);
+    }
+    snap(i);
+  }
+
+  @override
+  void didUpdateWidget(Segmented<T> old) {
+    super.didUpdateWidget(old);
+    if (!dragging && (widget.value != old.value || widget.segments.length != old.segments.length)) snap(index);
+  }
+
+  @override
+  void dispose() {
+    _position.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final n = widget.segments.length;
+    return Container(
+      height: Gap.hit,
+      padding: const EdgeInsets.all(4),
+      decoration: ShapeDecoration(color: c.track, shape: squircle(Radii.button)),
+      child: LayoutBuilder(
+        builder: (_, box) {
+          final w = box.maxWidth / n;
+          return GestureDetector(
+            onHorizontalDragStart: (_) {
+              dragging = true;
+              _position.stop();
+            },
+            onHorizontalDragUpdate: (d) => _position.value = (_position.value + d.delta.dx / w).clamp(0.0, n - 1.0),
+            onHorizontalDragCancel: () {
+              dragging = false;
+              snap(index);
+            },
+            onHorizontalDragEnd: (d) => select((_position.value + (d.primaryVelocity ?? 0) / w * .08).round().clamp(0, n - 1)),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                AnimatedBuilder(
+                  animation: _position,
+                  builder: (_, child) =>
+                      Positioned(left: w * _position.value.clamp(0.0, n - 1.0), top: 0, bottom: 0, width: w, child: child!),
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: c.selectedSurface,
+                      shape: squircle(Radii.chip),
+                      shadows: [BoxShadow(color: c.shadow, offset: const Offset(0, 2), blurRadius: 6)],
+                    ),
+                  ),
+                ),
+                Row(
+                  children: [
+                    for (final (i, item) in widget.segments.indexed)
+                      Expanded(
+                        child: Semantics(
+                          selected: i == index,
+                          child: Pressable(
+                            onTap: () => select(i),
+                            elastic: false,
+                            haptic: false,
+                            child: Center(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(item.$2, style: AppText.bodyStrong.copyWith(color: i == index ? c.label : c.label2)),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          );
         },
       ),
-    ),
-  );
+    );
+  }
 }
 
 // MARK: - 起止站字段 + 交换按钮（交换时站名交叉滑动）
@@ -560,9 +652,10 @@ class StationPair extends StatelessWidget {
     final c = context.c;
     Widget field(String caption, String name, VoidCallback onTap, Color dot) => Pressable(
       onTap: onTap,
+      semanticLabel: caption,
       scale: 0.985,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 56),
+        constraints: const BoxConstraints(minHeight: 52),
         padding: const EdgeInsets.fromLTRB(Gap.x3, Gap.x2, 60, Gap.x2),
         child: Row(
           children: [
@@ -577,7 +670,6 @@ class StationPair extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(caption, style: AppText.caption.copyWith(color: c.label2)),
                   AnimatedSwitcher(
                     duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 320),
                     switchInCurve: Motion.emphasized,
@@ -594,7 +686,7 @@ class StationPair extends StatelessWidget {
                       key: ValueKey(name),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: AppText.headline.copyWith(color: c.label),
+                      style: AppText.station.copyWith(color: c.label),
                     ),
                   ),
                 ],
@@ -604,11 +696,12 @@ class StationPair extends StatelessWidget {
         ),
       ),
     );
-    return Inset(
-      padding: EdgeInsets.zero,
+    return AppCard(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Stack(
         alignment: Alignment.centerRight,
         children: [
+          Positioned(left: 15, top: 26, bottom: 26, width: 2, child: ColoredBox(color: c.separator)),
           Column(
             children: [
               field('出发站', origin, onPickOrigin, c.success),

@@ -61,25 +61,17 @@ class _FleetPageState extends State<FleetPage> {
       bottomInset: widget.bottomInset,
       actions: [SettingsAction(onTap: () => pushPage(context, (_) => const SettingsPage()))],
       children: [
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Metric(label: '已打卡列车', value: '${records.length}', unit: '/ ${MetroFleetDatabase.totalTrainCount}'),
-                  ),
-                  const SizedBox(width: Gap.x2),
-                  Expanded(
-                    child: Metric(label: '已乘车型', value: '$collectedSeries', unit: '/ ${MetroFleetDatabase.allSeries.length} 种'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: Gap.x3),
-              ProgressTrack(value: records.length / MetroFleetDatabase.totalTrainCount, color: c.accent),
-            ],
-          ),
+        Row(
+          children: [
+            GlyphIcon(G.train, size: 18, color: c.accentText),
+            const SizedBox(width: 8),
+            RollingNumber('${records.length}', style: AppText.num(20)),
+            Expanded(
+              child: Text(' / ${MetroFleetDatabase.totalTrainCount} 列', style: AppText.subhead.copyWith(color: c.label2)),
+            ),
+            RollingNumber('$collectedSeries', style: AppText.num(20)),
+            Text(' / ${MetroFleetDatabase.allSeries.length} 车型', style: AppText.subhead.copyWith(color: c.label2)),
+          ],
         ),
         const SizedBox(height: Gap.x3),
         prism.SearchField(controller: _search, hintText: '车号、车厢号或车型', autocorrect: false, onChanged: (v) => setState(() => _q = v)),
@@ -152,14 +144,7 @@ class _FleetPageState extends State<FleetPage> {
               onTap: (i) => setState(() => _lineFilter = lines[i]),
             ),
             const SizedBox(height: Gap.x2),
-            for (final s in MetroFleetDatabase.seriesByLine[_lineFilter] ?? const <MetroTrainSeries>[])
-              _SeriesCard(
-                key: ValueKey(s.id),
-                series: s,
-                checkedNums: checkedNums,
-                expanded: _expanded.contains(s.id),
-                onToggle: () => toggle(s),
-              ),
+            _Gallery(key: ValueKey(_lineFilter), models: MetroFleetDatabase.seriesByLine[_lineFilter]!, checked: checkedNums),
           ] else if (records.isEmpty)
             const AppCard(
               child: EmptyHint(glyph: G.train, title: '还没有打卡的列车', message: '在车型总览里点按车号，或直接搜索车号'),
@@ -180,7 +165,12 @@ class _FleetPageState extends State<FleetPage> {
                           height: 56,
                           child: Row(
                             children: [
-                              _Head(name: MetroFleetDatabase.trainHeadAssetName(r.modelCode, r.modelCode, r.trainNumber), size: 40),
+                              _Head(
+                                name:
+                                    MetroFleetDatabase.lookup(r.trainNumber)?.headAssetName ??
+                                    MetroFleetDatabase.trainHeadAssetName(r.modelCode, r.modelCode, r.trainNumber),
+                                size: 40,
+                              ),
                               const SizedBox(width: Gap.x3),
                               Expanded(
                                 child: Column(
@@ -212,24 +202,177 @@ class _FleetPageState extends State<FleetPage> {
   }
 }
 
-/// 车头立绘（带缺省占位）。
+/// 透明原图在同一基线上停靠，线路色只用于背景和收藏进度。
 class _Head extends StatelessWidget {
   const _Head({required this.name, this.size = 96});
   final String? name;
   final double size;
   @override
   Widget build(BuildContext context) {
-    final c = context.c;
-    return Container(
-      width: size * 0.92,
+    final fallback = Center(
+      child: GlyphIcon(G.train, size: size * .4, color: context.c.label2),
+    );
+    return SizedBox(
+      width: size * .88,
       height: size,
-      decoration: ShapeDecoration(color: c.elev2, shape: squircle(size * 0.22) as OutlinedBorder),
-      padding: EdgeInsets.all(size * 0.08),
       child: name == null
-          ? Center(
-              child: GlyphIcon(G.train, size: size * 0.4, color: c.label3),
-            )
-          : Image.asset(MetroFleetDatabase.headAssetPath(name)!, fit: BoxFit.contain, filterQuality: FilterQuality.medium),
+          ? fallback
+          : Image.asset(
+              MetroFleetDatabase.headAssetPath(name)!,
+              fit: BoxFit.contain,
+              filterQuality: FilterQuality.medium,
+              errorBuilder: (_, _, _) => fallback,
+              frameBuilder: (_, child, frame, cached) => cached || context.reduceMotion
+                  ? child
+                  : AnimatedSwitcher(duration: Motion.base, child: frame == null ? fallback : child),
+            ),
+    );
+  }
+}
+
+class _Gallery extends StatelessWidget {
+  const _Gallery({super.key, required this.models, required this.checked});
+  final List<MetroTrainSeries> models;
+  final Set<String> checked;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return LayoutBuilder(
+      builder: (ctx, box) {
+        const gap = LayoutToken.galleryGap;
+        final columns = box.maxWidth > 520 ? 3 : 2;
+        final width = (box.maxWidth - (columns - 1) * gap) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final (i, s) in models.indexed)
+              SizedBox(
+                width: width,
+                child: Entrance(
+                  index: i,
+                  child: AppCard(
+                    padding: EdgeInsets.zero,
+                    onTap: () => _inspect(context, s),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: width,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [c.illuminated(Color(s.lineColorArgb)), c.elev1],
+                            ),
+                          ),
+                          padding: const EdgeInsets.only(top: 12),
+                          child: Center(
+                            child: Hero(
+                              tag: s,
+                              child: _Head(name: s.headAssetName, size: LayoutToken.imageHeight),
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+                          child: Column(
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerLeft,
+                                      child: Text(s.id, style: AppText.vehicle.copyWith(color: c.label)),
+                                    ),
+                                  ),
+                                  GlyphIcon(G.chevron, size: 16, color: c.label2),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      s.introYear,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppText.footnote.copyWith(color: c.muted),
+                                    ),
+                                  ),
+                                  Text('${count(s)}/${s.trainNumbers.length}', style: AppText.num(14).copyWith(color: c.label2)),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              ProgressTrack(value: count(s) / s.trainNumbers.length, height: 4, color: Color(s.lineColorArgb)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  int count(MetroTrainSeries s) => s.trainNumbers.where((n) => checked.contains(n.toUpperCase())).length;
+
+  void _inspect(BuildContext context, MetroTrainSeries series) {
+    final duration = context.reduceMotion ? Duration.zero : const Duration(milliseconds: 360);
+    Navigator.of(context).push(
+      PageRouteBuilder<void>(
+        transitionDuration: duration,
+        reverseTransitionDuration: duration,
+        transitionsBuilder: (_, a, _, child) => FadeTransition(
+          opacity: a.drive(CurveTween(curve: Motion.standard)),
+          child: child,
+        ),
+        pageBuilder: (_, _, _) => _ModelPage(series),
+      ),
+    );
+  }
+}
+
+class _ModelPage extends StatelessWidget {
+  const _ModelPage(this.series);
+  final MetroTrainSeries series;
+  @override
+  Widget build(BuildContext context) {
+    final ctl = ToolboxScope.of(context);
+    final c = context.c;
+    return AppPage(
+      title: series.id,
+      showBack: true,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(Radii.card),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [c.illuminated(Color(series.lineColorArgb)), c.canvas],
+            ),
+          ),
+          child: Center(
+            child: Hero(
+              tag: series,
+              child: _Head(name: series.headAssetName, size: 240),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        _SeriesCard(
+          series: series,
+          checkedNums: {for (final r in ctl.state.trainCheckIns) r.trainNumber.toUpperCase()},
+          expanded: true,
+          onToggle: null,
+        ),
+      ],
     );
   }
 }
@@ -239,7 +382,7 @@ class _SeriesCard extends StatelessWidget {
   final MetroTrainSeries series;
   final Set<String> checkedNums;
   final bool expanded;
-  final VoidCallback onToggle;
+  final VoidCallback? onToggle;
 
   @override
   Widget build(BuildContext context) {
@@ -253,69 +396,85 @@ class _SeriesCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Pressable(
-              onTap: onToggle,
-              scale: 0.99,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            if (onToggle == null) ...[
+              Row(
                 children: [
-                  AnimatedScale(
-                    scale: expanded ? 1.06 : 1,
-                    curve: Motion.springCurve(Motion.gentle),
-                    duration: context.reduceMotion ? Duration.zero : Motion.slow,
-                    child: _Head(name: series.headAssetName, size: MediaQuery.sizeOf(context).width < 360 ? 74 : 96),
-                  ),
-                  const SizedBox(width: Gap.x3),
+                  LineBadge(label: series.lineName, color: col),
+                  const SizedBox(width: 8),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: LineBadge(label: series.id, color: col),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '$done/${series.trainNumbers.length}',
-                              style: AppText.num(
-                                14,
-                                weight: FontWeight.w600,
-                              ).copyWith(color: done == series.trainNumbers.length ? c.success : c.label2),
-                            ),
-                            AnimatedRotation(
-                              turns: expanded ? 0.5 : 0,
-                              duration: context.reduceMotion ? Duration.zero : Motion.slow,
-                              curve: Motion.emphasized,
-                              child: GlyphIcon(G.chevronDown, size: 16, color: c.label3),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          series.features,
-                          maxLines: expanded ? 4 : 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w500),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${series.formation} · ${series.introYear} · ${series.maxSpeedKmh} km/h',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppText.footnote.copyWith(color: c.label2),
-                        ),
-                        const SizedBox(height: Gap.x2),
-                        ProgressTrack(value: done / series.trainNumbers.length, color: col, height: 4),
-                      ],
-                    ),
+                    child: Text(series.formation, style: AppText.subhead.copyWith(color: c.label)),
                   ),
+                  Text('${series.maxSpeedKmh} km/h', style: AppText.num(16).copyWith(color: c.label)),
                 ],
               ),
-            ),
+              const SizedBox(height: 12),
+              Text(series.features, style: AppText.body.copyWith(color: c.label)),
+              const SizedBox(height: 12),
+              ProgressTrack(value: done / series.trainNumbers.length, color: col),
+            ] else
+              Pressable(
+                onTap: onToggle,
+                scale: 0.99,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    AnimatedScale(
+                      scale: expanded ? 1.06 : 1,
+                      curve: Motion.springCurve(Motion.gentle),
+                      duration: context.reduceMotion ? Duration.zero : Motion.slow,
+                      child: _Head(name: series.headAssetName, size: MediaQuery.sizeOf(context).width < 360 ? 74 : 96),
+                    ),
+                    const SizedBox(width: Gap.x3),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: LineBadge(label: series.id, color: col),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '$done/${series.trainNumbers.length}',
+                                style: AppText.num(
+                                  14,
+                                  weight: FontWeight.w600,
+                                ).copyWith(color: done == series.trainNumbers.length ? c.success : c.label2),
+                              ),
+                              AnimatedRotation(
+                                turns: expanded ? 0.5 : 0,
+                                duration: context.reduceMotion ? Duration.zero : Motion.slow,
+                                curve: Motion.emphasized,
+                                child: GlyphIcon(G.chevronDown, size: 16, color: c.label3),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            series.features,
+                            maxLines: expanded ? 4 : 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w500),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${series.formation} · ${series.introYear} · ${series.maxSpeedKmh} km/h',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.footnote.copyWith(color: c.label2),
+                          ),
+                          const SizedBox(height: Gap.x2),
+                          ProgressTrack(value: done / series.trainNumbers.length, color: col, height: 4),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             AnimatedSize(
               duration: context.reduceMotion ? Duration.zero : Motion.slow,
               curve: Motion.emphasized,

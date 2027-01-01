@@ -29,12 +29,12 @@ class PlannerPage extends StatelessWidget {
       title: '次卡精算',
       showBack: true,
       children: [
-        // 最优方案（视觉主角）
         AppCard(
+          padding: const EdgeInsets.all(LayoutToken.heroInset),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('每月最省方案', style: AppText.subhead.copyWith(color: c.label2)),
+              Text('每月最省方案', style: AppText.plate.copyWith(color: c.label2)),
               const SizedBox(height: 6),
               AnimatedSwitcher(
                 duration: context.reduceMotion ? Duration.zero : Motion.slow,
@@ -59,7 +59,7 @@ class PlannerPage extends StatelessWidget {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
-                      child: Money(ev.bestPlan.total, size: 52),
+                      child: Money(ev.bestPlan.total, size: LayoutToken.monthlyCost),
                     ),
                   ),
                   if (ev.savingsVsRegular > 0.05)
@@ -76,7 +76,7 @@ class PlannerPage extends StatelessWidget {
                     ),
                 ],
               ),
-              const SizedBox(height: Gap.x2),
+              const TicketFold(),
               Text(ev.bestPlan.detailNote, style: AppText.footnote.copyWith(color: c.label2)),
             ],
           ),

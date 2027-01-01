@@ -79,7 +79,7 @@ class SettingsPage extends StatelessWidget {
         const SizedBox(height: Gap.x6),
         Center(
           child: Text(
-            '申通工具箱 2.0 · 24 线全路网 · 57 种在役车型 · 100% 离线',
+            '申通工具箱 2.1 · 24 线全路网 · 57 种在役车型 · 100% 离线',
             textAlign: TextAlign.center,
             style: AppText.footnote.copyWith(color: c.label3),
           ),

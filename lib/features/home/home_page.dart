@@ -51,7 +51,7 @@ class HomePage extends StatelessWidget {
                   children: [
                     GlyphIcon(G.fare, size: 24, color: c.accentText),
                     const SizedBox(width: Gap.x2),
-                    Text('我的次卡', style: AppText.headline.copyWith(color: c.label)),
+                    Text('我的次卡', style: AppText.station.copyWith(color: c.label)),
                   ],
                 ),
                 const MetroScene(),
@@ -101,7 +101,7 @@ class HomePage extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: Gap.x2),
-                Text('${pass.totalRides} 次电子计次票', style: AppText.title.copyWith(color: c.label)),
+                Text('${pass.totalRides} 次电子计次票', style: AppText.station.copyWith(color: c.label)),
                 const SizedBox(height: Gap.x4),
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,

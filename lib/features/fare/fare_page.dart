@@ -56,12 +56,13 @@ class FarePage extends StatelessWidget {
           )
         else ...[
           AppCard(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Text('单程票价 · 2026', style: AppText.subhead.copyWith(color: c.label2)),
+                    Text('单程票价', style: AppText.plate.copyWith(color: c.label2)),
                     const Spacer(),
                     Pressable(
                       onTap: () => pushPage(context, (_) => const PolicyPage()),
@@ -83,7 +84,7 @@ class FarePage extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Money(fare.toDouble(), size: 60),
+                            Money(fare.toDouble(), size: LayoutToken.fare),
                             const SizedBox(width: Gap.x3),
                             if (delta != 0 && d.calcFareOffset == 0)
                               _DeltaChip(delta: delta)
@@ -116,7 +117,7 @@ class FarePage extends StatelessWidget {
                     _Fact(value: '¥${route.fareOld}', unit: '', label: '调价前'),
                   ],
                 ),
-                const SizedBox(height: Gap.x3),
+                const TicketFold(),
                 _RouteStrip(route: route, network: ctl.network),
               ],
             ),
@@ -126,12 +127,30 @@ class FarePage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('月度估算 · 44 次', style: AppText.subhead.copyWith(color: c.label2)),
-                const SizedBox(height: Gap.x2),
-                KeyValue('常规刷卡', '¥${formatYuan(ref.regularPlan.total)}'),
-                KeyValue('最优：${ref.bestPlan.shortTitle}', '¥${formatYuan(ref.bestPlan.total)}', strong: true),
-                if (ref.savingsVsRegular > 0.05)
-                  KeyValue('每月可省', '¥${formatYuan(ref.savingsVsRegular)}', vColor: c.success, strong: true),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text('月度估算 · 44 次', style: AppText.subhead.copyWith(color: c.label2)),
+                    ),
+                    if (ref.savingsVsRegular > .05)
+                      Text('省 ¥${formatYuan(ref.savingsVsRegular)}', style: AppText.bodyStrong.copyWith(color: c.success)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _Cost(label: '常规刷卡', value: ref.regularPlan.total),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: GlyphIcon(G.chevron, size: 18, color: c.label3),
+                    ),
+                    Expanded(
+                      child: _Cost(label: ref.bestPlan.shortTitle, value: ref.bestPlan.total, best: true),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -483,4 +502,23 @@ class _RouteChips extends StatelessWidget {
       ],
     );
   }
+}
+
+class _Cost extends StatelessWidget {
+  const _Cost({required this.label, required this.value, this.best = false});
+  final String label;
+  final double value;
+  final bool best;
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: AppText.footnote.copyWith(color: context.c.muted)),
+      const SizedBox(height: 4),
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Money(value, size: 32, color: best ? context.c.success : context.c.label),
+      ),
+    ],
+  );
 }

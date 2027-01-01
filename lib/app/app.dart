@@ -136,47 +136,88 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin {
       _ => FleetPage(bottomInset: dockInset),
     };
     final reduce = context.reduceMotion;
-    return ColoredBox(
-      color: context.c.canvas,
-      child: LiquidGlassHost(
-        enabled: true,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: AnimatedBuilder(
-                animation: _arrival,
-                builder: (_, child) {
-                  final t = reduce ? 1.0 : Motion.standard.transform(_arrival.value);
-                  return Opacity(
-                    opacity: 0.55 + 0.45 * t,
-                    child: Transform.translate(offset: Offset(16 * _direction * (1 - t), 0), child: child),
-                  );
-                },
-                child: IndexedStack(
-                  index: _tab,
-                  sizing: StackFit.expand,
-                  children: [
-                    for (var i = 0; i < 4; i++)
-                      TickerMode(
-                        enabled: i == _tab,
-                        child: ExcludeFocus(
-                          excluding: i != _tab,
-                          child: _visited.contains(i)
-                              ? ToolboxScope(controller: ToolboxScope.read(context), active: i == _tab, child: page(i))
-                              : const SizedBox.shrink(),
+    return SafeArea(
+      top: false,
+      bottom: false,
+      child: ColoredBox(
+        color: context.c.canvas,
+        child: LiquidGlassHost(
+          enabled: !reduce,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: AnimatedBuilder(
+                  animation: _arrival,
+                  builder: (_, child) {
+                    final t = reduce ? 1.0 : Motion.standard.transform(_arrival.value);
+                    return Opacity(
+                      opacity: 0.55 + 0.45 * t,
+                      child: Transform.translate(offset: Offset(16 * _direction * (1 - t), 0), child: child),
+                    );
+                  },
+                  child: IndexedStack(
+                    index: _tab,
+                    sizing: StackFit.expand,
+                    children: [
+                      for (var i = 0; i < 4; i++)
+                        TickerMode(
+                          enabled: i == _tab,
+                          child: ExcludeFocus(
+                            excluding: i != _tab,
+                            child: _visited.contains(i)
+                                ? ToolboxScope(controller: ToolboxScope.read(context), active: i == _tab, child: page(i))
+                                : const SizedBox.shrink(),
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: NavigationDock(destinations: _tabs, selectedIndex: _tab, onSelected: _select),
-            ),
-          ],
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: reduce
+                    ? ColoredBox(
+                        color: context.c.elev1,
+                        child: SafeArea(
+                          top: false,
+                          child: SizedBox(
+                            height: NavigationDock.heightOf(context),
+                            child: Row(
+                              children: [
+                                for (final (i, d) in _tabs.indexed)
+                                  Expanded(
+                                    child: Semantics(
+                                      selected: _tab == i,
+                                      button: true,
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onTap: () => _select(i),
+                                        child: Column(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            GlyphIcon(d.glyph, size: 24, color: _tab == i ? context.c.accentText : context.c.label2),
+                                            Text(
+                                              d.label,
+                                              style: AppText.footnote.copyWith(
+                                                color: _tab == i ? context.c.accentText : context.c.label2,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      )
+                    : NavigationDock(destinations: _tabs, selectedIndex: _tab, onSelected: _select),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -60,7 +60,7 @@ class _AppPageState extends State<AppPage> {
     final top = MediaQuery.paddingOf(context).top;
     final bottom = MediaQuery.paddingOf(context).bottom + widget.bottomInset;
     final barH = top + 56;
-    final side = math.max(0.0, (MediaQuery.sizeOf(context).width - 720) / 2);
+    final side = math.max(0.0, (MediaQuery.sizeOf(context).width - LayoutToken.maxPage) / 2);
     return ColoredBox(
       color: c.canvas,
       child: Stack(
@@ -69,9 +69,9 @@ class _AppPageState extends State<AppPage> {
             controller: _scroll,
             physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
             slivers: [
-              SliverToBoxAdapter(child: SizedBox(height: widget.showBack ? barH : top + 4)),
+              SliverToBoxAdapter(child: SizedBox(height: widget.showBack ? barH : top + 8)),
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(side + Gap.page + 4, Gap.x1, side + (widget.showBack ? Gap.page : 68), Gap.x3),
+                padding: EdgeInsets.fromLTRB(side + Gap.page + 4, Gap.x1, side + (widget.showBack ? Gap.page : 68), Gap.x4),
                 sliver: SliverToBoxAdapter(
                   child: ValueListenableBuilder<double>(
                     valueListenable: _collapse,
@@ -185,11 +185,39 @@ class _AppPageState extends State<AppPage> {
 }
 
 /// 子页面推入：prism 的卡片路由（iOS 式视差推入 + 边缘手势返回）。
-Future<T?> pushPage<T>(BuildContext context, WidgetBuilder builder) =>
-    Navigator.of(context).push<T>(CardPageRoute<T>(builder: builder));
+Future<T?> pushPage<T>(BuildContext context, WidgetBuilder builder) => Navigator.of(context).push<T>(
+  context.reduceMotion
+      ? PageRouteBuilder<T>(
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+          pageBuilder: (context, _, _) => builder(context),
+        )
+      : CardPageRoute<T>(builder: builder),
+);
 
 /// 底部抽屉（prism：吸附、拖拽跟手、速度阈值关闭）。
-Future<T?> openSheet<T>(BuildContext context, WidgetBuilder builder) => showSheet<T>(context: context, builder: builder);
+Future<T?> openSheet<T>(BuildContext context, WidgetBuilder builder) {
+  if (!context.reduceMotion) return showSheet<T>(context: context, builder: builder);
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: '关闭',
+    transitionDuration: Duration.zero,
+    pageBuilder: (ctx, _, _) => SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: ClipRSuperellipse(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(Radii.sheet)),
+            child: builder(ctx),
+          ),
+        ),
+      ),
+    ),
+  );
+}
 
 Future<bool> confirmRemoval(BuildContext context, String action) async =>
     await openSheet<bool>(
@@ -305,6 +333,7 @@ class Toaster extends StatefulWidget {
 
 class ToasterState extends State<Toaster> {
   final _toasts = <_Toast>[];
+  final _leaving = <int>{};
   final _timers = <int, Timer>{};
   var _seq = 0;
 
@@ -315,7 +344,9 @@ class ToasterState extends State<Toaster> {
     setState(() {
       _toasts.insert(0, t);
       while (_toasts.length > 3) {
-        _timers.remove(_toasts.removeLast().id)?.cancel();
+        final id = _toasts.removeLast().id;
+        _leaving.remove(id);
+        _timers.remove(id)?.cancel();
       }
     });
     _timers[t.id] = Timer(const Duration(milliseconds: 2600), () => dismiss(t.id));
@@ -324,7 +355,19 @@ class ToasterState extends State<Toaster> {
   void dismiss(int id) {
     if (!mounted) return;
     _timers.remove(id)?.cancel();
-    setState(() => _toasts.removeWhere((e) => e.id == id));
+    void remove() {
+      if (!mounted) return;
+      _timers.remove(id);
+      _leaving.remove(id);
+      setState(() => _toasts.removeWhere((e) => e.id == id));
+    }
+
+    if (context.reduceMotion || _leaving.contains(id)) {
+      remove();
+      return;
+    }
+    setState(() => _leaving.add(id));
+    _timers[id] = Timer(Motion.base, remove);
   }
 
   @override
@@ -355,7 +398,17 @@ class ToasterState extends State<Toaster> {
                 alignment: Alignment.bottomCenter,
                 children: [
                   for (var i = _toasts.length - 1; i >= 0; i--)
-                    _ToastCard(key: ValueKey(_toasts[i].id), toast: _toasts[i], depth: i, onDismiss: () => dismiss(_toasts[i].id)),
+                    AnimatedSlide(
+                      key: ValueKey(_toasts[i].id),
+                      duration: Motion.base,
+                      curve: Motion.exit,
+                      offset: _leaving.contains(_toasts[i].id) ? const Offset(0, .45) : Offset.zero,
+                      child: AnimatedOpacity(
+                        opacity: _leaving.contains(_toasts[i].id) ? 0 : 1,
+                        duration: Motion.fast,
+                        child: _ToastCard(toast: _toasts[i], depth: i, onDismiss: () => dismiss(_toasts[i].id)),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -367,7 +420,7 @@ class ToasterState extends State<Toaster> {
 }
 
 class _ToastCard extends StatefulWidget {
-  const _ToastCard({super.key, required this.toast, required this.depth, required this.onDismiss});
+  const _ToastCard({required this.toast, required this.depth, required this.onDismiss});
   final _Toast toast;
   final int depth;
   final VoidCallback onDismiss;

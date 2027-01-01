@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 // 基础组件：按压形变、液态玻璃按钮、卡片、滚动数字、线路徽章、进度轨道、入场节奏。
 
 import 'dart:async';
@@ -50,9 +51,18 @@ class Pressable extends StatefulWidget {
 class _PressableState extends State<Pressable> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController.unbounded(vsync: this, value: 1);
 
+  bool _hover = false, _focus = false, _down = false;
+
+  void _activate() {
+    if (widget.onTap == null) return;
+    if (widget.haptic) Haptic.tap();
+    widget.onTap!();
+  }
+
   void _to(double target, SpringDescription s) {
     if (context.reduceMotion) {
-      _c.value = target;
+      setState(() => _down = target != 1);
+      _c.value = 1;
       return;
     }
     _c.animateWith(SpringSimulation(s, _c.value, target, _c.velocity));
@@ -75,25 +85,52 @@ class _PressableState extends State<Pressable> with SingleTickerProviderStateMix
     if (widget.elastic && enabled && !context.reduceMotion) {
       child = ElasticPress(child: child);
     }
-    return Semantics(
-      button: enabled,
-      label: widget.semanticLabel,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: enabled ? (_) => _to(widget.scale, Motion.snappy) : null,
-        onTapCancel: enabled ? () => _to(1, Motion.gentle) : null,
-        onTapUp: enabled ? (_) => _to(1, Motion.gentle) : null,
-        onTap: widget.onTap == null
-            ? null
-            : () {
-                if (widget.haptic) Haptic.tap();
-                widget.onTap!();
-              },
-        onLongPress: widget.onLongPress,
-        child: AnimatedOpacity(
-          duration: context.reduceMotion ? Duration.zero : Motion.base,
-          opacity: enabled ? 1 : 0.38,
-          child: child,
+    final c = context.c;
+    return FocusableActionDetector(
+      enabled: enabled,
+      mouseCursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+      onShowHoverHighlight: (v) => setState(() => _hover = v),
+      onShowFocusHighlight: (v) => setState(() => _focus = v),
+      shortcuts: const {
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      },
+      actions: {
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            _activate();
+            return null;
+          },
+        ),
+      },
+      child: AnimatedContainer(
+        duration: context.reduceMotion ? Duration.zero : Motion.fast,
+        foregroundDecoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(Radii.button),
+          color: enabled && _down
+              ? c.pressedFill
+              : enabled && _hover
+              ? c.hoverFill
+              : const Color(0x00000000),
+          border: Border.all(width: 2, color: _focus && enabled ? c.focusRing : const Color(0x00000000)),
+        ),
+        child: Semantics(
+          button: true,
+          enabled: enabled,
+          label: widget.semanticLabel,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: enabled ? (_) => _to(widget.scale, Motion.snappy) : null,
+            onTapCancel: enabled ? () => _to(1, Motion.gentle) : null,
+            onTapUp: enabled ? (_) => _to(1, Motion.gentle) : null,
+            onTap: widget.onTap == null ? null : _activate,
+            onLongPress: widget.onLongPress,
+            child: AnimatedOpacity(
+              duration: context.reduceMotion ? Duration.zero : Motion.base,
+              opacity: enabled ? 1 : 0.38,
+              child: child,
+            ),
+          ),
         ),
       ),
     );
@@ -111,6 +148,11 @@ class Glass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    if (context.reduceMotion)
+      return DecoratedBox(
+        decoration: BoxDecoration(color: c.elev3, borderRadius: BorderRadius.circular(radius)),
+        child: child,
+      );
     return LiquidGlass(
       style: LiquidGlassStyle.regular(context.colorScheme),
       borderRadius: BorderRadius.circular(radius),
@@ -142,9 +184,17 @@ class GlassIconButton extends StatelessWidget {
         child: Center(
           child: SizedBox.square(
             dimension: size,
-            child: Glass(
-              child: Center(child: GlyphIcon(glyph, size: 22, color: context.c.label)),
-            ),
+            child: defaultTargetPlatform == TargetPlatform.iOS && !context.reduceMotion
+                ? Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      const IgnorePointer(child: UiKitView(viewType: "metro/glass")),
+                      Center(child: GlyphIcon(glyph, size: 22, color: context.c.label)),
+                    ],
+                  )
+                : Glass(
+                    child: Center(child: GlyphIcon(glyph, size: 22, color: context.c.label)),
+                  ),
           ),
         ),
       ),
@@ -251,7 +301,9 @@ class RollingNumber extends StatelessWidget {
         textBaseline: TextBaseline.alphabetic,
         children: [
           for (var i = 0; i < chars.length; i++)
-            _isDigit(chars[i]) ? _Digit(key: ValueKey('d${chars.length - i}'), char: chars[i], style: s) : Text(chars[i], style: s),
+            _isDigit(chars[i])
+                ? _Digit(key: ValueKey('d${chars.length - i}'), char: chars[i], style: s, place: chars.length - 1 - i)
+                : Text(chars[i], style: s),
         ],
       ),
     );
@@ -261,7 +313,8 @@ class RollingNumber extends StatelessWidget {
 }
 
 class _Digit extends StatefulWidget {
-  const _Digit({super.key, required this.char, required this.style});
+  const _Digit({super.key, required this.char, required this.style, required this.place});
+  final int place;
   final String char;
   final TextStyle style;
   @override
@@ -278,11 +331,13 @@ class _DigitState extends State<_Digit> with SingleTickerProviderStateMixin {
   void didUpdateWidget(_Digit old) {
     super.didUpdateWidget(old);
     if (old.char != widget.char) {
-      _from = old.char;
+      _from = _c.value < .45 ? _from : old.char;
       _to = widget.char;
       _up = widget.char.compareTo(old.char) > 0;
       _c.value = 0;
-      _c.animateWith(SpringSimulation(Motion.gentle, 0, 1, 0));
+      // 高位稍慢，快速连按时沿用当前占比更高的字形。
+      final mass = 1.0 + math.min(4, widget.place) * .16;
+      _c.animateWith(SpringSimulation(SpringDescription.withDampingRatio(mass: mass, stiffness: 500, ratio: .84), 0, 1, 0));
     }
   }
 
@@ -596,4 +651,32 @@ class EmptyHint extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 同一票面内的金额区和行程区用切口与虚线分隔。
+class TicketFold extends StatelessWidget {
+  const TicketFold({super.key});
+  @override
+  Widget build(BuildContext context) => CustomPaint(size: const Size(double.infinity, 32), painter: _Perforation(context.c));
+}
+
+class _Perforation extends CustomPainter {
+  _Perforation(this.colors);
+  final AppColors colors;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final pen = Paint()..color = colors.canvas;
+    for (final x in [-LayoutToken.heroInset, size.width + LayoutToken.heroInset]) {
+      canvas.drawCircle(Offset(x, 16), 8, pen);
+    }
+    pen
+      ..color = colors.separator
+      ..strokeWidth = 1;
+    for (double x = 0; x < size.width - 4; x += 8) {
+      canvas.drawLine(Offset(x, 16), Offset(x + 4, 16), pen);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Perforation old) => old.colors != colors;
 }

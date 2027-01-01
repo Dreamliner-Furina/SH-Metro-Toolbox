@@ -25,6 +25,8 @@ void main() {
   testWidgets('screens', (tester) async {
     await _font(AppFonts.fallback.first, [cjk]);
     await _font('DIN', ['assets/fonts/d_din_tabular.ttf', 'assets/fonts/d_din_tabular_bold.ttf']);
+    await _font('Panel12', ['assets/fonts/Panel12RelayIndustrialR8-Regular.ttf']);
+    await _font('DINOriginal', ['assets/fonts/D-DIN.ttf', 'assets/fonts/D-DIN-Bold.ttf']);
     tester.view.physicalSize = const Size(393 * 2, 852 * 2);
     tester.view.devicePixelRatio = 2;
     tester.view.padding = const FakeViewPadding(top: 47 * 2, bottom: 34 * 2);
@@ -81,6 +83,7 @@ void main() {
           final context = tester.element(find.byType(ToolboxApp));
           await tester.runAsync(() => Future.wait(images.map((img) => precacheImage(img.image, context))));
           await tester.pump();
+          await tester.pump(const Duration(milliseconds: 350));
         }
         if (enabled) {
           await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/${names[i]}_${dark ? 'dark' : 'light'}.png'));

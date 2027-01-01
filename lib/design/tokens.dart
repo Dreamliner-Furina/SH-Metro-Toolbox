@@ -51,14 +51,14 @@ class AppColors {
 
   static AppColors light(Color seed) => AppColors(
     isDark: false,
-    canvas: const Color(0xFFF4F4F6),
+    canvas: const Color(0xFFF1F3F6),
     elev1: const Color(0xFFFFFFFF),
-    elev2: const Color(0xFFF0F0F3),
+    elev2: const Color(0xFFEAEDF2),
     elev3: const Color(0xFFFFFFFF),
     separator: const Color(0x1F3C3C43),
-    label: const Color(0xFF111114),
-    label2: const Color(0xFF6B6B73),
-    label3: const Color(0xFF9A9AA1),
+    label: const Color(0xFF141B26),
+    label2: const Color(0xFF576477),
+    label3: const Color(0xFF737D8A),
     accent: _toneFor(seed, 0.47),
     accentText: _toneFor(seed, 0.45),
     onAccent: const Color(0xFFFFFFFF),
@@ -66,19 +66,19 @@ class AppColors {
     success: const Color(0xFF1A7F45),
     warning: const Color(0xFFA75400),
     danger: const Color(0xFFC9262E),
-    shadow: const Color(0x14000000),
+    shadow: const Color(0x080E2238),
   );
 
   static AppColors dark(Color seed) => AppColors(
     isDark: true,
-    canvas: const Color(0xFF0E0E10),
-    elev1: const Color(0xFF1C1C1F),
-    elev2: const Color(0xFF26262A),
-    elev3: const Color(0xFF2E2E33),
+    canvas: const Color(0xFF0B0F15),
+    elev1: const Color(0xFF161C25),
+    elev2: const Color(0xFF222B37),
+    elev3: const Color(0xFF303A47),
     separator: const Color(0x1AFFFFFF),
     label: const Color(0xFFF5F5F7),
     label2: const Color(0xFFA1A1A8),
-    label3: const Color(0xFF6E6E76),
+    label3: const Color(0xFF909CAF),
     accent: _toneFor(seed, 0.50),
     accentText: _toneFor(seed, 0.74),
     onAccent: const Color(0xFFFFFFFF),
@@ -167,6 +167,10 @@ abstract final class AppText {
     leadingDistribution: TextLeadingDistribution.even,
   );
 
+  // 站牌字只用于短标签，车号保留原版 DIN 的比例数字。
+  static final station = _s(20, 26, FontWeight.w400).copyWith(fontFamily: 'Panel12');
+  static final vehicle = _s(22, 26, FontWeight.w700).copyWith(fontFamily: 'DINOriginal');
+  static final plate = station.copyWith(fontSize: 14, height: 20 / 14, letterSpacing: 1);
   static final largeTitle = _s(30, 36, FontWeight.w700, ls: -0.4);
   static final title = _s(22, 28, FontWeight.w600, ls: -0.2);
   static final headline = _s(17, 22, FontWeight.w600);
@@ -189,6 +193,21 @@ abstract final class AppText {
 
 // MARK: - 间距与圆角（4pt 网格）
 
+abstract final class LayoutToken {
+  static const fare = 76.0, monthlyCost = 64.0, heroInset = 20.0;
+  static const imageHeight = 144.0, galleryGap = 12.0, maxPage = 720.0;
+}
+
+extension SurfaceRoles on AppColors {
+  Color get focusRing => accentText;
+  Color get hoverFill => accentText.withValues(alpha: .07);
+  Color get pressedFill => accentText.withValues(alpha: .13);
+  Color get selectedSurface => elev3;
+  Color get muted => label2;
+  Color get track => elev2;
+  Color illuminated(Color tint) => Color.alphaBlend(tint.withValues(alpha: isDark ? .16 : .075), elev1);
+}
+
 abstract final class Gap {
   static const x1 = 4.0, x2 = 8.0, x3 = 12.0, x4 = 16.0, x5 = 20.0, x6 = 24.0, x7 = 28.0, x8 = 32.0, x10 = 40.0;
   static const page = 16.0;
@@ -196,7 +215,7 @@ abstract final class Gap {
 }
 
 abstract final class Radii {
-  static const badge = 6.0, chip = 10.0, button = 14.0, card = 20.0, sheet = 28.0;
+  static const badge = 6.0, chip = 12.0, button = 16.0, card = 24.0, sheet = 28.0;
 }
 
 /// 连续曲率圆角（超椭圆），替代标准圆弧。

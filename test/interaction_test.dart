@@ -126,6 +126,10 @@ void main() {
     await tap(tester, '南京东路');
     expect(ctl.state.checkedInSegments, hasLength(1));
     await tap(tester, '车辆');
+    await tap(tester, '01A02');
+    expect(find.text('1号线'), findsWidgets);
+    await tester.binding.handlePopRoute();
+    await frames(tester);
     await tap(tester, '1152');
     await tap(tester, '打卡这列车');
     expect(ctl.trainCheckIn('1152'), isNotNull);
