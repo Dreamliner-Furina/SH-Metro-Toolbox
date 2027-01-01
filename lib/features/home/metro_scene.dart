@@ -16,7 +16,12 @@ class MetroScene extends StatefulWidget {
 }
 
 class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
-  late final AnimationController _train = AnimationController(vsync: this, duration: const Duration(milliseconds: 1900));
+  late final AnimationController _train = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1900),
+    lowerBound: 0.0,
+    upperBound: 2.0,
+  );
   late final AnimationController _ambient = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600));
   bool _departing = false;
 
@@ -24,11 +29,11 @@ class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (context.reduceMotion) {
-      _train.value = 1;
+      _train.value = 1.0;
       _ambient.stop();
     } else {
-      if (_train.status == AnimationStatus.dismissed) {
-        _train.forward();
+      if (_train.status == AnimationStatus.dismissed && _train.value == 0.0) {
+        _train.animateTo(1.0, duration: const Duration(milliseconds: 1900), curve: Curves.linear);
       }
       if (!_ambient.isAnimating) {
         _ambient.repeat(reverse: true);

@@ -38,7 +38,10 @@ void main() {
       );
       ctl.setColorScheme(dark ? AppColorSchemeMode.dark : AppColorSchemeMode.light);
       await tester.pumpWidget(ToolboxApp(controller: ctl));
-      for (var i = 0; i < 28; i++) {
+      final welcomeImgs = tester.widgetList<Image>(find.byType(Image)).toList();
+      final welcomeCtx = tester.element(find.byType(ToolboxApp));
+      await tester.runAsync(() => Future.wait(welcomeImgs.map((img) => precacheImage(img.image, welcomeCtx))));
+      for (var i = 0; i < 32; i++) {
         await tester.pump(const Duration(milliseconds: 80));
       }
       await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/welcome_${dark ? 'dark' : 'light'}.png'));

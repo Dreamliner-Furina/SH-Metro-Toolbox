@@ -69,12 +69,26 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> {
     _initialized = true;
   }
 
+  Set<int> _visitedStationIds(MetroFullMapNetwork fm) {
+    final ids = <int>{};
+    for (final key in widget.checked) {
+      final seg = fm.segmentByKey[key];
+      if (seg == null) continue;
+      ids
+        ..add(seg.fromID)
+        ..add(seg.toID);
+    }
+    return ids;
+  }
+
   void _handleTap(TapUpDetails details, MetroFullMapNetwork fm) {
     final scenePt = _tx.toScene(details.localPosition);
     final hitRadius = (36.0 / _scale).clamp(24.0, 96.0);
+    final visited = _litOnly ? _visitedStationIds(fm) : null;
     FullMapStation? best;
     var bestDist = hitRadius * hitRadius;
     for (final st in fm.stations) {
+      if (visited != null && !visited.contains(st.id)) continue;
       final dx = st.x - scenePt.dx;
       final dy = st.y - scenePt.dy;
       final d2 = dx * dx + dy * dy;
@@ -142,7 +156,12 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> {
                   _MapHudPill(
                     label: _litOnly ? '显示全网' : '仅已点亮',
                     active: _litOnly,
-                    onTap: () => setState(() => _litOnly = !_litOnly),
+                    onTap: () => setState(() {
+                      _litOnly = !_litOnly;
+                      if (_litOnly && _selectedStationId != null && !_visitedStationIds(fm).contains(_selectedStationId)) {
+                        _selectedStationId = null;
+                      }
+                    }),
                   ),
                   const SizedBox(width: 6),
                   _MapHudPill(
@@ -479,9 +498,9 @@ class _NetworkMapPainter extends CustomPainter {
         canvas.drawCircle(pos, r, fillPaint);
         canvas.drawCircle(pos, r, strokePaint);
       } else {
-        if (litOnly && !st.isTransfer && !isSel) continue;
+        if (litOnly) continue;
         fillPaint.color = colors.isDark ? const Color(0xFF1A2230) : const Color(0xFFFFFFFF);
-        strokePaint.color = colors.label3.withValues(alpha: litOnly ? 0.25 : 0.55);
+        strokePaint.color = colors.label3.withValues(alpha: 0.55);
         strokePaint.strokeWidth = 2.4;
         canvas.drawCircle(pos, r * 0.9, fillPaint);
         canvas.drawCircle(pos, r * 0.9, strokePaint);
@@ -495,6 +514,8 @@ class _NetworkMapPainter extends CustomPainter {
     if (showMajorHubs || selectedStationId != null) {
       for (final st in fm.stations) {
         final isSel = st.id == selectedStationId;
+        final visited = visitedStations.contains(st.id);
+        if (litOnly && !visited && !isSel) continue;
         final shouldDraw =
             isSel ||
             showAllStations ||

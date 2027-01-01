@@ -19,32 +19,6 @@ import '../policy/policy_page.dart';
 class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key});
 
-  Future<void> _importFromClipboard() async {
-    final ctl = ToolboxScope.read(context);
-    try {
-      final clip = await Clipboard.getData(Clipboard.kTextPlain);
-      final text = clip?.text?.trim();
-      if (text == null || text.isEmpty) {
-        if (mounted) context.toast('剪贴板为空，请先复制备份 JSON', kind: ToastKind.info);
-        return;
-      }
-      final parsed = ctl.inspectBackup(text);
-      setState(() => _pending = parsed);
-    } on FormatException catch (e) {
-      if (mounted) context.toast(e.message, kind: ToastKind.error);
-    } catch (e) {
-      if (mounted) context.toast('读取失败：$e', kind: ToastKind.error);
-    }
-  }
-
-  Future<bool> _copyBackup() async {
-    final ctl = ToolboxScope.read(context);
-    final (json, summary) = ctl.encodeBackup();
-    await Clipboard.setData(ClipboardData(text: json));
-    if (mounted) context.toast('已复制备份 JSON · ${summary.overviewText}');
-    return true;
-  }
-
   @override
   Widget build(BuildContext context) {
     final ctl = ToolboxScope.of(context);
@@ -129,31 +103,6 @@ class _Swatch extends StatelessWidget {
   final RelayAccentPalette palette;
   final bool selected;
   final VoidCallback onTap;
-  Future<void> _importFromClipboard() async {
-    final ctl = ToolboxScope.read(context);
-    try {
-      final clip = await Clipboard.getData(Clipboard.kTextPlain);
-      final text = clip?.text?.trim();
-      if (text == null || text.isEmpty) {
-        if (mounted) context.toast('剪贴板为空，请先复制备份 JSON', kind: ToastKind.info);
-        return;
-      }
-      final parsed = ctl.inspectBackup(text);
-      setState(() => _pending = parsed);
-    } on FormatException catch (e) {
-      if (mounted) context.toast(e.message, kind: ToastKind.error);
-    } catch (e) {
-      if (mounted) context.toast('读取失败：$e', kind: ToastKind.error);
-    }
-  }
-
-  Future<bool> _copyBackup() async {
-    final ctl = ToolboxScope.read(context);
-    final (json, summary) = ctl.encodeBackup();
-    await Clipboard.setData(ClipboardData(text: json));
-    if (mounted) context.toast('已复制备份 JSON · ${summary.overviewText}');
-    return true;
-  }
 
   @override
   Widget build(BuildContext context) {
