@@ -190,9 +190,9 @@ class _LearningPageState extends State<LearningPage> with WidgetsBindingObserver
                             Container(height: 0.5, color: c.separator),
                             const SizedBox(height: Gap.x2),
                             Text(
-                              '• 通用基座 + 端侧持续学习：内嵌冻结上海轨交 415 站图嵌入基座，解决 0 历史冷启动与未见站召回；端侧仅微调低秩 LoRA 与稀疏走廊偏置，不污染基座权重。\n'
-                              '• 安全边界：模型仅用于排序建议，绝不未经确认自动下单、改票价或写入账本；异常或近期回放退步时自动回退传统规则。\n'
-                              '• 隐私与真实性：所有计算 100% 离线驻留本机内存，不上传个人轨迹或权重；界面所有遥测、Loss、概率与 Attention 均取自真实运行状态。',
+                              '• AMIE 混合架构（0 梯度端侧适应）：内嵌 124.6 KiB 冻结上海轨交 415 站图谱基座（离线 ANP+JEPA 预训练，部署时裁剪 JEPA 辅助头），端侧通过共轭贝叶斯后验、Flashback 情景记忆与无梯度个人潜状态 z_user 实现第 1 笔行程即适应，不运行反向传播。\n'
+                              '• 动态路由与主动弃权：高确定性行程经快速路径提前退出（~0.04ms）；低置信度时依据期望效用主动弃权并保持原界面，绝不未经确认自动记账或修改票价。\n'
+                              '• 隐私与真实性：100% 离线驻留本机内存，仅使用真实乘车起讫站与时间（不含查询记录、金额、备注与 GPS）；所有遥测、后验与 Attention 均来自真实运行状态。',
                               style: AppText.footnote.copyWith(color: c.label2, height: 1.55),
                             ),
                           ],

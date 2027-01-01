@@ -219,7 +219,7 @@ class AmieBayesEpisodicEngine {
         final lf = nameToId[pastNewestFirst.first.from];
         final lt = nameToId[pastNewestFirst.first.to];
         if (lf != null && lt != null) {
-          final cm = _nMkv[lf * 512 + lt];
+          final cm = _nMkv[lf * (n + 1) + lt];
           if (cm != null && cm.isNotEmpty) {
             var tm = 0.0;
             for (final e in cm.entries) {
@@ -328,7 +328,7 @@ class AmieBayesEpisodicEngine {
     }
     hits.sort((a, b) => b.similarity.compareTo(a.similarity));
 
-    final fastExit = nHist >= 6 && maxProb >= 0.84 && entropy <= 0.65 && _driftCooldown == 0;
+    final fastExit = nHist >= 6 && maxProb >= 0.86 && entropy <= 0.55 && _driftCooldown == 0;
     watch.stop();
 
     return AmieFastPrediction(
@@ -391,7 +391,7 @@ class AmieBayesEpisodicEngine {
       final pf = nameToId[prevTrip.from];
       final pt = nameToId[prevTrip.to];
       if (pf != null && pt != null) {
-        final mk = pf * 512 + pt;
+        final mk = pf * (stationNames.length + 1) + pt;
         (_nMkv[mk] ??= {})[tId] = ((_nMkv[mk]![tId]) ?? 0.0) + 1.0;
       }
     }

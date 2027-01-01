@@ -88,6 +88,7 @@ class _NeuralCoreHeroCardState extends State<NeuralCoreHeroCard> with SingleTick
     };
     if (_ctrl.duration?.inMilliseconds != targetMs) {
       _ctrl.duration = Duration(milliseconds: targetMs);
+      if (shouldRun && _ctrl.isAnimating) _ctrl.repeat();
     }
     if (shouldRun) {
       if (!_ctrl.isAnimating) _ctrl.repeat();
@@ -193,18 +194,21 @@ class _NeuralCoreHeroCardState extends State<NeuralCoreHeroCard> with SingleTick
               // Futuristic scientific topology canvas
               SizedBox(
                 height: 158,
-                child: AnimatedBuilder(
-                  animation: _ctrl,
-                  builder: (_, _) => CustomPaint(
-                    painter: _V3TopologyPainter(
-                      phase: _ctrl.value,
-                      glow: glow,
-                      lifecycle: widget.lifecycle,
-                      loops: loops,
-                      heads: heads,
-                      dModel: dModel,
-                      copyGate: gate,
-                      tripCount: widget.tripCount,
+                child: RepaintBoundary(
+                  child: AnimatedBuilder(
+                    animation: _ctrl,
+                    builder: (_, _) => CustomPaint(
+                      painter: _V3TopologyPainter(
+                        phase: _ctrl.value,
+                        glow: glow,
+                        lifecycle: widget.lifecycle,
+                        loops: loops,
+                        heads: heads,
+                        dModel: dModel,
+                        copyGate: gate,
+                        tripCount: widget.tripCount,
+                        isAmie: aw != null,
+                      ),
                     ),
                   ),
                 ),
@@ -292,6 +296,7 @@ class _V3TopologyPainter extends CustomPainter {
     required this.dModel,
     required this.copyGate,
     required this.tripCount,
+    this.isAmie = true,
   });
 
   final double phase;
@@ -302,6 +307,7 @@ class _V3TopologyPainter extends CustomPainter {
   final int dModel;
   final double copyGate;
   final int tripCount;
+  final bool isAmie;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -538,17 +544,21 @@ class _V3TopologyPainter extends CustomPainter {
     }
 
     label('415 EMB', xEmb, h - 14);
-    label('KV CACHE', xKv, h - 14);
+    label(isAmie ? 'EPISODIC KV' : 'KV CACHE', xKv, h - 14);
     label('LOOP×$loops', xLoop, h - 14);
     label('GATE g', xGate, h - 14);
     label('P(415)', xOut, h - 14);
-    label('GLOBAL PRIOR', w * 0.46, 2);
-    label('LoRA r=4', w * 0.42, h - 26);
+    label(isAmie ? 'EXPLORE HEAD' : 'GLOBAL PRIOR', w * 0.46, 2);
+    label(isAmie ? 'ANP z_user (0-grad)' : 'LoRA r=4', w * 0.44, h - 26);
   }
 
   @override
   bool shouldRepaint(covariant _V3TopologyPainter old) =>
-      old.phase != phase || old.lifecycle != lifecycle || old.copyGate != copyGate || old.tripCount != tripCount;
+      old.phase != phase ||
+      old.lifecycle != lifecycle ||
+      old.copyGate != copyGate ||
+      old.tripCount != tripCount ||
+      old.isAmie != isAmie;
 }
 
 // MARK: - 2. 模型信息面板 (Model Info Deck)

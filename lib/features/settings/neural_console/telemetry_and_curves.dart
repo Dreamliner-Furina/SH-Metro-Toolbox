@@ -69,7 +69,7 @@ class TelemetryMatrixCard extends StatelessWidget {
               const Color(0xFF06B6D4),
             ),
             (
-              '个人潜状态 ‖z_user‖₂',
+              '个人潜状态 z_user (L2)',
               amie!.lastZUserNorm > 0 ? amie!.lastZUserNorm.toStringAsFixed(3) : '0.000',
               const Color(0xFF818CF8),
             ),
@@ -106,12 +106,12 @@ class TelemetryMatrixCard extends StatelessWidget {
               const Color(0xFFF59E0B),
             ),
             (
-              '梯度范数 ‖∇‖₂',
+              '梯度范数 ||∇||',
               (ad != null && ad.steps > 0) ? ad.lastGradNorm.toStringAsFixed(4) : '未采样',
               const Color(0xFFEC4899),
             ),
             (
-              '个人偏移 ‖Δθ‖₂',
+              '个人偏移 ||Δθ||',
               ad != null ? ad.personalDeltaNorm.toStringAsFixed(3) : '未采样',
               const Color(0xFF06B6D4),
             ),
@@ -273,12 +273,16 @@ class _CurveLegend extends StatelessWidget {
     if (tab == 0) {
       final drifts = points.where((p) => p.isDrift).length;
       final last = points.last;
+      final zeroGrad = points.every((p) => p.gradNorm == 0.0);
       return Wrap(
         spacing: 12,
         runSpacing: 4,
         children: [
           _LegendDot(color: const Color(0xFF0EA5E9), text: 'NLL Loss (${last.loss.toStringAsFixed(2)})'),
-          _LegendDot(color: const Color(0xFFEC4899), text: '‖∇‖₂ (${last.gradNorm.toStringAsFixed(2)})'),
+          _LegendDot(
+            color: zeroGrad ? const Color(0xFF10B981) : const Color(0xFFEC4899),
+            text: zeroGrad ? '0梯度适应 (无反传)' : '||∇|| (${last.gradNorm.toStringAsFixed(2)})',
+          ),
           _LegendDot(color: const Color(0xFFEF4444), text: '漂移标记 ($drifts)'),
         ],
       );
@@ -291,7 +295,7 @@ class _CurveLegend extends StatelessWidget {
         spacing: 12,
         runSpacing: 4,
         children: [
-          _LegendDot(color: const Color(0xFF10B981), text: 'V3 命中 ${(v3Hits * 100 / points.length).toStringAsFixed(1)}%'),
+          _LegendDot(color: const Color(0xFF10B981), text: 'AMIE 命中 ${(v3Hits * 100 / points.length).toStringAsFixed(1)}%'),
           _LegendDot(color: const Color(0xFF94A3B8), text: '规则命中 ${(rHits * 100 / points.length).toStringAsFixed(1)}%'),
           Text(
             '净收益 ${gain >= 0 ? '+$gain' : '$gain'} 笔',
@@ -313,7 +317,7 @@ class _CurveLegend extends StatelessWidget {
       runSpacing: 4,
       children: [
         _LegendDot(color: const Color(0xFF38BDF8), text: '推理均值 ${avgUs.toStringAsFixed(0)} µs'),
-        if (lastGate != null) _LegendDot(color: const Color(0xFF34D399), text: 'Copy-Gate ${(lastGate * 100).toStringAsFixed(0)}%'),
+        if (lastGate != null) _LegendDot(color: const Color(0xFF34D399), text: 'Repeat Gate ${(lastGate * 100).toStringAsFixed(0)}%'),
       ],
     );
   }

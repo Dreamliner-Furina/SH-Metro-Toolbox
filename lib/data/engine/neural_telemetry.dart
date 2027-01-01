@@ -13,9 +13,9 @@ enum EngineLifecycleState {
   loading('LOADING', '加载基座权重'),
   idle('IDLE', '基座就绪 · 待命'),
   inferring('INFER', '实时推理中'),
-  training('TRAIN', '端侧增量训练中'),
+  training('ADAPT', '端侧增量适应中'),
   adapting('ADAPT', '少样本适应中'),
-  active('ACTIVE', 'V3 混合引擎接管'),
+  active('ACTIVE', 'AMIE 混合引擎接管'),
   shadow('SHADOW', '影子评估中'),
   fallback('FALLBACK', '异常回退规则');
 
@@ -28,7 +28,7 @@ enum NeuralEventKind {
   load('LOAD', '模型加载'),
   infer('INFER', '实时推理'),
   train('TRAIN', '端侧训练'),
-  adapt('ADAPT', 'LoRA 适应'),
+  adapt('ADAPT', '无梯度适应'),
   eval('EVAL', '回放评估'),
   drift('DRIFT', '行为漂移'),
   fallback('FALLBACK', '安全回退'),

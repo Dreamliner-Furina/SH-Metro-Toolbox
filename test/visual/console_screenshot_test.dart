@@ -93,7 +93,7 @@ void main() {
         );
       }
 
-      // Scroll to lower section: Attention Explorer, Prediction Observer, Metro Radar & Events
+      // Scroll to lower section: Attention Explorer & Prediction Observer
       await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -1380));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -101,6 +101,17 @@ void main() {
         await expectLater(
           find.byType(ToolboxApp),
           matchesGoldenFile('goldens/console_bot_${dark ? 'dark' : 'light'}.png'),
+        );
+      }
+
+      // Scroll to bottom: Shanghai Metro Radar, Control Deck & Real Event Stream
+      await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -1200));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      if (enabled) {
+        await expectLater(
+          find.byType(ToolboxApp),
+          matchesGoldenFile('goldens/console_radar_${dark ? 'dark' : 'light'}.png'),
         );
       }
 

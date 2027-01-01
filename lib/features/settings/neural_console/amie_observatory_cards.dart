@@ -184,7 +184,7 @@ class AmieRoutingAndMechanicsCard extends StatelessWidget {
               final items = [
                 ('贝叶斯共轭更新 (0梯度)', '${amie?.bayes.bayesUpdates ?? 0} 次后验更新', const Color(0xFF10B981)),
                 ('情景记忆检索 (0梯度)', '${amie?.historySize ?? 0} 笔时空情景', const Color(0xFF38BDF8)),
-                ('个人潜状态 z_user (0梯度)', '‖z‖₂=${(amie?.lastZUserNorm ?? 0.0).toStringAsFixed(2)}', const Color(0xFF818CF8)),
+                ('个人潜状态 z_user (0梯度)', 'L2=${(amie?.lastZUserNorm ?? 0.0).toStringAsFixed(2)}', const Color(0xFF818CF8)),
                 ('端侧神经权重反传', '0 步 (基座永久冻结)', c.label2),
               ];
               return Wrap(
@@ -249,7 +249,7 @@ class AmieLatentAndEpisodicCard extends StatelessWidget {
                 child: Text('无梯度个人潜状态 z_user（前 8 维谱）', style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w700)),
               ),
               Text(
-                '‖z‖₂=${(obs?.zUserNorm ?? amie?.lastZUserNorm ?? 0.0).toStringAsFixed(2)}',
+                'L2=${(obs?.zUserNorm ?? amie?.lastZUserNorm ?? 0.0).toStringAsFixed(2)}',
                 style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: const Color(0xFF818CF8), fontWeight: FontWeight.w700),
               ),
             ],
@@ -274,7 +274,7 @@ class AmieLatentAndEpisodicCard extends StatelessWidget {
                               child: Align(
                                 alignment: Alignment.bottomCenter,
                                 child: FractionallySizedBox(
-                                  heightFactor: (zHead[i].abs() / 2.2).clamp(0.08, 1.0),
+                                  heightFactor: zHead[i].isFinite ? (zHead[i].abs() / 2.2).clamp(0.08, 1.0) : 0.08,
                                   child: Container(
                                     decoration: BoxDecoration(
                                       color: zHead[i] >= 0 ? const Color(0xFF38BDF8) : const Color(0xFF818CF8),

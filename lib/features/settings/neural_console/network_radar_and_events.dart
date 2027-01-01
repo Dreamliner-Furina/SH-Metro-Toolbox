@@ -48,7 +48,7 @@ class MetroNetworkRadarCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  '上海轨交路网概率投影 (435 站)',
+                  '上海轨交路网神经投影 (415 评分站 · 435 全网底图)',
                   style: AppText.footnote.copyWith(color: const Color(0xFFE2ECF8), fontWeight: FontWeight.w700),
                 ),
               ),
@@ -311,15 +311,15 @@ class ModelControlDeckCard extends StatelessWidget {
                         children: [
                           Container(height: 0.5, color: c.separator),
                           ToggleRow(
-                            title: '启用 Trip Transformer V3 神经推理',
-                            subtitle: '关闭后仅保留传统规则与统计专家',
+                            title: '启用 AMIE 神经推理引擎',
+                            subtitle: '关闭后仅保留传统规则排序',
                             value: prefs.neuralRanking,
                             onChanged: (v) => ctl.setRecommendations(neural: v),
                           ),
                           Container(height: 0.5, color: c.separator),
                           ToggleRow(
-                            title: '暂停端侧持续学习',
-                            subtitle: ctl.learningPaused ? '已冻结个人 LoRA，停止后台更新' : '允许在后台 Isolate 低功耗增量适应',
+                            title: '暂停端侧持续适应',
+                            subtitle: ctl.learningPaused ? '已冻结当前个人后验与潜状态，停止后台更新' : '允许在后台 Isolate 低功耗无梯度适应',
                             value: ctl.learningPaused,
                             onChanged: (_) => ctl.toggleLearningPaused(),
                           ),
@@ -385,21 +385,21 @@ class ModelControlDeckCard extends StatelessWidget {
           children: [
             Expanded(
               child: MorphButton(
-                label: '重置个人权重',
+                label: '重置个人状态',
                 glyph: G.repeat,
                 tone: ButtonTone.secondary,
                 onPressed: () async {
                   if (!await confirmRemoval(
                         context,
-                        '重置个人 LoRA 权重',
-                        confirmLabel: '滑动重置个人权重',
-                        message: '将个人 LoRA 与走廊偏置归零并恢复到冻结 V3 基座，乘车账本与次卡保持不变。',
+                        '重置个人后验与潜状态',
+                        confirmLabel: '滑动重置个人状态',
+                        message: '将贝叶斯后验、情景记忆缓存与个人潜状态 z_user 归零并恢复到冻结 AMIE 基座，乘车账本与次卡保持不变。',
                       ) ||
                       !context.mounted) {
                     return false;
                   }
                   ctl.resetPersonalV3Weights();
-                  context.toast('已重置个人权重，基座保持不变');
+                  context.toast('已重置个人状态，AMIE 基座保持不变');
                   return false;
                 },
               ),

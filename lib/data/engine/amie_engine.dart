@@ -126,80 +126,179 @@ class AmieFoundationWeights {
     final isFp16 = (flags & 1) != 0;
     final header = jsonDecode(utf8.decode(bytes.sublist(16, 16 + headerLen))) as Map<String, dynamic>;
     final blobStart = 16 + headerLen;
-    final tensors = <String, Float32List>{};
+    final expectedSha = (header['blob_sha256'] as String? ?? '').toLowerCase();
+    if (expectedSha.isNotEmpty) {
+      final actualSha = _sha256Hex(bytes, blobStart);
+      if (actualSha != expectedSha) {
+        throw FormatException('AMIE blob SHA-256 mismatch: expected=$expectedSha actual=$actualSha');
+      }
+    }
 
+    final nStations = header['n_stations'] as int;
+    final dModel = header['d_model'] as int;
+    final nHeads = header['n_heads'] as int;
+    final ffDim = header['ff_dim'] as int;
+    final nLoops = header['n_loops'] as int;
+    if (nStations <= 0 || dModel <= 0 || nHeads <= 0 || dModel % nHeads != 0 || ffDim <= 0 || nLoops <= 0) {
+      throw FormatException('Invalid AMIE architecture dims: S=$nStations d=$dModel H=$nHeads ff=$ffDim L=$nLoops');
+    }
+
+    final tensors = <String, Float32List>{};
+    final elemBytes = isFp16 ? 2 : 4;
     for (final item in (header['tensors'] as List).cast<Map<String, dynamic>>()) {
       final name = item['name'] as String;
       final numel = item['numel'] as int;
       final offset = blobStart + (item['offset'] as int);
+      if (numel < 0 || offset < blobStart || offset + numel * elemBytes > bytes.length) {
+        throw FormatException('AMIE tensor $name out of bounds (offset=$offset numel=$numel)');
+      }
       final out = Float32List(numel);
       if (isFp16) {
         for (var i = 0; i < numel; i++) {
-          out[i] = decodeFloat16(bd.getUint16(offset + i * 2, Endian.little));
+          final v = decodeFloat16(bd.getUint16(offset + i * 2, Endian.little));
+          if (!v.isFinite) throw FormatException('Non-finite FP16 weight in $name[$i]');
+          out[i] = v;
         }
       } else {
         for (var i = 0; i < numel; i++) {
-          out[i] = bd.getFloat32(offset + i * 4, Endian.little);
+          final v = bd.getFloat32(offset + i * 4, Endian.little);
+          if (!v.isFinite) throw FormatException('Non-finite FP32 weight in $name[$i]');
+          out[i] = v;
         }
       }
       tensors[name] = out;
     }
 
-    Float32List req(String name) => tensors[name] ?? (throw FormatException('Missing AMIE tensor: $name'));
+    Float32List req(String name, [int? expectedLen]) {
+      final t = tensors[name] ?? (throw FormatException('Missing AMIE tensor: $name'));
+      if (expectedLen != null && t.length != expectedLen) {
+        throw FormatException('AMIE tensor $name length=${t.length}, expected=$expectedLen');
+      }
+      return t;
+    }
 
     return AmieFoundationWeights._(
       modelName: header['model_name'] as String? ?? 'amie_anp_jepa_final',
       version: version,
       dtype: header['dtype'] as String? ?? (isFp16 ? 'fp16' : 'fp32'),
-      nStations: header['n_stations'] as int,
-      dModel: header['d_model'] as int,
-      nHeads: header['n_heads'] as int,
-      ffDim: header['ff_dim'] as int,
-      nLoops: header['n_loops'] as int,
+      nStations: nStations,
+      dModel: dModel,
+      nHeads: nHeads,
+      ffDim: ffDim,
+      nLoops: nLoops,
       useUserLatent: header['use_user_latent'] as bool? ?? true,
       useRepeatExplore: header['use_repeat_explore'] as bool? ?? true,
       jepaPretrained: header['jepa_pretrained'] as bool? ?? true,
       totalParams: header['total_params'] as int,
       weightBytes: bytes.length,
-      blobSha256: header['blob_sha256'] as String? ?? '',
-      stationTable: req('station_table'),
-      stationPrior: req('station_prior'),
-      qFeatW: req('q_feat_proj.weight'),
-      qFeatB: req('q_feat_proj.bias'),
-      qOriginW: req('q_origin_proj.weight'),
-      qLastW: req('q_last_proj.weight'),
-      mFeatW: req('m_feat_proj.weight'),
-      mFeatB: req('m_feat_proj.bias'),
-      mLabelW: req('m_label_proj.weight'),
-      mOtherW: req('m_other_proj.weight'),
-      userProjW: req('user_proj.weight'),
-      userProjB: req('user_proj.bias'),
-      userNormW: req('user_norm.weight'),
-      userToQW: req('user_to_q.weight'),
-      normQW: req('norm_q.weight'),
-      normFfW: req('norm_ff.weight'),
-      wq: req('wq.weight'),
-      wk: req('wk.weight'),
-      wv: req('wv.weight'),
-      wo: req('wo.weight'),
-      wUp: req('w_up.weight'),
-      wDown: req('w_down.weight'),
-      stepEmb: req('step_emb'),
-      loopInputAlpha: req('loop_input_alpha'),
-      loopResGain: req('loop_res_gain'),
-      relBias: req('rel_bias'),
-      normOutW: req('norm_out.weight'),
-      wExplore: req('w_explore.weight'),
-      wExploreUser: req('w_explore_user.weight'),
-      stationBias: req('station_bias'),
-      sameLineScale: req('same_line_scale')[0],
-      wRepeat: req('w_repeat.weight'),
-      repeatLogTemp: req('repeat_log_temp')[0],
-      gateHW: req('gate_h.weight'),
-      gateHB: req('gate_h.bias')[0],
-      gateUserW: req('gate_user.weight'),
-      gateStatsW: req('gate_stats.weight'),
+      blobSha256: expectedSha,
+      stationTable: req('station_table', (nStations + 1) * dModel),
+      stationPrior: req('station_prior', nStations),
+      qFeatW: req('q_feat_proj.weight', dModel * queryFeatDim),
+      qFeatB: req('q_feat_proj.bias', dModel),
+      qOriginW: req('q_origin_proj.weight', dModel * dModel),
+      qLastW: req('q_last_proj.weight', dModel * dModel),
+      mFeatW: req('m_feat_proj.weight', dModel * memFeatDim),
+      mFeatB: req('m_feat_proj.bias', dModel),
+      mLabelW: req('m_label_proj.weight', dModel * dModel),
+      mOtherW: req('m_other_proj.weight', dModel * dModel),
+      userProjW: req('user_proj.weight', dModel * dModel),
+      userProjB: req('user_proj.bias', dModel),
+      userNormW: req('user_norm.weight', dModel),
+      userToQW: req('user_to_q.weight', dModel * dModel),
+      normQW: req('norm_q.weight', dModel),
+      normFfW: req('norm_ff.weight', dModel),
+      wq: req('wq.weight', dModel * dModel),
+      wk: req('wk.weight', dModel * dModel),
+      wv: req('wv.weight', dModel * dModel),
+      wo: req('wo.weight', dModel * dModel),
+      wUp: req('w_up.weight', ffDim * dModel),
+      wDown: req('w_down.weight', dModel * ffDim),
+      stepEmb: req('step_emb', nLoops * dModel),
+      loopInputAlpha: req('loop_input_alpha', nLoops),
+      loopResGain: req('loop_res_gain', nLoops),
+      relBias: req('rel_bias', nHeads * relBiasDim),
+      normOutW: req('norm_out.weight', dModel),
+      wExplore: req('w_explore.weight', dModel * dModel),
+      wExploreUser: req('w_explore_user.weight', dModel * dModel),
+      stationBias: req('station_bias', nStations),
+      sameLineScale: req('same_line_scale', 1)[0],
+      wRepeat: req('w_repeat.weight', dModel * dModel),
+      repeatLogTemp: req('repeat_log_temp', 1)[0],
+      gateHW: req('gate_h.weight', dModel),
+      gateHB: req('gate_h.bias', 1)[0],
+      gateUserW: req('gate_user.weight', dModel),
+      gateStatsW: req('gate_stats.weight', 4),
     );
+  }
+
+  /// Pure-Dart FIPS 180-4 SHA-256 over `bytes[start..]` for offline weight integrity verification.
+  static String _sha256Hex(Uint8List bytes, int start) {
+    const k = <int>[
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    final len = bytes.length - start;
+    final bitLen = len * 8;
+    final padLen = ((len + 9 + 63) ~/ 64) * 64;
+    final buf = Uint8List(padLen);
+    buf.setRange(0, len, bytes, start);
+    buf[len] = 0x80;
+    final bd = ByteData.sublistView(buf);
+    bd.setUint32(padLen - 8, (bitLen ~/ 0x100000000) & 0xffffffff, Endian.big);
+    bd.setUint32(padLen - 4, bitLen & 0xffffffff, Endian.big);
+
+    var h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+    var h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+    final w = Uint32List(64);
+    int ror(int x, int n) => ((x >>> n) | (x << (32 - n))) & 0xffffffff;
+
+    for (var off = 0; off < padLen; off += 64) {
+      for (var i = 0; i < 16; i++) {
+        w[i] = bd.getUint32(off + i * 4, Endian.big);
+      }
+      for (var i = 16; i < 64; i++) {
+        final s0 = ror(w[i - 15], 7) ^ ror(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+        final s1 = ror(w[i - 2], 17) ^ ror(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) & 0xffffffff;
+      }
+      var a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (var i = 0; i < 64; i++) {
+        final s1 = ror(e, 6) ^ ror(e, 11) ^ ror(e, 25);
+        final ch = (e & f) ^ ((~e & 0xffffffff) & g);
+        final t1 = (h + s1 + ch + k[i] + w[i]) & 0xffffffff;
+        final s0 = ror(a, 2) ^ ror(a, 13) ^ ror(a, 22);
+        final maj = (a & b) ^ (a & c) ^ (b & c);
+        final t2 = (s0 + maj) & 0xffffffff;
+        h = g;
+        g = f;
+        f = e;
+        e = (d + t1) & 0xffffffff;
+        d = c;
+        c = b;
+        b = a;
+        a = (t1 + t2) & 0xffffffff;
+      }
+      h0 = (h0 + a) & 0xffffffff;
+      h1 = (h1 + b) & 0xffffffff;
+      h2 = (h2 + c) & 0xffffffff;
+      h3 = (h3 + d) & 0xffffffff;
+      h4 = (h4 + e) & 0xffffffff;
+      h5 = (h5 + f) & 0xffffffff;
+      h6 = (h6 + g) & 0xffffffff;
+      h7 = (h7 + h) & 0xffffffff;
+    }
+    final sb = StringBuffer();
+    for (final v in [h0, h1, h2, h3, h4, h5, h6, h7]) {
+      sb.write(v.toRadixString(16).padLeft(8, '0'));
+    }
+    return sb.toString();
   }
 
   static double _l2(Float32List x) {

@@ -282,7 +282,7 @@ class ToolboxController extends ChangeNotifier {
     _amieSeed = append && learningEnabled && (_amieRanker?.historySize ?? 96) < 96 ? _amieRanker : null;
     _revision++;
     _ranker = null;
-    if (_amieWeights != null && (!learningEnabled || _learningPaused || trainingTrips.isEmpty)) {
+    if (_amieWeights != null && !_learningPaused && (!learningEnabled || trainingTrips.isEmpty || !append)) {
       _amieRanker = AmieHybridRanker.create(
         weights: _amieWeights!,
         stationNames: _shStationNames,
@@ -292,7 +292,7 @@ class ToolboxController extends ChangeNotifier {
         adaptPersonal: false,
       );
     }
-    if (_v3Weights != null && (!learningEnabled || _learningPaused || trainingTrips.isEmpty)) {
+    if (_v3Weights != null && !_learningPaused && (!learningEnabled || trainingTrips.isEmpty || !append)) {
       _v3Ranker = TripTransformerV3Ranker.create(
         weights: _v3Weights!,
         stationNames: _shStationNames,
@@ -304,9 +304,10 @@ class ToolboxController extends ChangeNotifier {
     }
     trainingFailed = false;
     final tripsNow = trainingTrips;
-    final needV2 = learningEnabled && !_learningPaused && _state.rideLogs.length >= 8;
     final needAmie = learningEnabled && !_learningPaused && _amieWeights != null && tripsNow.isNotEmpty;
-    final needV3 = learningEnabled && !_learningPaused && _v3Weights != null && tripsNow.isNotEmpty;
+    final needV3 = learningEnabled && !_learningPaused && _amieWeights == null && _v3Weights != null && tripsNow.isNotEmpty;
+    // Skip redundant V2 backprop Isolate when AMIE or V3 is active (V2 stays available as fallback).
+    final needV2 = learningEnabled && !_learningPaused && _amieWeights == null && _v3Weights == null && _state.rideLogs.length >= 8;
     _training = needV2 || needAmie || needV3;
     if (_training) _worker ??= Future.delayed(const Duration(milliseconds: 24), _learn);
   }
@@ -372,7 +373,7 @@ class ToolboxController extends ChangeNotifier {
       try {
         final prevDrifts = _amieRanker?.bayes.driftEvents ?? _v3Ranker?.adapter.driftEvents ?? 0;
         LocalDestinationRanker? nextV2;
-        if (trips.length >= 8) {
+        if (aw == null && w == null && trips.length >= 8) {
           nextV2 = await _fit(trips, _lineMasks, seed);
         }
         AmieHybridRanker? nextAmie;
@@ -380,7 +381,7 @@ class ToolboxController extends ChangeNotifier {
           nextAmie = await _fitAmie(aw, _shStationNames, _shLineMaskList, _lineMasks, trips, amieSeed);
         }
         TripTransformerV3Ranker? nextV3;
-        if (w != null && trips.isNotEmpty) {
+        if (aw == null && w != null && trips.isNotEmpty) {
           nextV3 = await _fitV3(w, _shStationNames, _shLineMaskList, _lineMasks, trips, v3Seed);
         }
         if (stamp != _revision) continue;
@@ -392,7 +393,7 @@ class ToolboxController extends ChangeNotifier {
             telemetry.log(
               NeuralEventKind.adapt,
               'AMIE 无梯度贝叶斯与潜状态适应完成',
-              '样本=${nextAmie.historySize} · 贝叶斯更新=${nextAmie.bayes.bayesUpdates} · ‖z‖₂=${nextAmie.lastZUserNorm.toStringAsFixed(2)} · ${(nextAmie.lastAdaptMicros / 1000.0).toStringAsFixed(1)}ms',
+              '样本=${nextAmie.historySize} · 贝叶斯更新=${nextAmie.bayes.bayesUpdates} · L2(z)=${nextAmie.lastZUserNorm.toStringAsFixed(2)} · ${(nextAmie.lastAdaptMicros / 1000.0).toStringAsFixed(1)}ms',
             );
             if (nextAmie.bayes.driftEvents > prevDrifts) {
               telemetry.log(
@@ -435,6 +436,12 @@ class ToolboxController extends ChangeNotifier {
   }
 
   void resetPersonalV3Weights() {
+    _revision++; // Invalidate any in-flight background worker so it cannot overwrite reset state.
+    _ranker = null;
+    _seed = null;
+    _amieSeed = null;
+    _v3Seed = null;
+    telemetry.lastObservation = null;
     if (_amieWeights != null) {
       _amieRanker = AmieHybridRanker.create(
         weights: _amieWeights!,
@@ -444,7 +451,6 @@ class ToolboxController extends ChangeNotifier {
         newestFirst: const [],
         adaptPersonal: false,
       );
-      _amieSeed = null;
     }
     if (_v3Weights != null) {
       _v3Ranker = TripTransformerV3Ranker.create(
@@ -455,8 +461,9 @@ class ToolboxController extends ChangeNotifier {
         newestFirst: const [],
         trainPersonal: false,
       );
-      _v3Seed = null;
     }
+    // Advance learnAfter so previous rides are not silently replayed on the next ride.
+    _commit((d) => d.copyWith(preferences: d.preferences.copyWith(learnAfter: nowMillis())));
     telemetry.log(
       NeuralEventKind.control,
       '已重置个人后验、情景记忆与潜状态',
@@ -1529,6 +1536,7 @@ class ToolboxController extends ChangeNotifier {
   /// 清空全部业务数据（次卡、乘车记录、留存卡、路网与车辆打卡、常用方案与快照），保留当前外观偏好。
   void clearAllData() {
     clearSession();
+    telemetry.clear();
     loadError = null;
     _commitDirect(MetroPersistedData(preferences: _state.preferences), ignoreLoadError: true);
   }

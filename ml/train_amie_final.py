@@ -53,7 +53,7 @@ def evaluate_amie_calibrated(
       - Fast Path (Bayes-Episodic): early-exits when N>=6, p_max>=0.86, H<=0.55, no drift!
       - Cold-Start (N<=3): delegates purely to calibrated AMIE-ANP (preserves ECE<0.01 & unseen recall!)
       - Uncertain / Drift / Mature Ambiguous (N>=4): Fixed-Share calibrated fusion of Bayes-Episodic + AMIE-ANP!
-      - Optional stress test: randomly deletes 15% of older history entries & injects out-of-order backfill!
+      - Optional stress test: truncates early history at step 50 and randomly drops 10% of rides!
     """
     n_sta = graph["n_stations"]
     line_masks = graph["line_masks"]

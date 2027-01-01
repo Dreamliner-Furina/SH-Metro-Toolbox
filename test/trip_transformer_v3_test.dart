@@ -185,4 +185,73 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
+
+  test('Red-team safety: SHA-256 tamper rejection, unknown origin fallback, pause preservation, atomic reset & clearAllData', () async {
+    // 1. Tampered weight blob MUST be rejected via SHA-256 check
+    final raw = Uint8List.fromList(binFile.readAsBytesSync());
+    raw[raw.length - 1] ^= 0xFF;
+    expect(() => AmieFoundationWeights.fromBytes(raw), throwsFormatException);
+
+    // 2. Unknown non-null originName MUST NOT mutate into origin prediction
+    final w = AmieFoundationWeights.fromBytes(binFile.readAsBytesSync());
+    final ranker = AmieHybridRanker.create(
+      weights: w,
+      stationNames: stationNames,
+      lineMasks: lineMaskList,
+      lineMaskMap: lineMaskMap,
+      newestFirst: const [],
+    );
+    final unknownOut = ranker.predictWithObservation(const [], '不存在的虚拟站', DateTime(2026, 6, 15, 8, 30).millisecondsSinceEpoch);
+    expect(unknownOut.observation.isOriginTask, isFalse);
+    expect(unknownOut.observation.sourceLabel, 'RULE_ONLY');
+    expect(unknownOut.observation.fallbackReason, contains('不存在的虚拟站'));
+
+    // 3. Cold-start (N=0) utility decision MUST NOT contradict active recommendation
+    final coldOut = ranker.predictWithObservation(const [], '莘庄', DateTime(2026, 6, 15, 8, 30).millisecondsSinceEpoch);
+    expect(coldOut.observation.utilityDecision?.abstained, isFalse);
+
+    // 4. Pause-then-ride MUST preserve existing personal posteriors; reset MUST clear cleanly; clearAllData MUST purge telemetry
+    final c = ToolboxController.inMemory(compactJson, fullJson, amieWeightsBytes: binFile.readAsBytesSync());
+    final now = DateTime(2026, 6, 15, 18, 0).millisecondsSinceEpoch;
+    for (var i = 4; i >= 1; i--) {
+      c.addRideRecord(
+        originName: '莘庄',
+        destName: '张江高科',
+        singleFare: 5,
+        hasBusBefore: false,
+        hasBusAfter: false,
+        busFare: 2,
+        dateMillis: now - i * 86400000,
+      );
+    }
+    await c.learningSettled;
+    expect(c.amieRanker!.bayes.bayesUpdates, 4);
+
+    // Pause learning, add a new ride -> existing 4 Bayesian updates MUST stay intact!
+    c.toggleLearningPaused();
+    c.addRideRecord(
+      originName: '人民广场',
+      destName: '徐家汇',
+      singleFare: 4,
+      hasBusBefore: false,
+      hasBusAfter: false,
+      busFare: 2,
+      dateMillis: now - 3600000,
+    );
+    expect(c.amieRanker!.bayes.bayesUpdates, 4);
+
+    // Atomic reset clears posteriors & observation and advances learnAfter
+    c.resetPersonalV3Weights();
+    expect(c.amieRanker!.bayes.bayesUpdates, 0);
+    expect(c.telemetry.lastObservation, isNull);
+    expect(c.trainingTrips, isEmpty);
+
+    // clearAllData purges telemetry events in RAM
+    c.runTestInference(originName: '莘庄');
+    expect(c.telemetry.events, isNotEmpty);
+    c.clearAllData();
+    expect(c.telemetry.events, isEmpty);
+    expect(c.telemetry.lastObservation, isNull);
+    c.dispose();
+  });
 }

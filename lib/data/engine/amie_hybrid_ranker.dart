@@ -114,8 +114,7 @@ class AmieHybridRanker {
         final tId = neural.nameToId[trip.to];
 
         final fast = bayes.predict(past, trip.from, trip.time);
-        final fastEligible = past.length >= 6 && fast.maxProb >= 0.86 && fast.entropy <= 0.55 && bayes.driftEvents == 0 ||
-            (past.length >= 6 && fast.fastExitEligible);
+        final fastEligible = past.length >= 6 && fast.fastExitEligible;
 
         Float32List finalProbs;
         double repeatGate = 0.0;
@@ -164,6 +163,11 @@ class AmieHybridRanker {
         if (past.isNotEmpty) {
           amieEndVsRule.updates++;
           amieEndVsRule.observe(ruleOrd, topNames, trip.to);
+          // Also evaluate origin regression guard prequentially so amieStartVsRule is actively tracked.
+          final startBase = historyPolicy(past, null, trip.time);
+          final startFast = bayes.predict(past, null, trip.time);
+          amieStartVsRule.updates++;
+          amieStartVsRule.observe(stationOrder(startBase), _topNames(startFast.pFast, limit: 5), trip.from);
         }
 
         final prevTrip = past.isEmpty ? null : past.first;
@@ -230,14 +234,55 @@ class AmieHybridRanker {
     int nowMs, {
     bool neuralEnabled = true,
   }) {
-    totalPredictions++;
     final base = historyPolicy(recent, originName, nowMs);
     final visited = <String>{
       for (final t in recent) ...[t.from, t.to],
     };
 
-    // Stage 1: Fast Path (Hierarchical Conjugate Bayesian + Flashback Episodic)
-    final fast = bayes.predict(recent, originName, nowMs);
+    // Guard against unknown non-null originName (e.g. non-billing station outside 415 index)
+    // so it NEVER silently mutates a destination query into an origin prediction.
+    if (originName != null && !neural.nameToId.containsKey(originName)) {
+      final top = stationOrder(base).take(6).toList();
+      final obs = PredictionObservation(
+        timestampMs: nowMs,
+        originName: originName,
+        isOriginTask: false,
+        sourceLabel: 'RULE_ONLY',
+        fallbackReason: '起点站「$originName」不在 415 计费站索引内，已安全回退传统规则',
+        copyGate: 0.0,
+        latencyMicros: 0,
+        historyCount: recent.length,
+        candidates: [
+          for (final name in top)
+            CandidateBreakdown(
+              stationName: name,
+              finalScore: base[name]!.score,
+              pFinal: 0.0,
+              pGlobal: 0.0,
+              pPtr: 0.0,
+              statMass: 0.0,
+              ruleScore: base[name]!.score,
+              isUnseen: !visited.contains(name),
+              reason: base[name]!.reason,
+            ),
+        ],
+        attentions: const [],
+        memoryLabels: const [],
+        memoryAgesDays: const [],
+        visitedStations: visited,
+        computePath: AmieComputePath.ruleFallback,
+        routingReason: '未知起点站回退',
+        fastPathMicros: 0,
+        neuralPathMicros: 0,
+        posteriorEntropy: 0.0,
+        bayesWeight: 0.0,
+        neuralWeight: 0.0,
+        zUserNorm: lastZUserNorm,
+        zUserHead8: lastZUserHead8,
+        topEpisodes: const [],
+      );
+      return (scores: base, observation: obs);
+    }
 
     if (!neuralEnabled) {
       final top = stationOrder(base).take(6).toList();
@@ -246,25 +291,22 @@ class AmieHybridRanker {
         originName: originName,
         isOriginTask: originName == null,
         sourceLabel: 'RULE_ONLY',
-        fallbackReason: 'AMIE 神经通道已关闭，仅使用规则与贝叶斯观测',
+        fallbackReason: 'AMIE 神经通道已关闭，仅使用传统规则排序',
         copyGate: 0.0,
-        latencyMicros: fast.latencyMicros,
+        latencyMicros: 0,
         historyCount: recent.length,
         candidates: [
           for (final name in top)
             CandidateBreakdown(
               stationName: name,
               finalScore: base[name]!.score,
-              pFinal: fast.pFast[neural.nameToId[name] ?? 0].toDouble(),
+              pFinal: 0.0,
               pGlobal: 0.0,
               pPtr: 0.0,
               statMass: 0.0,
               ruleScore: base[name]!.score,
               isUnseen: !visited.contains(name),
               reason: base[name]!.reason,
-              pPrior: fast.pPrior[neural.nameToId[name] ?? 0].toDouble(),
-              pBayes: fast.pBayes[neural.nameToId[name] ?? 0].toDouble(),
-              pEpisodic: fast.pEpisodic[neural.nameToId[name] ?? 0].toDouble(),
             ),
         ],
         attentions: const [],
@@ -273,20 +315,35 @@ class AmieHybridRanker {
         visitedStations: visited,
         computePath: AmieComputePath.ruleFallback,
         routingReason: '用户关闭神经计算开关',
-        fastPathMicros: fast.latencyMicros,
+        fastPathMicros: 0,
         neuralPathMicros: 0,
-        posteriorEntropy: fast.entropy,
-        bayesWeight: 1.0,
+        posteriorEntropy: 0.0,
+        bayesWeight: 0.0,
         neuralWeight: 0.0,
         zUserNorm: lastZUserNorm,
         zUserHead8: lastZUserHead8,
-        topEpisodes: fast.topEpisodes,
+        topEpisodes: const [],
       );
       return (scores: base, observation: obs);
     }
 
+    // Stale-cache safety: if history shrunk or diverged (e.g. partial deletion while worker rebuilds),
+    // avoid reading stale Bayesian posteriors by falling back to clean frozen-base neural inference.
+    final historyStale = _past.length > recent.length ||
+        (_past.isNotEmpty && recent.isNotEmpty && _past.first != recent.first);
+    totalPredictions++;
+
+    // Stage 1: Fast Path (Hierarchical Conjugate Bayesian + Flashback Episodic)
+    final fast = historyStale
+        ? AmieBayesEpisodicEngine(
+            stationNames: neural.stationNames,
+            lineMasks: neural.lineMasks,
+            stationPrior: neural.weights.stationPrior,
+          ).predict(recent, originName, nowMs)
+        : bayes.predict(recent, originName, nowMs);
+
     // Stage 2: Dynamic Compute Routing Decision!
-    final canFastExit = recent.length >= 6 && fast.fastExitEligible;
+    final canFastExit = !historyStale && recent.length >= 6 && fast.fastExitEligible;
     AmieNeuralResult? nRes;
     late Float32List fused;
     late AmieComputePath routePath;
@@ -297,7 +354,7 @@ class AmieHybridRanker {
       fastExitCount++;
       fused = fast.pFast;
       routePath = AmieComputePath.fastExit;
-      routeReason = '后验峰值 ${(fast.maxProb * 100).toStringAsFixed(0)}% ≥ 84% 且熵 ${fast.entropy.toStringAsFixed(2)} ≤ 0.65，快速通道提前退出';
+      routeReason = '后验峰值 ${(fast.maxProb * 100).toStringAsFixed(0)}% ≥ 86% 且熵 ${fast.entropy.toStringAsFixed(2)} ≤ 0.55，快速通道提前退出';
       repeatGate = 1.0;
     } else {
       nRes = neural.infer(recent, originName, nowMs, captureAttention: true);
@@ -308,9 +365,11 @@ class AmieHybridRanker {
       if (recent.isEmpty) {
         fused = nRes.probs;
         routeReason = '零历史冷启动（N=0），路由至 AMIE 415 站图谱探索头';
-      } else if (recent.length <= 3) {
+      } else if (recent.length <= 3 || historyStale) {
         fused = nRes.probs;
-        routeReason = '少样本阶段（N=${recent.length} ≤ 3），路由至元训练无梯度 ANP + Repeat–Explore';
+        routeReason = historyStale
+            ? '历史变更同步中，使用无状态 AMIE 神经通道即时推理'
+            : '少样本阶段（N=${recent.length} ≤ 3），路由至元训练无梯度 ANP + Repeat–Explore';
       } else {
         fused = Float32List(nRes.probs.length);
         for (var s = 0; s < fused.length; s++) {
@@ -323,10 +382,20 @@ class AmieHybridRanker {
     // Stage 3: Expected-Utility Selective Decision (Active Abstention!)
     final topNames = _topNames(fused, limit: 6);
     final topProb = topNames.isEmpty ? 0.0 : fused[neural.nameToId[topNames.first]!].toDouble();
-    final utility = AmieBayesEpisodicEngine.evaluateUtility(
+    final rawUtility = AmieBayesEpisodicEngine.evaluateUtility(
       calibratedTopProb: topProb,
       isColdStart: recent.length < 4,
     );
+    // Cold-start exploration (N < 4) keeps foundation candidates visible without claiming abstention.
+    final utility = (recent.length < 4 && rawUtility.abstained)
+        ? AmieUtilityDecision(
+            abstained: false,
+            expectedUtility: rawUtility.expectedUtility,
+            threshold: rawUtility.threshold,
+            topProb: topProb,
+            reason: '冷启动探索期 (历史 ${recent.length} 笔 < 4)，保留通用基座排序候选',
+          )
+        : rawUtility;
 
     final guard = originName == null ? amieStartVsRule : amieEndVsRule;
     String? fallbackReason;
@@ -336,7 +405,7 @@ class AmieHybridRanker {
       routePath = AmieComputePath.ruleFallback;
       fallbackReason = '近期 8 笔回放净收益为负，安全回退传统规则';
       finalScores = base;
-    } else if (utility.abstained && recent.length >= 4) {
+    } else if (utility.abstained) {
       abstainCount++;
       routePath = AmieComputePath.abstain;
       fallbackReason = utility.reason;
@@ -465,10 +534,10 @@ class AmieHybridRanker {
         ...neural.weights.layerSpecs(),
         LayerParamSpec(
           name: '层次贝叶斯共轭后验 (0梯度)',
-          shapeLabel: '3-Tier Dirichlet + Markov',
+          shapeLabel: '3-Tier Dirichlet · EMA NLL ${bayes.emaNll.toStringAsFixed(2)}',
           params: bayes.visitedIds.length,
           trainable: true,
-          l2Norm: bayes.emaNll,
+          l2Norm: bayes.bayesUpdates.toDouble(),
         ),
         LayerParamSpec(
           name: '个人潜状态 z_user (0梯度)',

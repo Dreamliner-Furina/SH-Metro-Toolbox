@@ -158,6 +158,13 @@ class _LayerSpecRow extends StatelessWidget {
     final frac = (layer.params / totalParams).clamp(0.01, 1.0);
     final accent = layer.trainable ? const Color(0xFF10B981) : const Color(0xFF38BDF8);
 
+    final isZeroGrad = layer.name.contains('0梯度') || layer.shapeLabel.contains('ANP') || layer.shapeLabel.contains('Dirichlet');
+    final isBayes = layer.shapeLabel.contains('Dirichlet');
+    final badgeText = !layer.trainable ? '冻结基座' : (isZeroGrad ? '无梯度个人' : 'LoRA/个人');
+    final statText = isBayes
+        ? '${layer.params} 站 · ${layer.l2Norm.toInt()} 次更新'
+        : '${layer.params} · L2=${layer.l2Norm.toStringAsFixed(1)}';
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -170,7 +177,7 @@ class _LayerSpecRow extends StatelessWidget {
                 borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
-                layer.trainable ? 'LoRA/个人' : '冻结基座',
+                badgeText,
                 style: AppText.caption.copyWith(color: accent, fontSize: 9.5, fontWeight: FontWeight.w700),
               ),
             ),
@@ -184,7 +191,7 @@ class _LayerSpecRow extends StatelessWidget {
               ),
             ),
             Text(
-              '${layer.params} · ‖W‖=${layer.l2Norm.toStringAsFixed(1)}',
+              statText,
               style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: c.label2),
             ),
           ],
@@ -256,7 +263,7 @@ class _AttentionHeatmapGrid extends StatelessWidget {
                     const Color(0xFF0EA5E9),
                     0.12 + intensity * 0.72,
                   )!;
-                  final textCol = intensity > 0.55 ? const Color(0xFFFFFFFF) : c.label;
+                  final textCol = intensity > (c.isDark ? 0.50 : 0.62) ? const Color(0xFFFFFFFF) : c.label;
                   final ageStr = i < agesDays.length
                       ? (agesDays[i] < 1.0 ? '${(agesDays[i] * 24).toStringAsFixed(0)}h' : '${agesDays[i].toStringAsFixed(0)}d')
                       : '';
@@ -400,31 +407,33 @@ class PredictionObserverCard extends StatelessWidget {
             ),
           ],
 
-          const SizedBox(height: Gap.x3),
-          // Copy-Gate fusion bar (Global vs Personal Pointer)
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('通用基座 $globalPct%', style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: const Color(0xFF818CF8))),
-              Text('个人指针 $gatePct%', style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: const Color(0xFF10B981))),
-            ],
-          ),
-          const SizedBox(height: 4),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: Row(
+          if (obs.sourceLabel != 'RULE_ONLY') ...[
+            const SizedBox(height: Gap.x3),
+            // Repeat-Explore fusion bar (Explore Head vs Personal Repeat Pointer)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Expanded(
-                  flex: math.max(1, ((1.0 - obs.copyGate) * 1000).round()),
-                  child: Container(height: 6, color: const Color(0xFF818CF8)),
-                ),
-                Expanded(
-                  flex: math.max(1, (obs.copyGate * 1000).round()),
-                  child: Container(height: 6, color: const Color(0xFF10B981)),
-                ),
+                Text('探索头 $globalPct%', style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: const Color(0xFF818CF8))),
+                Text('重访指针 $gatePct%', style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: const Color(0xFF10B981))),
               ],
             ),
-          ),
+            const SizedBox(height: 4),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: math.max(1, ((1.0 - obs.copyGate) * 1000).round()),
+                    child: Container(height: 6, color: const Color(0xFF818CF8)),
+                  ),
+                  Expanded(
+                    flex: math.max(1, (obs.copyGate * 1000).round()),
+                    child: Container(height: 6, color: const Color(0xFF10B981)),
+                  ),
+                ],
+              ),
+            ),
+          ],
 
           const SizedBox(height: Gap.x3),
           // Top-K candidate table
