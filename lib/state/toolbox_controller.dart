@@ -13,6 +13,7 @@ import '../data/engine/commute_engine.dart';
 import '../data/fleet/fleet_database.dart';
 import '../data/models/models.dart';
 import '../data/network/metro_network.dart';
+import '../widgets/core.dart' show Haptic;
 
 class ToolboxController extends ChangeNotifier {
   ToolboxController._(this.network, this.fullMap, this._file) : engine = CommuteEngine(network, fullMap);
@@ -29,6 +30,7 @@ class ToolboxController extends ChangeNotifier {
 
   @override
   void notifyListeners() {
+    Haptic.enabled = _state.preferences.hapticEnabled;
     appearance.value = (_state.preferences.colorScheme, _state.preferences.relayPalette);
     super.notifyListeners();
   }
@@ -76,6 +78,7 @@ class ToolboxController extends ChangeNotifier {
   CommuteEvaluationSummary evaluate({int? rides, double? fare}) => engine.evaluate(_state, rides: rides, fare: fare);
   PriceHikeComparison? priceHikeComparison() => engine.priceHikeComparison(_state);
   PurchasedPassUsageSummary purchasedPassSummary() => engine.purchasedPassSummary(_state);
+  RideMilestoneSummary rideMilestoneSummary() => engine.rideMilestoneSummary(_state);
   MetroFootprintSummary footprintSummary() => engine.footprintSummary(_state.checkedInSegments.toSet());
   (List<String>, List<String>) currentPassFootprint() => engine.footprintFromRides(_state.rideLogs);
 
@@ -83,6 +86,10 @@ class ToolboxController extends ChangeNotifier {
 
   void setColorScheme(AppColorSchemeMode m) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(colorScheme: m)));
   void setPalette(RelayAccentPalette p) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(relayPalette: p)));
+  void setTrainLivery(TrainLiveryPreference l) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(trainLivery: l)));
+  void setShowHomeTrivia(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(showHomeTrivia: v)));
+  void setHapticEnabled(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(hapticEnabled: v)));
+  void setAutoPopAfterRideLog(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(autoPopAfterRideLog: v)));
 
   // MARK: - 快速票价
 

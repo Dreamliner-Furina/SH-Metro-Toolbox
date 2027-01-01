@@ -94,22 +94,50 @@ enum RelayGridStyle {
   final String raw;
 }
 
+enum TrainLiveryPreference {
+  line1('line1', '1号线 · 申通红'),
+  line2('line2', '2号线 · 翡翠绿');
+
+  const TrainLiveryPreference(this.raw, this.title);
+  final String raw;
+  final String title;
+}
+
 class AppPreferences {
   const AppPreferences({
     this.colorScheme = AppColorSchemeMode.system,
     this.relayPalette = RelayAccentPalette.signalBlue,
     this.gridStyle = RelayGridStyle.standard,
+    this.trainLivery = TrainLiveryPreference.line1,
+    this.showHomeTrivia = true,
+    this.hapticEnabled = true,
+    this.autoPopAfterRideLog = true,
   });
 
   final AppColorSchemeMode colorScheme;
   final RelayAccentPalette relayPalette;
   final RelayGridStyle gridStyle; // 新 UI 不再读取，仅为兼容旧备份保留
+  final TrainLiveryPreference trainLivery;
+  final bool showHomeTrivia;
+  final bool hapticEnabled;
+  final bool autoPopAfterRideLog;
 
-  AppPreferences copyWith({AppColorSchemeMode? colorScheme, RelayAccentPalette? relayPalette}) =>
+  AppPreferences copyWith({
+    AppColorSchemeMode? colorScheme,
+    RelayAccentPalette? relayPalette,
+    TrainLiveryPreference? trainLivery,
+    bool? showHomeTrivia,
+    bool? hapticEnabled,
+    bool? autoPopAfterRideLog,
+  }) =>
       AppPreferences(
         colorScheme: colorScheme ?? this.colorScheme,
         relayPalette: relayPalette ?? this.relayPalette,
         gridStyle: gridStyle,
+        trainLivery: trainLivery ?? this.trainLivery,
+        showHomeTrivia: showHomeTrivia ?? this.showHomeTrivia,
+        hapticEnabled: hapticEnabled ?? this.hapticEnabled,
+        autoPopAfterRideLog: autoPopAfterRideLog ?? this.autoPopAfterRideLog,
       );
 
   Map<String, dynamic> toJson() => {
@@ -117,6 +145,10 @@ class AppPreferences {
         'colorScheme': colorScheme.raw,
         'relayPalette': relayPalette.raw,
         'gridStyle': gridStyle.raw,
+        'trainLivery': trainLivery.raw,
+        'showHomeTrivia': showHomeTrivia,
+        'hapticEnabled': hapticEnabled,
+        'autoPopAfterRideLog': autoPopAfterRideLog,
       };
 
   factory AppPreferences.fromJson(Object? raw) {
@@ -125,6 +157,10 @@ class AppPreferences {
       colorScheme: _enumBy(AppColorSchemeMode.values, (e) => e.raw, j['colorScheme'], AppColorSchemeMode.system),
       relayPalette: _enumBy(RelayAccentPalette.values, (e) => e.raw, j['relayPalette'], RelayAccentPalette.signalBlue),
       gridStyle: _enumBy(RelayGridStyle.values, (e) => e.raw, j['gridStyle'], RelayGridStyle.standard),
+      trainLivery: _enumBy(TrainLiveryPreference.values, (e) => e.raw, j['trainLivery'], TrainLiveryPreference.line1),
+      showHomeTrivia: _bool(j['showHomeTrivia'], true),
+      hapticEnabled: _bool(j['hapticEnabled'], true),
+      autoPopAfterRideLog: _bool(j['autoPopAfterRideLog'], true),
     );
   }
 }

@@ -12,7 +12,8 @@ import '../../widgets/core.dart';
 
 /// 首次录入前，一列现代上海地铁列车驶过陆家嘴高架；轻点可发车并切换 1/2 号线涂装进站。
 class MetroScene extends StatefulWidget {
-  const MetroScene({super.key});
+  const MetroScene({super.key, this.initialLivery = 0});
+  final int initialLivery;
 
   @override
   State<MetroScene> createState() => _MetroSceneState();
@@ -32,7 +33,15 @@ class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
   );
   late final AnimationController _ambient = AnimationController(vsync: this, duration: const Duration(milliseconds: 9000));
   bool _departing = false;
-  int _liveryIndex = 0;
+  late int _liveryIndex = widget.initialLivery % _liveries.length;
+
+  @override
+  void didUpdateWidget(MetroScene old) {
+    super.didUpdateWidget(old);
+    if (old.initialLivery != widget.initialLivery) {
+      _liveryIndex = widget.initialLivery % _liveries.length;
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -367,9 +376,10 @@ class _SceneAtmospherePainter extends CustomPainter {
 
 /// 已购次卡时的精简轨道进度条：一列迷你列车随使用进度沿轨道行进。
 class MiniMetroRail extends StatelessWidget {
-  const MiniMetroRail({super.key, required this.progress, required this.color});
+  const MiniMetroRail({super.key, required this.progress, required this.color, this.useGreenLivery = false});
   final double progress;
   final Color color;
+  final bool useGreenLivery;
 
   @override
   Widget build(BuildContext context) {
@@ -411,7 +421,7 @@ class MiniMetroRail extends StatelessWidget {
                 width: trainW,
                 height: 12,
                 child: Image.asset(
-                  'assets/scenes/train_side.png',
+                  useGreenLivery ? 'assets/scenes/train_side_green.png' : 'assets/scenes/train_side.png',
                   fit: BoxFit.contain,
                   filterQuality: FilterQuality.medium,
                   errorBuilder: (_, _, _) => Container(

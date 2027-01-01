@@ -58,6 +58,67 @@ class SettingsPage extends StatelessWidget {
                   );
                 },
               ),
+              const SizedBox(height: Gap.x4),
+              Text('首页列车默认涂装', style: AppText.subhead.copyWith(color: c.label2)),
+              const SizedBox(height: Gap.x2),
+              Segmented<TrainLiveryPreference>(
+                segments: [for (final l in TrainLiveryPreference.values) (l, l.title)],
+                value: prefs.trainLivery,
+                onChanged: ctl.setTrainLivery,
+              ),
+              const SizedBox(height: Gap.x2),
+              ToggleRow(
+                title: '首页展示轨交小百科',
+                subtitle: '在首页底部显示上海轨交冷知识卡片',
+                value: prefs.showHomeTrivia,
+                onChanged: ctl.setShowHomeTrivia,
+              ),
+            ],
+          ),
+        ),
+        const SectionLabel('交互与通勤习惯'),
+        AppCard(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x2),
+          child: Column(
+            children: [
+              ToggleRow(
+                title: '触感反馈',
+                subtitle: '按钮、滑块与打卡时的震动反馈',
+                value: prefs.hapticEnabled,
+                onChanged: ctl.setHapticEnabled,
+              ),
+              Container(height: 0.5, color: c.separator),
+              ToggleRow(
+                title: '登记乘车后自动返回',
+                subtitle: '提交乘车记录后自动回到首页或票价页',
+                value: prefs.autoPopAfterRideLog,
+                onChanged: ctl.setAutoPopAfterRideLog,
+              ),
+              Container(height: 0.5, color: c.separator),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('月度参考乘车次数', style: AppText.body.copyWith(color: c.label)),
+                          Text('同步用于票价页月度估算与次卡精算', style: AppText.footnote.copyWith(color: c.label2)),
+                        ],
+                      ),
+                    ),
+                    RollingNumber('${ctl.state.monthlyRides}', style: AppText.num(17), color: c.label),
+                    Text(' 次', style: AppText.footnote.copyWith(color: c.label2)),
+                    const SizedBox(width: Gap.x1),
+                    Stepper(
+                      onChanged: (d) => ctl.setMonthlyRides(ctl.state.monthlyRides + d * 2),
+                      canDec: ctl.state.monthlyRides > 2,
+                      canInc: ctl.state.monthlyRides < 148,
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -112,9 +173,10 @@ class _Swatch extends StatelessWidget {
       onTap: onTap,
       scale: 0.9,
       semanticLabel: palette.title,
-      child: SizedBox(
-        width: 64,
+      child: Center(
         child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             AnimatedContainer(
               duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 320),

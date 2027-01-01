@@ -3,7 +3,6 @@
 
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
@@ -76,7 +75,7 @@ class _AppPageState extends State<AppPage> {
             slivers: [
               SliverToBoxAdapter(child: SizedBox(height: widget.showBack ? barH : top + 8)),
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(side + Gap.page + 4, Gap.x1, side + (widget.showBack ? Gap.page : 68), Gap.x4),
+                padding: EdgeInsets.fromLTRB(side + Gap.page + 2, Gap.x1, side + (widget.showBack ? Gap.page : 68), Gap.x4),
                 sliver: SliverToBoxAdapter(
                   child: ValueListenableBuilder<double>(
                     valueListenable: _collapse,
@@ -117,43 +116,40 @@ class _AppPageState extends State<AppPage> {
               ),
             ],
           ),
-          // 顶栏：滚动后浮现毛玻璃遮罩 + 错峰收拢标题，防止下方文字与按钮撞字。
+          // 顶栏：柔和无边渐隐遮罩 + 错峰收拢标题（无生硬横线、无硬切阴影，避免下方内容撞字）。
           Positioned(
             left: 0,
             right: 0,
             top: 0,
-            height: barH,
+            height: barH + 18,
             child: ValueListenableBuilder<double>(
               valueListenable: _collapse,
               builder: (_, t, _) {
-                final smallOpacity = ((t - 0.50) / 0.50).clamp(0.0, 1.0);
-                final barAlpha = (t * 1.15).clamp(0.0, 1.0);
+                final smallOpacity = ((t - 0.52) / 0.48).clamp(0.0, 1.0);
+                final scrimOpacity = (t * 1.1).clamp(0.0, 1.0);
                 return Stack(
                   children: [
-                    if (barAlpha > 0.01)
+                    if (scrimOpacity > 0.01)
                       IgnorePointer(
-                        child: ClipRect(
-                          child: BackdropFilter(
-                            filter: ui.ImageFilter.blur(
-                              sigmaX: context.reduceMotion ? 0 : 18 * barAlpha,
-                              sigmaY: context.reduceMotion ? 0 : 18 * barAlpha,
-                            ),
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: c.canvas.withValues(alpha: (context.reduceMotion ? 0.98 : 0.84) * barAlpha),
-                                border: Border(
-                                  bottom: BorderSide(color: c.separator.withValues(alpha: 0.7 * smallOpacity), width: 0.5),
-                                ),
+                        child: Opacity(
+                          opacity: scrimOpacity,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [c.canvas, c.canvas.withValues(alpha: 0.94), c.canvas.withValues(alpha: 0)],
+                                stops: const [0, 0.72, 1],
                               ),
-                              child: const SizedBox.expand(),
                             ),
+                            child: const SizedBox.expand(),
                           ),
                         ),
                       ),
                     Positioned(
-                      left: side + Gap.x2,
-                      right: side + Gap.x2,
-                      bottom: 4,
+                      left: side + Gap.page - 2,
+                      right: side + Gap.page - 2,
+                      top: top + 4,
                       height: 48,
                       child: Row(
                         children: [

@@ -8,6 +8,24 @@ import '../fleet/fleet_database.dart';
 import '../models/models.dart';
 import '../network/metro_network.dart';
 
+class RideMilestoneSummary {
+  const RideMilestoneSummary({
+    required this.totalRides,
+    required this.totalDistanceKm,
+    required this.visitedStationCount,
+    required this.riddenLineNames,
+    required this.currentMonthSpend,
+  });
+  final int totalRides;
+  final double totalDistanceKm;
+  final int visitedStationCount;
+  final List<String> riddenLineNames;
+  final double currentMonthSpend;
+
+  double get monthDiscountProgress => (currentMonthSpend / 90.0).clamp(0.0, 1.0);
+  bool get monthDiscountTriggered => currentMonthSpend >= 90.0;
+}
+
 class PassCostResult {
   const PassCostResult(this.total, this.metroCost, this.busCost, this.overflowMetroCost);
   final double total;
@@ -299,6 +317,47 @@ class CommuteEngine {
     );
   }
 
+  /// 无次卡状态下的乘车里程碑汇总（总次数、总里程、覆盖站/线、当月满 90 元 9 折累计进度）。
+  RideMilestoneSummary rideMilestoneSummary(MetroPersistedData d, [int? now]) {
+    final (stations, lines) = footprintFromRides(d.rideLogs);
+    final refDate = localDate(now ?? nowMillis());
+    final monthKey = refDate.year * 100 + refDate.month;
+    var totalKm = 0.0;
+    var monthSpend = 0.0;
+    for (final ride in d.rideLogs) {
+      final segs = fullMap.segmentsForRide(
+        originName: ride.originName,
+        destName: ride.destName,
+        actualLineNames: ride.actualLineNames,
+        viaStationNames: ride.viaStationNames,
+      );
+      if (segs.isNotEmpty) {
+        for (final s in segs) {
+          totalKm += s.distanceKm;
+        }
+      } else {
+        final o = network.stationID(ride.originName);
+        final t = network.stationID(ride.destName);
+        if (o != null && t != null) {
+          totalKm += network.shortestRoute(o, t)?.distanceKm ?? 0.0;
+        }
+      }
+      final ld = localDate(ride.date);
+      if (ld.year * 100 + ld.month == monthKey) {
+        final rawMetro = math.max(3, ride.singleFare).toDouble();
+        final bSaved = ride.hasBusBefore ? math.min(1.0, rawMetro) : 0.0;
+        monthSpend += math.max(0.0, rawMetro - bSaved);
+      }
+    }
+    return RideMilestoneSummary(
+      totalRides: d.rideLogs.length,
+      totalDistanceKm: totalKm,
+      visitedStationCount: stations.length,
+      riddenLineNames: lines,
+      currentMonthSpend: monthSpend,
+    );
+  }
+
   // MARK: - 全路网足迹与乘车同步
 
   MetroFootprintSummary footprintSummary(Set<String> checked) {
@@ -470,7 +529,6 @@ class CommuteEngine {
       checked.addAll(rideSegmentKeys(inbound));
     }
     return d.copyWith(
-      purchasedPass: d.purchasedPass.isRegistered ? d.purchasedPass : d.purchasedPass.copyWith(isRegistered: true),
       rideLogs: _byDateDesc(rides),
       checkedInSegments: _sortedKeys(checked),
     );
@@ -495,7 +553,6 @@ class CommuteEngine {
     final checked = {...d.checkedInSegments, ...rideSegmentKeys(next)};
     return (
       d.copyWith(
-        purchasedPass: d.purchasedPass.isRegistered ? d.purchasedPass : d.purchasedPass.copyWith(isRegistered: true),
         rideLogs: _byDateDesc([next, ...d.rideLogs]),
         checkedInSegments: _sortedKeys(checked),
       ),

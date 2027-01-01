@@ -28,10 +28,14 @@ class HomePage extends StatelessWidget {
     final ctl = ToolboxScope.of(context);
     final d = ctl.state;
     final pass = d.purchasedPass;
+    final prefs = d.preferences;
+    final useGreenLivery = prefs.trainLivery == TrainLiveryPreference.line2;
     final s = ctl.purchasedPassSummary();
+    final ms = ctl.rideMilestoneSummary();
     final fp = ctl.footprintSummary();
     final c = context.c;
     final last = d.rideLogs.isNotEmpty ? d.rideLogs.first : null;
+    final hasMilestonesOnly = !pass.isRegistered && d.rideLogs.isNotEmpty;
     final statusColor = switch (pass.statusText()) {
       '生效中' => c.success,
       '已过期' => c.danger,
@@ -43,15 +47,20 @@ class HomePage extends StatelessWidget {
       bottomInset: bottomInset,
       actions: [SettingsAction(onTap: () => pushPage(context, (_) => const SettingsPage()))],
       children: [
-        if (!pass.isRegistered)
+        if (!pass.isRegistered && !hasMilestonesOnly)
           AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
                   children: [
-                    GlyphIcon(G.fare, size: 24, color: c.accentText),
-                    const SizedBox(width: Gap.x2),
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(11) as OutlinedBorder),
+                      child: Center(child: GlyphIcon(G.fare, size: 20, color: c.accentText)),
+                    ),
+                    const SizedBox(width: Gap.x3),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -64,7 +73,7 @@ class HomePage extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: Gap.x3),
-                const MetroScene(),
+                MetroScene(initialLivery: useGreenLivery ? 1 : 0),
                 const SizedBox(height: Gap.x4),
                 MorphButton(
                   label: '录入次卡',
@@ -73,6 +82,135 @@ class HomePage extends StatelessWidget {
                     await openPassEditor(context);
                     return false;
                   },
+                ),
+              ],
+            ),
+          )
+        else if (hasMilestonesOnly)
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(10) as OutlinedBorder),
+                      child: Center(child: GlyphIcon(G.route, size: 18, color: c.accentText)),
+                    ),
+                    const SizedBox(width: Gap.x3),
+                    Expanded(
+                      child: Text('乘车里程碑', style: AppText.station.copyWith(color: c.label)),
+                    ),
+                    Text('普通刷卡模式', style: AppText.caption.copyWith(color: c.label2)),
+                  ],
+                ),
+                const SizedBox(height: Gap.x4),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('累计记录里程', style: AppText.caption.copyWith(color: c.label2)),
+                          const SizedBox(height: 4),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              RollingNumber(ms.totalDistanceKm.toStringAsFixed(1), style: AppText.num(42), color: c.label),
+                              Text(' km', style: AppText.footnote.copyWith(color: c.label2)),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text('已记录乘车', style: AppText.caption.copyWith(color: c.label2)),
+                        const SizedBox(height: 4),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            RollingNumber('${ms.totalRides}', style: AppText.num(28), color: c.label),
+                            Text(' 次', style: AppText.footnote.copyWith(color: c.label2)),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Gap.x3),
+                MiniMetroRail(
+                  progress: ms.monthDiscountProgress,
+                  color: ms.monthDiscountTriggered ? c.success : c.accent,
+                  useGreenLivery: useGreenLivery,
+                ),
+                const SizedBox(height: Gap.x2),
+                _ProgressLine(
+                  label: '本月满 90 元 9 折',
+                  value: ms.monthDiscountProgress,
+                  trailing: ms.monthDiscountTriggered ? '已享 9 折' : '¥${formatYuan(ms.currentMonthSpend)} / ¥90',
+                  color: ms.monthDiscountTriggered ? c.success : c.accent,
+                ),
+                const SizedBox(height: Gap.x4),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: Metric(
+                          label: '累计常规实付',
+                          value: formatYuan(s.normalTotalWithBus),
+                          unit: '元',
+                          caption: (s.beforeTransferSaved + s.afterTransferSaved + s.monthDiscountSaved) > 0.05
+                              ? '优惠已省 ¥${formatYuan(s.beforeTransferSaved + s.afterTransferSaved + s.monthDiscountSaved)}'
+                              : '含 9 折与公交换乘',
+                        ),
+                      ),
+                      const SizedBox(width: Gap.x2),
+                      Expanded(
+                        child: Metric(
+                          label: '足迹覆盖',
+                          value: '${ms.visitedStationCount}',
+                          unit: '站',
+                          caption: '乘坐过 ${ms.riddenLineNames.length} 条线路',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (ms.riddenLineNames.isNotEmpty) ...[
+                  const SizedBox(height: Gap.x3),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      for (final n in ms.riddenLineNames.take(12))
+                        if (ctl.fullMap.lineID(n) case final int id)
+                          LineBadge(
+                            label: ctl.fullMap.line(id)!.shortName,
+                            color: Color(ctl.fullMap.line(id)!.colorArgb),
+                            size: LineBadgeSize.small,
+                          ),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: Gap.x3),
+                Container(height: 0.5, color: c.separator),
+                const SizedBox(height: Gap.x2),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text('已购电子计次票？添加后新记录自动计次', style: AppText.footnote.copyWith(color: c.label2)),
+                    ),
+                    const SizedBox(width: Gap.x2),
+                    PillButton(label: '添加次卡', glyph: G.plus, onTap: () => openPassEditor(context)),
+                  ],
                 ),
               ],
             ),
@@ -155,7 +293,7 @@ class HomePage extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: Gap.x3),
-                MiniMetroRail(progress: s.ridesProgress, color: c.accent),
+                MiniMetroRail(progress: s.ridesProgress, color: c.accent, useGreenLivery: useGreenLivery),
                 const SizedBox(height: Gap.x2),
                 _ProgressLine(
                   label: '次数消耗',
@@ -172,31 +310,34 @@ class HomePage extends StatelessWidget {
                   color: s.isBrokenEven ? c.success : c.warning,
                 ),
                 const SizedBox(height: Gap.x4),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Metric(
-                        label: '次卡支出',
-                        value: formatYuan(s.passTotalWithBus),
-                        unit: '元',
-                        caption: s.usedRides > 0
-                            ? '已折合 ¥${(s.passPrice / s.usedRides).toStringAsFixed(2)}/次'
-                            : (s.hasBusTransfers ? '含公交 ¥${formatYuan(s.passBusCashCost)}' : '纯地铁次卡成本'),
+                IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(
+                        child: Metric(
+                          label: '次卡支出',
+                          value: formatYuan(s.passTotalWithBus),
+                          unit: '元',
+                          caption: s.usedRides > 0
+                              ? '已折合 ¥${(s.passPrice / s.usedRides).toStringAsFixed(2)}/次'
+                              : (s.hasBusTransfers ? '含公交 ¥${formatYuan(s.passBusCashCost)}' : '纯地铁次卡成本'),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: Gap.x2),
-                    Expanded(
-                      child: Metric(
-                        label: s.isBrokenEven ? '已回本，净省' : '常规刷卡等值',
-                        value: formatYuan(s.isBrokenEven ? s.netSavingsVsPass : s.effectivePassRecovered),
-                        unit: '元',
-                        color: s.isBrokenEven ? c.success : null,
-                        caption: s.isBrokenEven
-                            ? '对比常规刷卡'
-                            : '距回本 ¥${formatYuan((s.passPrice - s.effectivePassRecovered).clamp(0, 9999))}',
+                      const SizedBox(width: Gap.x2),
+                      Expanded(
+                        child: Metric(
+                          label: s.isBrokenEven ? '已回本，净省' : '常规刷卡等值',
+                          value: formatYuan(s.isBrokenEven ? s.netSavingsVsPass : s.effectivePassRecovered),
+                          unit: '元',
+                          color: s.isBrokenEven ? c.success : null,
+                          caption: s.isBrokenEven
+                              ? '对比常规刷卡'
+                              : '距回本 ¥${formatYuan((s.passPrice - s.effectivePassRecovered).clamp(0, 9999))}',
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: Gap.x3),
                 _PassPaceBanner(
@@ -210,7 +351,7 @@ class HomePage extends StatelessWidget {
         const SizedBox(height: Gap.x3),
         MorphButton(
           label: '登记乘车',
-          tone: pass.isRegistered ? ButtonTone.primary : ButtonTone.secondary,
+          tone: (pass.isRegistered || hasMilestonesOnly) ? ButtonTone.primary : ButtonTone.secondary,
           glyph: G.plus,
           onPressed: () async {
             await pushPage(context, (_) => const RideLogPage());
@@ -218,7 +359,16 @@ class HomePage extends StatelessWidget {
           },
         ),
         if (last != null) ...[
-          const SectionLabel('最近行程'),
+          SectionLabel(
+            '最近行程',
+            trailing: Pressable(
+              onTap: () => pushPage(context, (_) => const RideLogPage()),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                child: Text('全部 ${d.rideLogs.length} 笔 ›', style: AppText.footnote.copyWith(color: c.accentText)),
+              ),
+            ),
+          ),
           AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -309,8 +459,10 @@ class HomePage extends StatelessWidget {
             ],
           ),
         ),
-        const SectionLabel('轨交小百科'),
-        const _TriviaCard(),
+        if (prefs.showHomeTrivia) ...[
+          const SectionLabel('轨交小百科'),
+          const _TriviaCard(),
+        ],
       ],
     );
   }

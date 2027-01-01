@@ -155,36 +155,47 @@ class _MapPageState extends State<MapPage> {
               const SizedBox(height: Gap.x2),
               ProgressTrack(value: fp.segmentProgress, color: c.success),
               const SizedBox(height: Gap.x3),
-              Row(
-                children: [
-                  Expanded(
-                    child: Metric(label: '已点亮区段', value: '${fp.checkedSegmentCount}', unit: '/ ${fp.totalSegmentCount}'),
-                  ),
-                  const SizedBox(width: Gap.x2),
-                  Expanded(
-                    child: Metric(label: '已打卡里程', value: fp.checkedDistanceKm.toStringAsFixed(1), unit: 'km'),
-                  ),
-                ],
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: Metric(label: '已点亮区段', value: '${fp.checkedSegmentCount}', unit: '/ ${fp.totalSegmentCount}'),
+                    ),
+                    const SizedBox(width: Gap.x2),
+                    Expanded(
+                      child: Metric(label: '已打卡里程', value: fp.checkedDistanceKm.toStringAsFixed(1), unit: 'km'),
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: Gap.x2),
-              Row(
-                children: [
-                  Expanded(
-                    child: Pressable(
-                      onTap: () => _showVisited(context, fp.visitedStationIDs),
-                      child: Metric(label: '已到达站点 ›', value: '${fp.visitedStationIDs.length}', unit: '/ ${fm.stations.length}'),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      child: Pressable(
+                        onTap: () => _showVisited(context, fp.visitedStationIDs),
+                        child: Metric(
+                          label: '已到达站点 ›',
+                          value: '${fp.visitedStationIDs.length}',
+                          unit: '/ ${fm.stations.length}',
+                          caption: '点按查看已达清单',
+                        ),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: Gap.x2),
-                  Expanded(
-                    child: Metric(
-                      label: '已乘坐线路',
-                      value: '${fp.riddenLineIDs.length}',
-                      unit: '/ ${fm.lines.length}',
-                      caption: '全线贯通 ${fp.completedLineIDs.length} 条',
+                    const SizedBox(width: Gap.x2),
+                    Expanded(
+                      child: Metric(
+                        label: '已乘坐线路',
+                        value: '${fp.riddenLineIDs.length}',
+                        unit: '/ ${fm.lines.length}',
+                        caption: '全线贯通 ${fp.completedLineIDs.length} 条',
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),

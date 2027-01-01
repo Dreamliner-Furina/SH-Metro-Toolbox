@@ -150,21 +150,35 @@ class _FleetPageState extends State<FleetPage> {
             const SizedBox(height: Gap.x2),
             Row(
               children: [
-                for (final (f, label) in const [
+                for (final (i, item) in const [
                   (_CatalogFilter.all, '全部'),
                   (_CatalogFilter.uncollected, '未集齐'),
                   (_CatalogFilter.collected, '已打卡'),
-                ]) ...[
-                  PillButton(
-                    label: label,
-                    tone: _filter == f ? ButtonTone.primary : ButtonTone.secondary,
-                    onTap: () => setState(() => _filter = f),
+                ].indexed) ...[
+                  if (i > 0) const SizedBox(width: Gap.x2),
+                  Pressable(
+                    onTap: () => setState(() => _filter = item.$1),
+                    child: Container(
+                      height: 34,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      alignment: Alignment.center,
+                      decoration: ShapeDecoration(
+                        color: _filter == item.$1 ? c.accent : c.accentSoft,
+                        shape: squircle(17) as OutlinedBorder,
+                      ),
+                      child: Text(
+                        item.$2,
+                        style: AppText.subhead.copyWith(
+                          color: _filter == item.$1 ? c.onAccent : c.accentText,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                   ),
-                  const SizedBox(width: Gap.x2),
                 ],
               ],
             ),
-            const SizedBox(height: Gap.x2),
+            const SizedBox(height: Gap.x3),
             () {
               final raw = MetroFleetDatabase.seriesByLine[_lineFilter]!;
               final filtered = switch (_filter) {
@@ -449,27 +463,8 @@ class _SeriesCard extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(series.features, style: AppText.body.copyWith(color: c.label)),
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: Gap.x3, vertical: Gap.x2),
-                decoration: ShapeDecoration(color: c.elev2, shape: squircle(12) as OutlinedBorder),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: GlyphIcon(G.sparkle, size: 13, color: c.accentText),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        MetroTrivia.decodeModelTip(series.modelCode, series.formation),
-                        style: AppText.footnote.copyWith(color: c.label2, height: 1.45),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              const SizedBox(height: 10),
+              _ModelDetailAccordion(series: series, lineColor: col),
               const SizedBox(height: 12),
               ProgressTrack(value: done / series.trainNumbers.length, color: col),
             ] else
@@ -586,6 +581,144 @@ class _SeriesCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ModelDetailAccordion extends StatefulWidget {
+  const _ModelDetailAccordion({required this.series, required this.lineColor});
+  final MetroTrainSeries series;
+  final Color lineColor;
+
+  @override
+  State<_ModelDetailAccordion> createState() => _ModelDetailAccordionState();
+}
+
+class _ModelDetailAccordionState extends State<_ModelDetailAccordion> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final s = widget.series;
+    final tech = MetroTrivia.modelTechProfile(
+      modelCode: s.modelCode,
+      lineName: s.lineName,
+      formation: s.formation,
+      maxSpeedKmh: s.maxSpeedKmh,
+      introYear: s.introYear,
+    );
+    final dur = context.reduceMotion ? Duration.zero : Motion.slow;
+
+    return Container(
+      decoration: ShapeDecoration(color: c.elev2, shape: squircle(14) as OutlinedBorder),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Semantics(
+            expanded: _open,
+            button: true,
+            child: Pressable(
+              onTap: () => setState(() => _open = !_open),
+              scale: 0.99,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Gap.x3, vertical: 11),
+                child: Row(
+                  children: [
+                    GlyphIcon(G.sparkle, size: 15, color: lineTextTone(widget.lineColor, c)),
+                    const SizedBox(width: Gap.x2),
+                    Expanded(
+                      child: Text(
+                        '车型技术档案 · ${_open ? '收起' : '点按展开更多细节'}',
+                        style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    AnimatedRotation(
+                      turns: _open ? 0.5 : 0.0,
+                      duration: dur,
+                      curve: Motion.standard,
+                      child: GlyphIcon(G.chevronDown, size: 16, color: c.label2),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          AnimatedSize(
+            duration: dur,
+            curve: Motion.emphasized,
+            alignment: Alignment.topCenter,
+            child: !_open
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(Gap.x3, 0, Gap.x3, Gap.x3),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(height: 0.5, color: c.separator),
+                        const SizedBox(height: Gap.x2),
+                        _SpecRow('制造厂商', s.manufacturer),
+                        if (s.legacyCode != null) _SpecRow('旧代号 / 平台', s.legacyCode!),
+                        _SpecRow('投运年份', s.introYear),
+                        _SpecRow('车号区间', '${s.rangeLabel}（共 ${s.trainNumbers.length} 列）'),
+                        _SpecRow('供电方式', tech.power),
+                        _SpecRow('车体规格', tech.body),
+                        _SpecRow('信号与驾驶', tech.driving),
+                        const SizedBox(height: Gap.x2),
+                        Container(
+                          padding: const EdgeInsets.all(Gap.x2 + 2),
+                          decoration: ShapeDecoration(color: c.elev1, shape: squircle(10) as OutlinedBorder),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                MetroTrivia.decodeModelTip(s.modelCode, s.formation),
+                                style: AppText.footnote.copyWith(color: c.label, height: 1.45),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                '车迷看点：${tech.spotting}',
+                                style: AppText.footnote.copyWith(color: c.label2, height: 1.45),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SpecRow extends StatelessWidget {
+  const _SpecRow(this.label, this.value);
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 88,
+            child: Text(label, style: AppText.footnote.copyWith(color: c.label2)),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: AppText.footnote.copyWith(color: c.label, fontWeight: FontWeight.w500),
+            ),
+          ),
+        ],
       ),
     );
   }

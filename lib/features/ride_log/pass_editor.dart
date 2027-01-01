@@ -10,10 +10,12 @@ import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
 
-Future<void> openPassEditor(BuildContext context) => openSheet<void>(context, (_) => const _PassEditor());
+Future<void> openPassEditor(BuildContext context, {int? initialRides}) =>
+    openSheet<void>(context, (_) => _PassEditor(initialRides: initialRides));
 
 class _PassEditor extends StatefulWidget {
-  const _PassEditor();
+  const _PassEditor({this.initialRides});
+  final int? initialRides;
   @override
   State<_PassEditor> createState() => _PassEditorState();
 }
@@ -24,15 +26,20 @@ class _PassEditorState extends State<_PassEditor> {
   late DateTime _act;
   late int _days;
   bool _startFresh = false;
+  late bool _resetPrePassLogs;
 
   @override
   void initState() {
     super.initState();
-    final p = ToolboxScope.read(context).state.purchasedPass;
-    _rides = p.totalRides;
-    _price = p.price;
+    final state = ToolboxScope.read(context).state;
+    final p = state.purchasedPass;
+    final preset = !p.isRegistered ? widget.initialRides : null;
+    _rides = preset ?? p.totalRides;
+    _price = preset != null ? PurchasedMetroPass.suggestedPrice(preset) : p.price;
     _act = p.isRegistered ? p.activationLocalDate : DateTime.now();
     _days = p.validDays;
+    // 无卡期间已有里程碑记录时，默认新卡从 0 开始重新计次，后续新登记自动计入次卡。
+    _resetPrePassLogs = !p.isRegistered && state.rideLogs.isNotEmpty;
   }
 
   @override
@@ -133,6 +140,14 @@ class _PassEditorState extends State<_PassEditor> {
                 value: _startFresh,
                 onChanged: (v) => setState(() => _startFresh = v),
               ),
+            ] else if (ctl.state.rideLogs.isNotEmpty) ...[
+              const SizedBox(height: Gap.x3),
+              ToggleRow(
+                title: '从新卡开始重新计次',
+                subtitle: '清空无卡期间的 ${ctl.state.rideLogs.length} 笔记录（已点亮路网足迹保留），后续新乘车将同步计入此卡',
+                value: _resetPrePassLogs,
+                onChanged: (v) => setState(() => _resetPrePassLogs = v),
+              ),
             ],
             const SizedBox(height: Gap.x4),
             MorphButton(
@@ -145,8 +160,8 @@ class _PassEditorState extends State<_PassEditor> {
                   price: _price,
                   activationDateMillis: _act.millisecondsSinceEpoch,
                   validDays: _days,
-                  resetRideLogs: _startFresh,
-                  archivePreviousFirst: _startFresh,
+                  resetRideLogs: registered ? _startFresh : _resetPrePassLogs,
+                  archivePreviousFirst: registered && _startFresh,
                 );
                 await Future<void>.delayed(const Duration(milliseconds: 520));
                 if (context.mounted) Navigator.of(context).pop();

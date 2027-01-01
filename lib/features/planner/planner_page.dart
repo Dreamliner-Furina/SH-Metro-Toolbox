@@ -11,6 +11,7 @@ import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
 import '../common/station_picker.dart';
+import '../ride_log/pass_editor.dart';
 
 class PlannerPage extends StatelessWidget {
   const PlannerPage({super.key});
@@ -25,6 +26,16 @@ class PlannerPage extends StatelessWidget {
     final fare = ctl.passEffectiveFare();
     final maxTotal = ev.plans.map((p) => p.total).reduce((a, b) => a > b ? a : b);
 
+    List<(String, Color)> linesOf(String stationName) {
+      final sid = ctl.fullMap.stationID(stationName);
+      final st = sid == null ? null : ctl.fullMap.station(sid);
+      if (st == null) return const [];
+      return [
+        for (final lid in st.lineIDs)
+          if (ctl.fullMap.line(lid) case final l?) (l.shortName, Color(l.colorArgb)),
+      ];
+    }
+
     return AppPage(
       title: '次卡精算',
       showBack: true,
@@ -34,7 +45,17 @@ class PlannerPage extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('每月最省方案', style: AppText.plate.copyWith(color: c.label2)),
+              Row(
+                children: [
+                  Expanded(child: Text('每月最省方案', style: AppText.plate.copyWith(color: c.label2))),
+                  if (ev.bestPlan.tier case final tier?)
+                    PillButton(
+                      label: '按此录卡',
+                      glyph: G.plus,
+                      onTap: () => openPassEditor(context, initialRides: tier.rides),
+                    ),
+                ],
+              ),
               const SizedBox(height: 6),
               AnimatedSwitcher(
                 duration: context.reduceMotion ? Duration.zero : Motion.slow,
@@ -102,6 +123,8 @@ class PlannerPage extends StatelessWidget {
                             embedded: true,
                             origin: d.passOriginName,
                             dest: d.passDestName,
+                            originLines: linesOf(d.passOriginName),
+                            destLines: linesOf(d.passDestName),
                             onPickOrigin: () async {
                               final s = await pickStation(context, title: '选择出发站', current: d.passOriginName);
                               if (s != null) ctl.setPassOrigin(s);

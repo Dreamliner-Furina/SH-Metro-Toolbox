@@ -23,9 +23,10 @@ class RideLogPage extends StatelessWidget {
     final d = ctl.state;
     final c = context.c;
     final perRide = ctl.purchasedPassSummary().perRideNormalMetro;
+    final hasPass = d.purchasedPass.isRegistered;
     return AppPage(
       title: '登记乘车',
-      subtitle: '自动同步线路足迹与回本进度',
+      subtitle: hasPass ? '自动同步次卡扣次、回本进度与全路网' : '自动同步乘车里程碑与全路网足迹',
       showBack: true,
       children: [
         RideForm(
@@ -33,7 +34,7 @@ class RideLogPage extends StatelessWidget {
           initialDest: initialDest ?? (d.rideLogs.isNotEmpty ? d.rideLogs.first.destName : d.calcDestName),
           initialOffset: fareOffset,
           submitLabel: '确认登记',
-          onSubmit: (r, roundTrip) {
+          onSubmit: (r, roundTrip) async {
             ctl.addRideRecord(
               originName: r.originName,
               destName: r.destName,
@@ -47,6 +48,12 @@ class RideLogPage extends StatelessWidget {
               viaStationNames: r.viaStationNames,
             );
             context.toast(roundTrip ? '已登记往返两程，并同步全路网' : '已登记 ${r.originName} → ${r.destName}，并同步全路网');
+            if (d.preferences.autoPopAfterRideLog) {
+              if (!context.reduceMotion) {
+                await Future<void>.delayed(const Duration(milliseconds: 360));
+              }
+              if (context.mounted) Navigator.of(context).maybePop();
+            }
           },
         ),
         SectionLabel(
@@ -202,7 +209,7 @@ class _EditRideSheet extends StatelessWidget {
           initialDest: ride.destName,
           submitLabel: '保存修改',
           allowRoundTrip: false,
-          onSubmit: (r, _) {
+          onSubmit: (r, _) async {
             ctl.updateRideRecord(r);
             Navigator.of(context).pop();
             context.toast('已更新记录');
@@ -231,7 +238,7 @@ class RideForm extends StatefulWidget {
   final String initialDest;
   final String submitLabel;
   final bool allowRoundTrip;
-  final void Function(PassRideRecord ride, bool roundTrip) onSubmit;
+  final Future<void> Function(PassRideRecord ride, bool roundTrip) onSubmit;
 
   @override
   State<RideForm> createState() => _RideFormState();
@@ -273,12 +280,24 @@ class _RideFormState extends State<RideForm> {
     final fare = ((r?.fare2026 ?? widget.initial?.singleFare ?? 6) + _offset).clamp(3, 30);
     final ordered = fm.orderLinesForTrip(_lines.toList(), _o, _t, _via);
 
+    List<(String, Color)> linesOf(String stationName) {
+      final sid = fm.stationID(stationName);
+      final st = sid == null ? null : fm.station(sid);
+      if (st == null) return const [];
+      return [
+        for (final lid in st.lineIDs)
+          if (fm.line(lid) case final l?) (l.shortName, Color(l.colorArgb)),
+      ];
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         StationPair(
           origin: _o,
           dest: _t,
+          originLines: linesOf(_o),
+          destLines: linesOf(_t),
           onPickOrigin: () async {
             final s = await pickStation(context, title: '选择出发站', current: _o);
             if (s != null && mounted) {
@@ -480,7 +499,7 @@ class _RideFormState extends State<RideForm> {
           label: '${widget.submitLabel}（+${_roundTrip ? 2 : 1} 次）',
           glyph: G.check,
           successLabel: '已登记',
-          onPressed: () {
+          onPressed: () async {
             if (_o == _t) {
               context.toast('起止站不能相同', kind: ToastKind.error);
               return false;
@@ -508,7 +527,7 @@ class _RideFormState extends State<RideForm> {
                     actualLineNames: ordered,
                     viaStationNames: _via,
                   );
-            widget.onSubmit(ride, _roundTrip);
+            await widget.onSubmit(ride, _roundTrip);
             return true;
           },
         ),

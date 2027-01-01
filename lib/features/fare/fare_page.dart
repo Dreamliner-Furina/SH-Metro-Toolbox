@@ -71,7 +71,7 @@ class FarePage extends StatelessWidget {
           )
         else ...[
           AppCard(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -79,12 +79,15 @@ class FarePage extends StatelessWidget {
                   children: [
                     Text('单程票价', style: AppText.plate.copyWith(color: c.label2)),
                     const Spacer(),
-                    Pressable(
-                      onTap: () => pushPage(context, (_) => const PolicyPage()),
-                      semanticLabel: '票价规则',
-                      child: SizedBox.square(
-                        dimension: Gap.hit,
-                        child: Center(child: GlyphIcon(G.info, size: 21, color: c.accentText)),
+                    Transform.translate(
+                      offset: const Offset(10, 0),
+                      child: Pressable(
+                        onTap: () => pushPage(context, (_) => const PolicyPage()),
+                        semanticLabel: '票价规则',
+                        child: SizedBox.square(
+                          dimension: Gap.hit,
+                          child: Center(child: GlyphIcon(G.info, size: 20, color: c.accentText)),
+                        ),
                       ),
                     ),
                   ],
@@ -116,21 +119,25 @@ class FarePage extends StatelessWidget {
                         ),
                       ),
                     ),
-                    Stepper(
-                      onChanged: ctl.adjustCalcFareOffset,
-                      canDec: d.calcFareOffset > -5 && fare > 3,
-                      canInc: d.calcFareOffset < 5,
+                    Transform.translate(
+                      offset: const Offset(4, 0),
+                      child: Stepper(
+                        onChanged: ctl.adjustCalcFareOffset,
+                        canDec: d.calcFareOffset > -5 && fare > 3,
+                        canInc: d.calcFareOffset < 5,
+                      ),
                     ),
                   ],
                 ),
                 const SizedBox(height: Gap.x3),
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _Fact(value: '~$estMinutes', unit: '分', label: '约在途'),
-                    _Fact(value: route.distanceKm.toStringAsFixed(1), unit: 'km', label: '最短里程'),
-                    _Fact(value: '${route.stops}', unit: '站', label: '途经'),
-                    _Fact(value: '${route.transferCount}', unit: '次', label: '换乘'),
-                    _Fact(value: '¥${route.fareOld}', unit: '', label: '调价前'),
+                    _Fact(value: '~$estMinutes', unit: '分', label: '约在途', align: CrossAxisAlignment.start),
+                    _Fact(value: route.distanceKm.toStringAsFixed(1), unit: 'km', label: '最短里程', align: CrossAxisAlignment.center),
+                    _Fact(value: '${route.stops}', unit: '站', label: '途经', align: CrossAxisAlignment.center),
+                    _Fact(value: '${route.transferCount}', unit: '次', label: '换乘', align: CrossAxisAlignment.center),
+                    _Fact(value: '¥${route.fareOld}', unit: '', label: '调价前', align: CrossAxisAlignment.end),
                   ],
                 ),
                 const TicketFold(),
@@ -180,12 +187,13 @@ class FarePage extends StatelessWidget {
                 ),
                 const SizedBox(height: 12),
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
                       child: _Cost(label: '常规刷卡', value: ref.regularPlan.total),
                     ),
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      padding: const EdgeInsets.only(left: 8, right: 8, top: 14),
                       child: GlyphIcon(G.chevron, size: 18, color: c.label3),
                     ),
                     Expanded(
@@ -286,19 +294,26 @@ class _OffsetChip extends StatelessWidget {
 }
 
 class _Fact extends StatelessWidget {
-  const _Fact({required this.value, required this.unit, required this.label});
+  const _Fact({required this.value, required this.unit, required this.label, this.align = CrossAxisAlignment.start});
   final String value;
   final String unit;
   final String label;
+  final CrossAxisAlignment align;
   @override
   Widget build(BuildContext context) {
     final c = context.c;
+    final fitAlign = switch (align) {
+      CrossAxisAlignment.end => Alignment.centerRight,
+      CrossAxisAlignment.center => Alignment.center,
+      _ => Alignment.centerLeft,
+    };
     return Expanded(
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: align,
         children: [
           FittedBox(
             fit: BoxFit.scaleDown,
+            alignment: fitAlign,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -309,10 +324,10 @@ class _Fact extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: 3),
           FittedBox(
             fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
+            alignment: fitAlign,
             child: Text(
               label,
               maxLines: 1,

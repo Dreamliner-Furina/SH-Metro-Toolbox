@@ -656,78 +656,95 @@ class StationPair extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    Widget field(String caption, String name, List<(String, Color)> lines, VoidCallback onTap, Color dot) => Pressable(
-      onTap: onTap,
-      semanticLabel: caption,
-      scale: 0.985,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 54),
-        padding: const EdgeInsets.fromLTRB(Gap.x3, Gap.x2, 60, Gap.x2),
-        child: Row(
-          children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: Gap.x3),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  AnimatedSwitcher(
-                    duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 320),
-                    switchInCurve: Motion.emphasized,
-                    transitionBuilder: (child, a) => FadeTransition(
-                      opacity: a,
-                      child: SlideTransition(
-                        position: Tween(begin: Offset(0, caption == '出发站' ? .55 : -.55), end: Offset.zero).animate(a),
-                        child: child,
+    Widget field(String caption, String name, List<(String, Color)> lines, VoidCallback onTap, Color dot, {required bool isTop}) =>
+        Pressable(
+          onTap: onTap,
+          semanticLabel: caption,
+          scale: 0.985,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  width: 30,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Positioned(
+                        top: isTop ? 26 : 0,
+                        bottom: isTop ? 0 : 26,
+                        width: 2,
+                        child: ColoredBox(color: c.separator),
                       ),
-                    ),
-                    layoutBuilder: (cur, prev) => Stack(alignment: Alignment.centerLeft, children: [...prev, ?cur]),
-                    child: Text(
-                      name,
-                      key: ValueKey(name),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppText.station.copyWith(color: c.label),
-                    ),
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+                      ),
+                    ],
                   ),
-                  if (lines.isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Wrap(
-                      spacing: 4,
-                      runSpacing: 3,
+                ),
+                const SizedBox(width: Gap.x1),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(0, Gap.x2 + 2, 56, Gap.x2 + 2),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
-                        for (final l in lines.take(5)) LineBadge(label: l.$1, color: l.$2, size: LineBadgeSize.small),
+                        AnimatedSwitcher(
+                          duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 320),
+                          switchInCurve: Motion.emphasized,
+                          transitionBuilder: (child, a) => FadeTransition(
+                            opacity: a,
+                            child: SlideTransition(
+                              position: Tween(begin: Offset(0, isTop ? .55 : -.55), end: Offset.zero).animate(a),
+                              child: child,
+                            ),
+                          ),
+                          layoutBuilder: (cur, prev) => Stack(alignment: Alignment.centerLeft, children: [...prev, ?cur]),
+                          child: Text(
+                            name,
+                            key: ValueKey(name),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppText.station.copyWith(color: c.label),
+                          ),
+                        ),
+                        if (lines.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Wrap(
+                            spacing: 4,
+                            runSpacing: 3,
+                            children: [
+                              for (final l in lines.take(5)) LineBadge(label: l.$1, color: l.$2, size: LineBadgeSize.small),
+                            ],
+                          ),
+                        ],
                       ],
                     ),
-                  ],
-                ],
-              ),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
-    );
+          ),
+        );
     final body = Stack(
       alignment: Alignment.centerRight,
       children: [
-        Positioned(left: 15, top: 28, bottom: 28, width: 2, child: ColoredBox(color: c.separator)),
         Column(
           children: [
-            field('出发站', origin, originLines, onPickOrigin, c.success),
+            field('出发站', origin, originLines, onPickOrigin, c.success, isTop: true),
             Padding(
-              padding: const EdgeInsets.only(left: 32, right: 64),
+              padding: const EdgeInsets.only(left: 34, right: 62),
               child: Container(height: 0.5, color: c.separator),
             ),
-            field('到达站', dest, destLines, onPickDest, c.danger),
+            field('到达站', dest, destLines, onPickDest, c.danger, isTop: false),
           ],
         ),
         Padding(
-          padding: const EdgeInsets.only(right: Gap.x2),
+          padding: const EdgeInsets.only(right: Gap.x1),
           child: _SwapButton(onTap: onSwap),
         ),
       ],

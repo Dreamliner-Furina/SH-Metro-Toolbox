@@ -16,10 +16,22 @@ import '../design/tokens.dart';
 // MARK: - 触感
 
 abstract final class Haptic {
-  static void tap() => HapticFeedback.selectionClick();
-  static void light() => HapticFeedback.lightImpact();
-  static void confirm() => HapticFeedback.mediumImpact();
-  static void reject() => HapticFeedback.heavyImpact();
+  static bool enabled = true;
+  static void tap() {
+    if (enabled) HapticFeedback.selectionClick();
+  }
+
+  static void light() {
+    if (enabled) HapticFeedback.lightImpact();
+  }
+
+  static void confirm() {
+    if (enabled) HapticFeedback.mediumImpact();
+  }
+
+  static void reject() {
+    if (enabled) HapticFeedback.heavyImpact();
+  }
 }
 
 // MARK: - 按压形变：prism ElasticPress（按下膨胀、拖拽拉伸）+ 缩放回弹

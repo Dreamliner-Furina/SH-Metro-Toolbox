@@ -83,7 +83,7 @@ void main() {
     expect(c.state.recentQueries.length, 2);
   });
 
-  testWidgets('票价展开站序、保留微调、提交防连点、子页反馈和取消清空', (tester) async {
+  testWidgets('票价展开站序、保留微调、提交自动返回、无卡转里程碑和取消清空', (tester) async {
     final ctl = controller();
     await start(tester, ctl);
     await tap(tester, '票价');
@@ -99,11 +99,18 @@ void main() {
     await frames(tester);
     await tester.tap(submit);
     await tester.tap(submit);
-    await frames(tester);
+    await frames(tester, 12);
     expect(ctl.state.rideLogs, hasLength(1));
     expect(ctl.state.rideLogs.single.singleFare, ctl.calcEffectiveFare());
-    expect(find.textContaining('并同步全路网'), findsOneWidget);
-    await frames(tester, 25);
+    // 无次卡时登记乘车不伪造次卡，且提交后自动返回上一页
+    expect(ctl.state.purchasedPass.isRegistered, isFalse);
+    expect(find.text('单程票价'), findsOneWidget);
+    // 回到首页应自动切换为「乘车里程碑」并提供紧凑「添加次卡」入口
+    await tap(tester, '首页');
+    expect(find.text('乘车里程碑'), findsOneWidget);
+    expect(find.text('添加次卡'), findsOneWidget);
+    // 再次进入登记页可查看记录并取消清空
+    await tap(tester, '登记乘车');
     await tester.ensureVisible(find.text('清空'));
     await frames(tester);
     await tap(tester, '清空');

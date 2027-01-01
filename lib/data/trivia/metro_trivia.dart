@@ -130,4 +130,64 @@ abstract final class MetroTrivia {
     }
     return '上海轨道交通在役特色车型，编组配置为 $formation。';
   }
+
+  /// 生成单个车型的结构化技术档案（供电制式、车体规格、自动驾驶等级与车迷看点）。
+  static ({String power, String body, String driving, String spotting}) modelTechProfile({
+    required String modelCode,
+    required String lineName,
+    required String formation,
+    required int maxSpeedKmh,
+    required String introYear,
+  }) {
+    final code = modelCode.toUpperCase();
+    final isGoA4 = const {'10号线', '14号线', '15号线', '18号线', '浦江线', '22号线'}.contains(lineName);
+    final isThirdRail = const {'16号线', '17号线'}.contains(lineName);
+
+    final String power;
+    if (code.startsWith('SMT')) {
+      power = '常导电磁悬浮 · 直线同步电机';
+    } else if (code.startsWith('CRH') || code.startsWith('JC')) {
+      power = 'AC 25kV 50Hz 铁路接触网';
+    } else if (code.startsWith('T')) {
+      power = 'DC 750V 胶轮中央导向轨供电';
+    } else if (isThirdRail) {
+      power = 'DC 1500V 第三轨接触受流';
+    } else {
+      power = 'DC 1500V 架空接触网受电弓';
+    }
+
+    final String body;
+    if (code.contains('A') && !code.startsWith('CRH')) {
+      body = 'A 型宽体铝合金车体（宽 3.0m）';
+    } else if (code.contains('C') && !code.startsWith('CRH') && !code.startsWith('JC')) {
+      body = 'C 型紧凑铝合金车体（宽 2.35–2.6m）';
+    } else if (code.startsWith('CRH') || code.startsWith('JC')) {
+      body = '市域动车组流线车体（宽 3.3m）';
+    } else if (code.startsWith('SMT')) {
+      body = '轻量化高速磁浮空气动力学车体';
+    } else if (code.startsWith('T')) {
+      body = '轻型胶轮捷运车体（APM300）';
+    } else {
+      body = '$formation 标准轨交车体';
+    }
+
+    final driving = isGoA4 ? 'GoA4 全自动无人驾驶（开放车头）' : (maxSpeedKmh >= 120 ? '高速市域信号防护（CTCS/ATO）' : 'CBTC 移动闭塞自动防护（ATO）');
+
+    final String spotting;
+    if (isGoA4) {
+      spotting = '列车取消传统封闭司机室，站在首尾车厢前端即可透过全景风挡直视隧道区间与信号灯变化。';
+    } else if (isThirdRail) {
+      spotting = '采用第三轨底部/侧部受流，车顶无传统受电弓，高架段线条显得尤为简洁流畅。';
+    } else if (code.startsWith('SMT')) {
+      spotting = '进出龙阳路与浦东机场时列车平稳悬浮离轨，高速段窗外建筑急速掠过极具科幻感。';
+    } else if (code.startsWith('CRH') || code.startsWith('JC')) {
+      spotting = '车内采用市域快线大间距座椅与宽车门兼顾设计，高速运行时隔音与平稳度接近城际动车。';
+    } else {
+      final year = int.tryParse(introYear.replaceAll(RegExp(r'[^0-9]'), '').padRight(4, '0').substring(0, 4)) ?? 2015;
+      spotting = year <= 2008
+          ? '属于上海轨交早期经典批次，车头线条与牵引逆变器启动音极具年代辨识度，深受车迷喜爱。'
+          : '采用新一代低噪牵引与动态 LCD 电子路线图，车厢照明更柔和且加减速平顺。';
+    }
+    return (power: power, body: body, driving: driving, spotting: spotting);
+  }
 }
