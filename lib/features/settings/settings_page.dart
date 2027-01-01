@@ -91,12 +91,16 @@ class _SettingsPageState extends State<SettingsPage> {
               NavRow(
                 glyph: G.chart,
                 tint: c.accentText,
-                title: '本机学习',
+                title: 'Transformer 模型',
                 subtitle: ctl.training
-                    ? '正在端侧训练…'
+                    ? 'AMIE 端侧无梯度适应运行中…'
                     : (!prefs.personalized
-                        ? '已关闭个性化选站'
-                        : (ctl.rankerReady ? '双头 Transformer · 回放已生效' : '端侧神经选站引擎与遥测图')),
+                        ? '个性化选站已关闭'
+                        : ctl.learningPaused
+                            ? '学习已暂停 · 冻结基座待命'
+                            : (ctl.amieWeights != null
+                                ? 'AMIE 混合智能引擎 · ${ctl.engineLifecycleState.label}'
+                                : '端侧神经引擎控制台与实时遥测')),
                 onTap: () => pushPage(context, (_) => const LearningPage()),
               ),
             ],

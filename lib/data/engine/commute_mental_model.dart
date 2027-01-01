@@ -3,7 +3,10 @@
 // 自动预测用户此刻最可能想前往的目的地，消除「人在滴水湖却默认人民广场、翻半天找站」的摩擦。
 
 import '../models/models.dart';
+import 'amie_hybrid_ranker.dart';
 import 'local_destination_ranker.dart';
+import 'neural_telemetry.dart';
+import 'trip_transformer_v3_ranker.dart';
 import '../network/city_station_atlas.dart';
 import '../network/metro_network.dart';
 
@@ -109,6 +112,9 @@ class CommuteMentalModel {
     int limit = 6,
     bool includeQueries = true,
     LocalDestinationRanker? ranker,
+    TripTransformerV3Ranker? v3Ranker,
+    AmieHybridRanker? amieRanker,
+    void Function(PredictionObservation)? onV3Observation,
   }) {
     final current = now ?? DateTime.now();
     final nowMs = current.millisecondsSinceEpoch;
@@ -128,7 +134,18 @@ class CommuteMentalModel {
     }
 
     final recent = history(data, network, cityId, nowMs);
-    final historic = ranker?.rank(recent, currentOrigin, nowMs) ?? historyPolicy(recent, currentOrigin, nowMs);
+    Scores historic;
+    if (cityId == 'SH' && amieRanker != null && data.preferences.personalized) {
+      final out = amieRanker.predictWithObservation(recent, currentOrigin, nowMs, neuralEnabled: data.preferences.neuralRanking);
+      historic = out.scores;
+      onV3Observation?.call(out.observation);
+    } else if (cityId == 'SH' && v3Ranker != null && data.preferences.personalized && data.preferences.neuralRanking) {
+      final out = v3Ranker.predictWithObservation(recent, currentOrigin, nowMs, neuralEnabled: true);
+      historic = out.scores;
+      onV3Observation?.call(out.observation);
+    } else {
+      historic = ranker?.rank(recent, currentOrigin, nowMs) ?? historyPolicy(recent, currentOrigin, nowMs);
+    }
     for (final e in historic.entries) {
       addScore(e.key, e.value.score, e.value.reason, e.value.priority);
     }
