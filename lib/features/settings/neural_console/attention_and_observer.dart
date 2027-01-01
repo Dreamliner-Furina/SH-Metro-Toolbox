@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../../data/engine/neural_telemetry.dart';
 import '../../../design/tokens.dart';
+import '../../../widgets/controls.dart';
 import '../../../widgets/core.dart';
 
 class AttentionExplorerCard extends StatefulWidget {
@@ -77,8 +78,8 @@ class _AttentionExplorerCardState extends State<AttentionExplorerCard> {
                 ),
                 child: Text(
                   'REAL TENSOR',
-                  style: AppText.caption2.copyWith(
-                    fontFamily: AppText.numFont,
+                  style: AppText.caption.copyWith(
+                    fontFamily: AppFonts.din,
                     color: const Color(0xFF0EA5E9),
                     fontWeight: FontWeight.w700,
                     fontSize: 9.5,
@@ -92,8 +93,8 @@ class _AttentionExplorerCardState extends State<AttentionExplorerCard> {
             Container(
               padding: const EdgeInsets.all(Gap.x3),
               decoration: BoxDecoration(
-                color: c.fill3,
-                borderRadius: BorderRadius.circular(RadiusToken.inner),
+                color: c.elev2,
+                borderRadius: BorderRadius.circular(Radii.chip),
                 border: Border.all(color: c.separator, width: 0.5),
               ),
               child: Text(
@@ -137,7 +138,7 @@ class _AttentionExplorerCardState extends State<AttentionExplorerCard> {
             const SizedBox(height: Gap.x2),
             Text(
               '注：Attention 权重仅表示当前循环步在历史记忆槽上的加权读取分布，不构成行为因果解释。',
-              style: AppText.caption2.copyWith(color: c.label3, height: 1.4),
+              style: AppText.caption.copyWith(color: c.label3, height: 1.4),
             ),
           ],
         ],
@@ -170,7 +171,7 @@ class _LayerSpecRow extends StatelessWidget {
               ),
               child: Text(
                 layer.trainable ? 'LoRA/个人' : '冻结基座',
-                style: AppText.caption2.copyWith(color: accent, fontSize: 9.5, fontWeight: FontWeight.w700),
+                style: AppText.caption.copyWith(color: accent, fontSize: 9.5, fontWeight: FontWeight.w700),
               ),
             ),
             const SizedBox(width: 6),
@@ -184,7 +185,7 @@ class _LayerSpecRow extends StatelessWidget {
             ),
             Text(
               '${layer.params} · ‖W‖=${layer.l2Norm.toStringAsFixed(1)}',
-              style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: c.label2),
+              style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: c.label2),
             ),
           ],
         ),
@@ -196,7 +197,7 @@ class _LayerSpecRow extends StatelessWidget {
                 borderRadius: BorderRadius.circular(3),
                 child: Container(
                   height: 5,
-                  color: c.fill2,
+                  color: c.elev2,
                   alignment: Alignment.centerLeft,
                   child: FractionallySizedBox(
                     widthFactor: frac,
@@ -208,7 +209,7 @@ class _LayerSpecRow extends StatelessWidget {
             const SizedBox(width: 8),
             Text(
               layer.shapeLabel,
-              style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: c.label3, fontSize: 10),
+              style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: c.label3, fontSize: 10),
             ),
           ],
         ),
@@ -251,7 +252,7 @@ class _AttentionHeatmapGrid extends StatelessWidget {
                   final w = weights[i];
                   final intensity = (w / maxW).clamp(0.0, 1.0);
                   final bg = Color.lerp(
-                    c.fill3,
+                    c.elev2,
                     const Color(0xFF0EA5E9),
                     0.12 + intensity * 0.72,
                   )!;
@@ -275,7 +276,7 @@ class _AttentionHeatmapGrid extends StatelessWidget {
                       children: [
                         Text(
                           labels[i],
-                          style: AppText.caption2.copyWith(color: textCol, fontWeight: FontWeight.w600),
+                          style: AppText.caption.copyWith(color: textCol, fontWeight: FontWeight.w600),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -285,8 +286,8 @@ class _AttentionHeatmapGrid extends StatelessWidget {
                           children: [
                             Text(
                               '${(w * 100).toStringAsFixed(0)}%',
-                              style: AppText.caption2.copyWith(
-                                fontFamily: AppText.numFont,
+                              style: AppText.caption.copyWith(
+                                fontFamily: AppFonts.din,
                                 color: textCol,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 10,
@@ -294,8 +295,8 @@ class _AttentionHeatmapGrid extends StatelessWidget {
                             ),
                             Text(
                               ageStr,
-                              style: AppText.caption2.copyWith(
-                                fontFamily: AppText.numFont,
+                              style: AppText.caption.copyWith(
+                                fontFamily: AppFonts.din,
                                 color: textCol.withValues(alpha: 0.75),
                                 fontSize: 9.5,
                               ),
@@ -361,7 +362,7 @@ class PredictionObserverCard extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       '策略 ${obs.sourceLabel} · 历史 ${obs.historyCount} 笔 · 延迟 ${obs.latencyMicros} µs',
-                      style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: c.label2),
+                      style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: c.label2),
                     ),
                   ],
                 ),
@@ -374,8 +375,8 @@ class PredictionObserverCard extends StatelessWidget {
                 ),
                 child: Text(
                   'g=$gatePct%',
-                  style: AppText.caption2.copyWith(
-                    fontFamily: AppText.numFont,
+                  style: AppText.caption.copyWith(
+                    fontFamily: AppFonts.din,
                     color: const Color(0xFF10B981),
                     fontWeight: FontWeight.w700,
                   ),
@@ -390,7 +391,7 @@ class PredictionObserverCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               decoration: BoxDecoration(
                 color: c.warning.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(RadiusToken.inner),
+                borderRadius: BorderRadius.circular(Radii.chip),
               ),
               child: Text(
                 '回退原因：${obs.fallbackReason}',
@@ -404,8 +405,8 @@ class PredictionObserverCard extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text('通用基座 $globalPct%', style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: const Color(0xFF818CF8))),
-              Text('个人指针 $gatePct%', style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: const Color(0xFF10B981))),
+              Text('通用基座 $globalPct%', style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: const Color(0xFF818CF8))),
+              Text('个人指针 $gatePct%', style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: const Color(0xFF10B981))),
             ],
           ),
           const SizedBox(height: 4),
@@ -456,7 +457,7 @@ class _CandidateRow extends StatelessWidget {
               child: Text(
                 '#$rank',
                 style: AppText.footnote.copyWith(
-                  fontFamily: AppText.numFont,
+                  fontFamily: AppFonts.din,
                   color: rank == 1 ? const Color(0xFF0EA5E9) : c.label2,
                   fontWeight: FontWeight.w700,
                 ),
@@ -482,7 +483,7 @@ class _CandidateRow extends StatelessWidget {
                       ),
                       child: Text(
                         '未见站',
-                        style: AppText.caption2.copyWith(color: const Color(0xFF818CF8), fontSize: 9.5, fontWeight: FontWeight.w700),
+                        style: AppText.caption.copyWith(color: const Color(0xFF818CF8), fontSize: 9.5, fontWeight: FontWeight.w700),
                       ),
                     ),
                   ],
@@ -492,7 +493,7 @@ class _CandidateRow extends StatelessWidget {
             Text(
               '${(item.pFinal * 100).toStringAsFixed(1)}%',
               style: AppText.subhead.copyWith(
-                fontFamily: AppText.numFont,
+                fontFamily: AppFonts.din,
                 color: rank == 1 ? const Color(0xFF0EA5E9) : c.label,
                 fontWeight: FontWeight.w700,
               ),
@@ -504,7 +505,7 @@ class _CandidateRow extends StatelessWidget {
           borderRadius: BorderRadius.circular(3),
           child: Container(
             height: 5,
-            color: c.fill2,
+            color: c.elev2,
             alignment: Alignment.centerLeft,
             child: FractionallySizedBox(
               widthFactor: barW,
@@ -515,7 +516,7 @@ class _CandidateRow extends StatelessWidget {
         const SizedBox(height: 4),
         Text(
           '基座 ${(item.pGlobal * 100).toStringAsFixed(1)}% · 指针 ${(item.pPtr * 100).toStringAsFixed(1)}% · 统计 ${(item.statMass * 100).toStringAsFixed(0)}% · 规则 ${item.ruleScore.toStringAsFixed(1)} · ${item.reason}',
-          style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: c.label2, fontSize: 10),
+          style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: c.label2, fontSize: 10),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),

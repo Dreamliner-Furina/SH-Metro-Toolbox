@@ -54,8 +54,8 @@ class AmieRoutingAndMechanicsCard extends StatelessWidget {
                 ),
                 child: Text(
                   path.code,
-                  style: AppText.caption2.copyWith(
-                    fontFamily: AppText.numFont,
+                  style: AppText.caption.copyWith(
+                    fontFamily: AppFonts.din,
                     color: pCol,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.6,
@@ -73,7 +73,7 @@ class AmieRoutingAndMechanicsCard extends StatelessWidget {
               if (amie != null)
                 Text(
                   '早退 ${(amie!.fastExitRate * 100).toStringAsFixed(0)}%',
-                  style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: const Color(0xFF10B981), fontWeight: FontWeight.w700),
+                  style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: const Color(0xFF10B981), fontWeight: FontWeight.w700),
                 ),
             ],
           ),
@@ -108,11 +108,11 @@ class AmieRoutingAndMechanicsCard extends StatelessWidget {
               children: [
                 Text(
                   'Fixed-Share 专家融合 · 贝叶斯 ${(obs.bayesWeight * 100).toStringAsFixed(0)}%',
-                  style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: const Color(0xFF10B981)),
+                  style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: const Color(0xFF10B981)),
                 ),
                 Text(
                   'AMIE-ANP ${(obs.neuralWeight * 100).toStringAsFixed(0)}%',
-                  style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: const Color(0xFF0EA5E9)),
+                  style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: const Color(0xFF0EA5E9)),
                 ),
               ],
             ),
@@ -141,7 +141,7 @@ class AmieRoutingAndMechanicsCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 color: (util.abstained ? const Color(0xFFF59E0B) : const Color(0xFF10B981)).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(RadiusToken.inner),
+                borderRadius: BorderRadius.circular(Radii.chip),
                 border: Border.all(
                   color: (util.abstained ? const Color(0xFFF59E0B) : const Color(0xFF10B981)).withValues(alpha: 0.35),
                   width: 0.6,
@@ -162,12 +162,12 @@ class AmieRoutingAndMechanicsCard extends StatelessWidget {
                       ),
                       Text(
                         'E[U]=${util.expectedUtility >= 0 ? '+${util.expectedUtility.toStringAsFixed(2)}' : util.expectedUtility.toStringAsFixed(2)}',
-                        style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: c.label, fontWeight: FontWeight.w700),
+                        style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: c.label, fontWeight: FontWeight.w700),
                       ),
                     ],
                   ),
                   const SizedBox(height: 2),
-                  Text(util.reason, style: AppText.caption2.copyWith(color: c.label2)),
+                  Text(util.reason, style: AppText.caption.copyWith(color: c.label2)),
                 ],
               ),
             ),
@@ -196,16 +196,16 @@ class AmieRoutingAndMechanicsCard extends StatelessWidget {
                       width: w,
                       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
                       decoration: BoxDecoration(
-                        color: c.fill3,
+                        color: c.elev2,
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: c.separator, width: 0.5),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(k, style: AppText.caption2.copyWith(color: c.label2, fontSize: 10)),
+                          Text(k, style: AppText.caption.copyWith(color: c.label2, fontSize: 10)),
                           const SizedBox(height: 2),
-                          Text(v, style: AppText.footnote.copyWith(fontFamily: AppText.numFont, color: col, fontWeight: FontWeight.w700)),
+                          Text(v, style: AppText.footnote.copyWith(fontFamily: AppFonts.din, color: col, fontWeight: FontWeight.w700)),
                         ],
                       ),
                     ),
@@ -250,7 +250,7 @@ class AmieLatentAndEpisodicCard extends StatelessWidget {
               ),
               Text(
                 '‖z‖₂=${(obs?.zUserNorm ?? amie?.lastZUserNorm ?? 0.0).toStringAsFixed(2)}',
-                style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: const Color(0xFF818CF8), fontWeight: FontWeight.w700),
+                style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: const Color(0xFF818CF8), fontWeight: FontWeight.w700),
               ),
             ],
           ),
@@ -285,7 +285,7 @@ class AmieLatentAndEpisodicCard extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(height: 3),
-                            Text('d$i', style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: c.label3, fontSize: 9)),
+                            Text('d$i', style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: c.label3, fontSize: 9)),
                           ],
                         ),
                       ),
@@ -327,7 +327,7 @@ class AmieLatentAndEpisodicCard extends StatelessWidget {
                       const SizedBox(width: 8),
                       Text(
                         '${(cand.pPrior * 100).toStringAsFixed(0)}%→${(cand.pBayes * 100).toStringAsFixed(0)}%',
-                        style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: c.label2),
+                        style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: c.label2),
                       ),
                     ],
                   ),
@@ -361,7 +361,7 @@ class AmieLatentAndEpisodicCard extends StatelessWidget {
                         ),
                         Text(
                           'sim=${ep.similarity.toStringAsFixed(2)}',
-                          style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: const Color(0xFF38BDF8), fontWeight: FontWeight.w700),
+                          style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: const Color(0xFF38BDF8), fontWeight: FontWeight.w700),
                         ),
                       ],
                     ),
@@ -387,7 +387,7 @@ class _DualBar extends StatelessWidget {
       borderRadius: BorderRadius.circular(2),
       child: Container(
         height: 4,
-        color: c.fill2,
+        color: c.elev2,
         alignment: Alignment.centerLeft,
         child: FractionallySizedBox(
           widthFactor: value.clamp(0.015, 1.0),
@@ -411,16 +411,16 @@ class _MiniPill extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
-          color: c.fill3,
+          color: c.elev2,
           borderRadius: BorderRadius.circular(7),
           border: Border.all(color: c.separator, width: 0.5),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: AppText.caption2.copyWith(color: c.label2, fontSize: 9.5)),
+            Text(label, style: AppText.caption.copyWith(color: c.label2, fontSize: 9.5)),
             const SizedBox(height: 2),
-            Text(value, style: AppText.footnote.copyWith(fontFamily: AppText.numFont, color: tint, fontWeight: FontWeight.w700)),
+            Text(value, style: AppText.footnote.copyWith(fontFamily: AppFonts.din, color: tint, fontWeight: FontWeight.w700)),
           ],
         ),
       ),

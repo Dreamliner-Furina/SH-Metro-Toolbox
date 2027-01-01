@@ -119,7 +119,7 @@ class _NeuralCoreHeroCardState extends State<NeuralCoreHeroCard> with SingleTick
 
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(RadiusToken.card),
+        borderRadius: BorderRadius.circular(Radii.card),
         gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [bgTop, bgBot]),
         border: Border.all(color: glow.withValues(alpha: 0.42), width: 0.8),
         boxShadow: [
@@ -127,7 +127,7 @@ class _NeuralCoreHeroCardState extends State<NeuralCoreHeroCard> with SingleTick
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(RadiusToken.card),
+        borderRadius: BorderRadius.circular(Radii.card),
         child: Padding(
           padding: const EdgeInsets.all(Gap.x4),
           child: Column(
@@ -158,8 +158,8 @@ class _NeuralCoreHeroCardState extends State<NeuralCoreHeroCard> with SingleTick
                         const SizedBox(width: 6),
                         Text(
                           widget.lifecycle.code,
-                          style: AppText.caption2.copyWith(
-                            fontFamily: AppText.numFont,
+                          style: AppText.caption.copyWith(
+                            fontFamily: AppFonts.din,
                             color: glow,
                             fontWeight: FontWeight.w700,
                             letterSpacing: 1.0,
@@ -184,7 +184,7 @@ class _NeuralCoreHeroCardState extends State<NeuralCoreHeroCard> with SingleTick
                     ),
                     child: Text(
                       '状态拓扑 · 装饰流',
-                      style: AppText.caption2.copyWith(color: const Color(0xFF93A8C7), fontSize: 10),
+                      style: AppText.caption.copyWith(color: const Color(0xFF93A8C7), fontSize: 10),
                     ),
                   ),
                 ],
@@ -215,7 +215,7 @@ class _NeuralCoreHeroCardState extends State<NeuralCoreHeroCard> with SingleTick
                 padding: const EdgeInsets.symmetric(horizontal: Gap.x3, vertical: 9),
                 decoration: BoxDecoration(
                   color: const Color(0x12FFFFFF),
-                  borderRadius: BorderRadius.circular(RadiusToken.inner),
+                  borderRadius: BorderRadius.circular(Radii.chip),
                   border: Border.all(color: const Color(0x1EFFFFFF), width: 0.6),
                 ),
                 child: Row(
@@ -262,12 +262,12 @@ class _QuickStat extends StatelessWidget {
         children: [
           Text(
             label,
-            style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: const Color(0xFF7D93B2), fontSize: 9.5, letterSpacing: 0.8),
+            style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: const Color(0xFF7D93B2), fontSize: 9.5, letterSpacing: 0.8),
           ),
           const SizedBox(height: 2),
           Text(
             value,
-            style: AppText.footnote.copyWith(fontFamily: AppText.numFont, color: tint, fontWeight: FontWeight.w700),
+            style: AppText.footnote.copyWith(fontFamily: AppFonts.din, color: tint, fontWeight: FontWeight.w700),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -530,7 +530,7 @@ class _V3TopologyPainter extends CustomPainter {
       final tp = TextPainter(
         text: TextSpan(
           text: txt,
-          style: const TextStyle(fontFamily: AppText.numFont, fontSize: 9.0, color: Color(0xFF8EA4C4), letterSpacing: 0.4),
+          style: const TextStyle(fontFamily: 'DIN', fontSize: 9.0, color: Color(0xFF8EA4C4), letterSpacing: 0.4),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
@@ -626,19 +626,19 @@ class ModelSpecDeckCard extends StatelessWidget {
                   width: colW,
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   decoration: BoxDecoration(
-                    color: c.fill3,
-                    borderRadius: BorderRadius.circular(RadiusToken.inner),
+                    color: c.elev2,
+                    borderRadius: BorderRadius.circular(Radii.chip),
                     border: Border.all(color: c.separator, width: 0.5),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(k, style: AppText.caption2.copyWith(color: c.label2)),
+                      Text(k, style: AppText.caption.copyWith(color: c.label2)),
                       const SizedBox(height: 3),
                       Text(
                         v,
                         style: AppText.footnote.copyWith(
-                          fontFamily: AppText.numFont,
+                          fontFamily: AppFonts.din,
                           color: c.label,
                           fontWeight: FontWeight.w700,
                         ),

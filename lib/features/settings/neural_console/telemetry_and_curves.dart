@@ -9,6 +9,7 @@ import '../../../data/engine/amie_hybrid_ranker.dart';
 import '../../../data/engine/neural_telemetry.dart';
 import '../../../data/engine/trip_transformer_v3_ranker.dart';
 import '../../../design/tokens.dart';
+import '../../../widgets/controls.dart';
 import '../../../widgets/core.dart';
 
 class TelemetryMatrixCard extends StatelessWidget {
@@ -135,19 +136,19 @@ class TelemetryMatrixCard extends StatelessWidget {
                   width: colW,
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   decoration: BoxDecoration(
-                    color: c.fill3,
-                    borderRadius: BorderRadius.circular(RadiusToken.inner),
+                    color: c.elev2,
+                    borderRadius: BorderRadius.circular(Radii.chip),
                     border: Border.all(color: c.separator, width: 0.5),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(k, style: AppText.caption2.copyWith(color: c.label2)),
+                      Text(k, style: AppText.caption.copyWith(color: c.label2)),
                       const SizedBox(height: 3),
                       Text(
                         v,
                         style: AppText.footnote.copyWith(
-                          fontFamily: AppText.numFont,
+                          fontFamily: AppFonts.din,
                           color: tint,
                           fontWeight: FontWeight.w700,
                         ),
@@ -247,8 +248,8 @@ class _EmptyCurvePlaceholder extends StatelessWidget {
       alignment: Alignment.center,
       padding: const EdgeInsets.all(Gap.x3),
       decoration: BoxDecoration(
-        color: c.fill3,
-        borderRadius: BorderRadius.circular(RadiusToken.inner),
+        color: c.elev2,
+        borderRadius: BorderRadius.circular(Radii.chip),
         border: Border.all(color: c.separator, width: 0.6),
       ),
       child: Text(
@@ -294,8 +295,8 @@ class _CurveLegend extends StatelessWidget {
           _LegendDot(color: const Color(0xFF94A3B8), text: '规则命中 ${(rHits * 100 / points.length).toStringAsFixed(1)}%'),
           Text(
             '净收益 ${gain >= 0 ? '+$gain' : '$gain'} 笔',
-            style: AppText.caption2.copyWith(
-              fontFamily: AppText.numFont,
+            style: AppText.caption.copyWith(
+              fontFamily: AppFonts.din,
               color: gain >= 0 ? const Color(0xFF10B981) : c.warning,
               fontWeight: FontWeight.w700,
             ),
@@ -330,7 +331,7 @@ class _LegendDot extends StatelessWidget {
       children: [
         Container(width: 8, height: 8, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
         const SizedBox(width: 5),
-        Text(text, style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: context.c.label2)),
+        Text(text, style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: context.c.label2)),
       ],
     );
   }
@@ -374,7 +375,7 @@ class _CurvePlotPainter extends CustomPainter {
 
     void drawYLabel(String text, double y) {
       final tp = TextPainter(
-        text: TextSpan(text: text, style: TextStyle(fontFamily: AppText.numFont, fontSize: 9.5, color: labelColor)),
+        text: TextSpan(text: text, style: TextStyle(fontFamily: AppFonts.din, fontSize: 9.5, color: labelColor)),
         textDirection: TextDirection.ltr,
       )..layout();
       tp.paint(canvas, Offset(padL - tp.width - 5, y - tp.height / 2));
@@ -474,7 +475,7 @@ class _CurvePlotPainter extends CustomPainter {
         ? '最近 ${latencySamples.length} 次推理'
         : '步数 1 → ${points.length}';
     final tp = TextPainter(
-      text: TextSpan(text: xLabel, style: TextStyle(fontFamily: AppText.numFont, fontSize: 9.5, color: labelColor)),
+      text: TextSpan(text: xLabel, style: TextStyle(fontFamily: AppFonts.din, fontSize: 9.5, color: labelColor)),
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(canvas, Offset(padL + plotW - tp.width, padT + plotH + 5));

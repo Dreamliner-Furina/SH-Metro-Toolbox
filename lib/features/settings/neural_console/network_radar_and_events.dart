@@ -12,6 +12,7 @@ import '../../../design/tokens.dart';
 import '../../../state/toolbox_controller.dart';
 import '../../../widgets/controls.dart';
 import '../../../widgets/core.dart';
+import '../../../widgets/page.dart';
 
 // MARK: - 7. 上海路网神经概率雷达投影
 
@@ -36,7 +37,7 @@ class MetroNetworkRadarCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF0A1220) : const Color(0xFF0E1828),
-        borderRadius: BorderRadius.circular(RadiusToken.card),
+        borderRadius: BorderRadius.circular(Radii.card),
         border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.28), width: 0.8),
       ),
       padding: const EdgeInsets.all(Gap.x3),
@@ -53,13 +54,13 @@ class MetroNetworkRadarCard extends StatelessWidget {
               ),
               Text(
                 obs == null ? '待推理' : '已映射 Top-${obs.candidates.length}',
-                style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: const Color(0xFF38BDF8)),
+                style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: const Color(0xFF38BDF8)),
               ),
             ],
           ),
           const SizedBox(height: Gap.x2),
           ClipRRect(
-            borderRadius: BorderRadius.circular(RadiusToken.inner),
+            borderRadius: BorderRadius.circular(Radii.chip),
             child: SizedBox(
               height: 210,
               child: CustomPaint(
@@ -100,7 +101,7 @@ class _RadarLegend extends StatelessWidget {
       children: [
         Container(width: 7, height: 7, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
         const SizedBox(width: 4),
-        Text(label, style: AppText.caption2.copyWith(color: const Color(0xFF9FB4D1), fontSize: 10)),
+        Text(label, style: AppText.caption.copyWith(color: const Color(0xFF9FB4D1), fontSize: 10)),
       ],
     );
   }
@@ -171,7 +172,7 @@ class _MetroRadarPainter extends CustomPainter {
       canvas.drawPath(
         path,
         Paint()
-          ..color = Color(line.colorHex).withValues(alpha: 0.24)
+          ..color = Color(int.parse('FF${line.hexColor.replaceFirst("#", "")}', radix: 16)).withValues(alpha: 0.24)
           ..strokeWidth = 1.15
           ..style = PaintingStyle.stroke,
       );
@@ -250,7 +251,7 @@ class _MetroRadarPainter extends CustomPainter {
           text: TextSpan(
             text: '${cand.stationName} ${(cand.pFinal * 100).toStringAsFixed(0)}%',
             style: TextStyle(
-              fontFamily: AppText.numFont,
+              fontFamily: AppFonts.din,
               fontSize: 9.5,
               color: const Color(0xFFF1F5F9),
               backgroundColor: const Color(0xAA070E1A),
@@ -339,7 +340,7 @@ class ModelControlDeckCard extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 '立即执行一次真实前向传播并刷新预测观察器、Attention 热力图与路网投影。',
-                style: AppText.caption2.copyWith(color: c.label2),
+                style: AppText.caption.copyWith(color: c.label2),
               ),
               const SizedBox(height: Gap.x2),
               Wrap(
@@ -460,7 +461,7 @@ class _ProbeChip extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
         decoration: BoxDecoration(
-          color: c.fill3,
+          color: c.elev2,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: const Color(0xFF0EA5E9).withValues(alpha: 0.4), width: 0.7),
         ),
@@ -520,7 +521,7 @@ class EventStreamCard extends StatelessWidget {
                     children: [
                       Text(
                         _fmtClock(visible[i].timestampMs),
-                        style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: c.label3, fontSize: 10),
+                        style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: c.label3, fontSize: 10),
                       ),
                       const SizedBox(width: 6),
                       Container(
@@ -531,8 +532,8 @@ class EventStreamCard extends StatelessWidget {
                         ),
                         child: Text(
                           visible[i].kind.tag,
-                          style: AppText.caption2.copyWith(
-                            fontFamily: AppText.numFont,
+                          style: AppText.caption.copyWith(
+                            fontFamily: AppFonts.din,
                             color: _tagColor(visible[i].kind),
                             fontSize: 9.5,
                             fontWeight: FontWeight.w700,
@@ -550,7 +551,7 @@ class EventStreamCard extends StatelessWidget {
                             ),
                             Text(
                               visible[i].detail,
-                              style: AppText.caption2.copyWith(fontFamily: AppText.numFont, color: c.label2, fontSize: 10),
+                              style: AppText.caption.copyWith(fontFamily: AppFonts.din, color: c.label2, fontSize: 10),
                             ),
                           ],
                         ),
