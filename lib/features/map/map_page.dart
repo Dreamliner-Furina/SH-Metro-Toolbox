@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../data/network/metro_network.dart';
+import '../../data/trivia/metro_trivia.dart';
 import '../../design/glyphs.dart';
 import '../../design/tokens.dart';
 import '../../state/toolbox_controller.dart';
@@ -327,7 +328,23 @@ class _MapPageState extends State<MapPage> {
                     ),
                     const SizedBox(height: Gap.x3),
                     ProgressTrack(value: pct / 100, color: lineColor),
-                    const SizedBox(height: Gap.x3),
+                    if (MetroTrivia.lineFacts[line.name] case final fact?) ...[
+                      const SizedBox(height: Gap.x2),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: GlyphIcon(G.sparkle, size: 13, color: lineTextTone(lineColor, c)),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(fact, style: AppText.footnote.copyWith(color: c.label2, height: 1.45)),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: Gap.x2),
                     AnimatedSwitcher(
                       duration: context.reduceMotion ? Duration.zero : Motion.base,
                       child: Text(
@@ -437,48 +454,86 @@ class _MapPageState extends State<MapPage> {
   }
 }
 
-class _Overview extends StatelessWidget {
+class _Overview extends StatefulWidget {
   const _Overview({required this.checked, required this.onPick});
   final Set<String> checked;
   final ValueChanged<int> onPick;
   @override
+  State<_Overview> createState() => _OverviewState();
+}
+
+class _OverviewState extends State<_Overview> {
+  bool _byProgress = false;
+
+  @override
   Widget build(BuildContext context) {
     final fm = ToolboxScope.read(context).fullMap;
     final c = context.c;
+    final ordered = [...fm.lines];
+    if (_byProgress) {
+      ordered.sort((a, b) {
+        final pb = fm.explorationPercentage(b.id, widget.checked);
+        final pa = fm.explorationPercentage(a.id, widget.checked);
+        return pb != pa ? pb.compareTo(pa) : a.id.compareTo(b.id);
+      });
+    }
     return AppCard(
       padding: const EdgeInsets.all(Gap.x3),
       child: Column(
         children: [
-          for (final l in fm.lines)
-            Pressable(
-              onTap: () => onPick(l.id),
-              scale: 0.985,
-              child: SizedBox(
-                height: 48,
-                child: Row(
-                  children: [
-                    SizedBox(
-                      width: 60,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: LineBadge(label: l.shortName, color: Color(l.colorArgb)),
-                      ),
-                    ),
-                    Expanded(
-                      child: ProgressTrack(value: fm.explorationPercentage(l.id, checked) / 100, color: Color(l.colorArgb), height: 8),
-                    ),
-                    SizedBox(
-                      width: 52,
-                      child: Text(
-                        '${fm.explorationPercentage(l.id, checked)}%',
-                        textAlign: TextAlign.right,
-                        style: AppText.num(14, weight: FontWeight.w600).copyWith(color: c.label),
-                      ),
-                    ),
-                  ],
-                ),
+          Row(
+            children: [
+              Text('24 条线路探索进度', style: AppText.subhead.copyWith(color: c.label2)),
+              const Spacer(),
+              PillButton(
+                label: _byProgress ? '按进度排序' : '按线路排序',
+                onTap: () => setState(() => _byProgress = !_byProgress),
               ),
-            ),
+            ],
+          ),
+          const SizedBox(height: Gap.x2),
+          for (final l in ordered)
+            () {
+              final p = fm.explorationPercentage(l.id, widget.checked);
+              return Pressable(
+                onTap: () => widget.onPick(l.id),
+                scale: 0.985,
+                child: SizedBox(
+                  height: 48,
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 60,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: LineBadge(label: l.shortName, color: Color(l.colorArgb)),
+                        ),
+                      ),
+                      Expanded(
+                        child: ProgressTrack(value: p / 100, color: Color(l.colorArgb), height: 8),
+                      ),
+                      SizedBox(
+                        width: 58,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            if (p == 100) ...[
+                              GlyphIcon(G.check, size: 13, color: c.success),
+                              const SizedBox(width: 2),
+                            ],
+                            Text(
+                              '$p%',
+                              textAlign: TextAlign.right,
+                              style: AppText.num(14, weight: FontWeight.w600).copyWith(color: p == 100 ? c.success : c.label),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }(),
         ],
       ),
     );

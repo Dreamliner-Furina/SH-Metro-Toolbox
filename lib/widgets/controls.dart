@@ -640,6 +640,8 @@ class StationPair extends StatelessWidget {
     required this.onPickOrigin,
     required this.onPickDest,
     required this.onSwap,
+    this.originLines = const [],
+    this.destLines = const [],
     this.embedded = false,
   });
   final String origin;
@@ -647,17 +649,19 @@ class StationPair extends StatelessWidget {
   final VoidCallback onPickOrigin;
   final VoidCallback onPickDest;
   final VoidCallback onSwap;
+  final List<(String, Color)> originLines;
+  final List<(String, Color)> destLines;
   final bool embedded;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    Widget field(String caption, String name, VoidCallback onTap, Color dot) => Pressable(
+    Widget field(String caption, String name, List<(String, Color)> lines, VoidCallback onTap, Color dot) => Pressable(
       onTap: onTap,
       semanticLabel: caption,
       scale: 0.985,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 52),
+        constraints: const BoxConstraints(minHeight: 54),
         padding: const EdgeInsets.fromLTRB(Gap.x3, Gap.x2, 60, Gap.x2),
         child: Row(
           children: [
@@ -691,6 +695,16 @@ class StationPair extends StatelessWidget {
                       style: AppText.station.copyWith(color: c.label),
                     ),
                   ),
+                  if (lines.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Wrap(
+                      spacing: 4,
+                      runSpacing: 3,
+                      children: [
+                        for (final l in lines.take(5)) LineBadge(label: l.$1, color: l.$2, size: LineBadgeSize.small),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -701,15 +715,15 @@ class StationPair extends StatelessWidget {
     final body = Stack(
       alignment: Alignment.centerRight,
       children: [
-        Positioned(left: 15, top: 26, bottom: 26, width: 2, child: ColoredBox(color: c.separator)),
+        Positioned(left: 15, top: 28, bottom: 28, width: 2, child: ColoredBox(color: c.separator)),
         Column(
           children: [
-            field('出发站', origin, onPickOrigin, c.success),
+            field('出发站', origin, originLines, onPickOrigin, c.success),
             Padding(
               padding: const EdgeInsets.only(left: 32, right: 64),
               child: Container(height: 0.5, color: c.separator),
             ),
-            field('到达站', dest, onPickDest, c.danger),
+            field('到达站', dest, destLines, onPickDest, c.danger),
           ],
         ),
         Padding(

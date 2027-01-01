@@ -1,5 +1,8 @@
-// 首页上海地铁驶过陆家嘴实景插画动效：浅色清晨 / 深色夜景双套分层视差 + 透明底列车平顺进站 + 点击发车重播。
+// 首页上海地铁驶过陆家嘴实景插画动效：
+// 浅色清晨 / 深色夜景双套分层视差 + 1号线/2号线双涂装透明底列车交替进站 +
+// 车体接触投影、前照灯光锥、受电弓电弧微光、晴空飘云与夜景浦江星光水影。
 
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
@@ -7,7 +10,7 @@ import 'package:flutter/widgets.dart';
 import '../../design/tokens.dart';
 import '../../widgets/core.dart';
 
-/// 首次录入前，一列现代上海地铁列车驶过陆家嘴高架；轻点可发车重播，减弱动态效果时直接停靠。
+/// 首次录入前，一列现代上海地铁列车驶过陆家嘴高架；轻点可发车并切换 1/2 号线涂装进站。
 class MetroScene extends StatefulWidget {
   const MetroScene({super.key});
 
@@ -16,14 +19,20 @@ class MetroScene extends StatefulWidget {
 }
 
 class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
+  static const _liveries = <(String, String, Color)>[
+    ('1号线', 'assets/scenes/train_side.png', Color(0xFFE3002A)),
+    ('2号线', 'assets/scenes/train_side_green.png', Color(0xFF88C52E)),
+  ];
+
   late final AnimationController _train = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1900),
     lowerBound: 0.0,
     upperBound: 2.0,
   );
-  late final AnimationController _ambient = AnimationController(vsync: this, duration: const Duration(milliseconds: 2600));
+  late final AnimationController _ambient = AnimationController(vsync: this, duration: const Duration(milliseconds: 9000));
   bool _departing = false;
+  int _liveryIndex = 0;
 
   @override
   void didChangeDependencies() {
@@ -36,7 +45,7 @@ class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
         _train.animateTo(1.0, duration: const Duration(milliseconds: 1900), curve: Curves.linear);
       }
       if (!_ambient.isAnimating) {
-        _ambient.repeat(reverse: true);
+        _ambient.repeat();
       }
     }
   }
@@ -52,11 +61,14 @@ class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
     if (context.reduceMotion || _departing) return;
     Haptic.light();
     setState(() => _departing = true);
-    await _train.animateTo(1.72, duration: const Duration(milliseconds: 780), curve: Curves.easeInCubic);
+    await _train.animateTo(1.75, duration: const Duration(milliseconds: 820), curve: Curves.easeInCubic);
     if (!mounted) return;
-    _train.value = 0;
-    setState(() => _departing = false);
-    await _train.animateTo(1.0, duration: const Duration(milliseconds: 1750), curve: Curves.easeOutQuart);
+    _train.value = 0.0;
+    setState(() {
+      _departing = false;
+      _liveryIndex = (_liveryIndex + 1) % _liveries.length;
+    });
+    await _train.animateTo(1.0, duration: const Duration(milliseconds: 1800), curve: Curves.linear);
   }
 
   @override
@@ -64,13 +76,14 @@ class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
     final c = context.c;
     final dark = c.isDark;
     final reduce = context.reduceMotion;
+    final livery = _liveries[_liveryIndex];
 
     return RepaintBoundary(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: reduce ? null : _replay,
         child: Semantics(
-          label: '上海地铁驶过陆家嘴高架插画，轻点可重新进站',
+          label: '上海地铁${livery.$1}列车驶过陆家嘴高架插画，轻点发车并切换涂装',
           child: ClipRSuperellipse(
             borderRadius: BorderRadius.circular(18),
             child: AspectRatio(
@@ -79,7 +92,6 @@ class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
                 builder: (context, box) {
                   final w = box.maxWidth;
                   final h = box.maxHeight;
-                  // 高架桥面精准对齐比例（与 assets/scenes/skyline_*.png 一致）
                   final deckY = h * 0.742;
                   final trainW = w * 0.64;
                   final trainH = trainW * (139 / 1040);
@@ -91,24 +103,27 @@ class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
                       final double trainX;
                       final double skyShift;
                       final double beamAlpha;
+                      final double motionSpeed;
                       if (raw <= 1.0) {
                         final p = Curves.easeOutQuart.transform(raw.clamp(0.0, 1.0));
                         trainX = lerp(-trainW * 0.92, w * 0.055, p);
                         skyShift = lerp(8.0, 0.0, p);
-                        beamAlpha = (dark ? 0.52 : 0.22) * (0.45 + 0.55 * (1 - p * 0.5));
+                        motionSpeed = (1 - p).clamp(0.0, 1.0);
+                        beamAlpha = (dark ? 0.54 : 0.22) * (0.45 + 0.55 * (1 - p * 0.5));
                       } else {
-                        final out = ((raw - 1.0) / 0.72).clamp(0.0, 1.0);
-                        trainX = lerp(w * 0.055, w + trainW * 0.12, out);
-                        skyShift = lerp(0.0, -6.0, out);
-                        beamAlpha = (dark ? 0.58 : 0.24) * (1 - out * 0.4);
+                        final out = ((raw - 1.0) / 0.75).clamp(0.0, 1.0);
+                        trainX = lerp(w * 0.055, w + trainW * 0.14, out);
+                        skyShift = lerp(0.0, -7.0, out);
+                        motionSpeed = (0.35 + 0.65 * out).clamp(0.0, 1.0);
+                        beamAlpha = (dark ? 0.60 : 0.26) * (1 - out * 0.35);
                       }
-                      final pulse = reduce ? 0.6 : _ambient.value;
+                      final phase = reduce ? 0.25 : _ambient.value;
 
                       return Stack(
                         fit: StackFit.expand,
                         children: [
                           ColoredBox(color: c.elev1),
-                          // 远景天际线 + 高架（轻微视差平移）
+                          // 1) 远景天际线 + 高架（微视差）
                           Transform.translate(
                             offset: Offset(skyShift, 0),
                             child: Transform.scale(
@@ -124,33 +139,35 @@ class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
                               ),
                             ),
                           ),
-                          // 列车头灯光束与高架微光信号灯
+                          // 2) 环境光影层：飘云 / 夜景星光与水影、高架投影、头灯光锥、信号灯与受电弓电弧
                           CustomPaint(
                             painter: _SceneAtmospherePainter(
-                              noseX: trainX + trainW * 0.985,
-                              noseY: deckY - trainH * 0.34,
+                              trainX: trainX,
+                              trainW: trainW,
+                              trainH: trainH,
                               deckY: deckY,
                               beamAlpha: beamAlpha,
-                              pulse: pulse,
+                              motionSpeed: motionSpeed,
+                              phase: phase,
                               isDark: dark,
-                              accent: c.accentText,
+                              accent: livery.$3,
                             ),
                           ),
-                          // 透明底现代上海地铁四编组列车
+                          // 3) 透明底现代上海地铁四编组列车（1/2 号线交替）
                           Positioned(
                             left: trainX,
                             top: deckY - trainH + 1.5,
                             width: trainW,
                             height: trainH,
                             child: Image.asset(
-                              'assets/scenes/train_side.png',
+                              livery.$2,
                               fit: BoxFit.contain,
                               filterQuality: FilterQuality.medium,
                               gaplessPlayback: true,
                               errorBuilder: (_, _, _) => const SizedBox.shrink(),
                             ),
                           ),
-                          // 四周柔和融边，确保无硬边框割裂感
+                          // 4) 柔和融边，确保无缝融入卡片底色
                           IgnorePointer(
                             child: DecoratedBox(
                               decoration: BoxDecoration(
@@ -163,6 +180,40 @@ class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
                               ),
                             ),
                           ),
+                          // 5) 极简涂装与交互提示角标
+                          if (!reduce)
+                            Positioned(
+                              left: 10,
+                              top: 8,
+                              child: IgnorePointer(
+                                child: AnimatedOpacity(
+                                  duration: Motion.base,
+                                  opacity: _departing ? 0.45 : 0.92,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                    decoration: ShapeDecoration(
+                                      color: (dark ? const Color(0x99161C25) : const Color(0xCCFFFFFF)),
+                                      shape: squircle(10) as OutlinedBorder,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          width: 6,
+                                          height: 6,
+                                          decoration: BoxDecoration(color: livery.$3, shape: BoxShape.circle),
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          '${livery.$1} · 轻点发车',
+                                          style: AppText.caption.copyWith(color: c.label2, fontSize: 10.5),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                         ],
                       );
                     },
@@ -179,28 +230,84 @@ class _MetroSceneState extends State<MetroScene> with TickerProviderStateMixin {
 
 class _SceneAtmospherePainter extends CustomPainter {
   _SceneAtmospherePainter({
-    required this.noseX,
-    required this.noseY,
+    required this.trainX,
+    required this.trainW,
+    required this.trainH,
     required this.deckY,
     required this.beamAlpha,
-    required this.pulse,
+    required this.motionSpeed,
+    required this.phase,
     required this.isDark,
     required this.accent,
   });
 
-  final double noseX;
-  final double noseY;
+  final double trainX;
+  final double trainW;
+  final double trainH;
   final double deckY;
   final double beamAlpha;
-  final double pulse;
+  final double motionSpeed;
+  final double phase;
   final bool isDark;
   final Color accent;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 列车前照灯光锥
+    final pulse = 0.5 + 0.5 * math.sin(phase * math.pi * 4);
+
+    // A) 天空与江面微氛围
+    if (!isDark) {
+      // 浅色清晨：两朵极轻薄云缓慢飘移
+      final cloudPaint = Paint()
+        ..color = const Color(0x55FFFFFF)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
+      final c1x = ((phase * size.width * 1.35) % (size.width + 140)) - 70;
+      final c2x = (((phase + 0.48) * size.width * 1.35) % (size.width + 160)) - 80;
+      canvas.drawOval(Rect.fromCenter(center: Offset(c1x, size.height * 0.22), width: 92, height: 18), cloudPaint);
+      canvas.drawOval(Rect.fromCenter(center: Offset(c2x, size.height * 0.31), width: 68, height: 14), cloudPaint);
+    } else {
+      // 深色夜景：微弱星点与江面波光倒影
+      final starPaint = Paint();
+      const stars = <(double, double, double)>[
+        (0.14, 0.18, 0.0),
+        (0.28, 0.24, 0.35),
+        (0.41, 0.15, 0.7),
+        (0.56, 0.22, 0.2),
+        (0.73, 0.16, 0.55),
+      ];
+      for (final s in stars) {
+        final twinkle = 0.25 + 0.75 * (0.5 + 0.5 * math.sin((phase + s.$3) * math.pi * 6));
+        starPaint.color = const Color(0xFFEAF2FF).withValues(alpha: 0.42 * twinkle);
+        canvas.drawCircle(Offset(size.width * s.$1, size.height * s.$2), 1.1, starPaint);
+      }
+      // 桥下江面柔和暖光倒影
+      final shimmerY = deckY + (size.height - deckY) * 0.45;
+      final shimmerPaint = Paint()..strokeCap = StrokeCap.round;
+      for (var i = 0; i < 4; i++) {
+        final rx = size.width * (0.58 + i * 0.09) + math.sin(phase * math.pi * 4 + i) * 3;
+        shimmerPaint
+          ..color = const Color(0xFFFFD584).withValues(alpha: 0.10 + 0.06 * pulse)
+          ..strokeWidth = 1.6;
+        canvas.drawLine(Offset(rx - 10, shimmerY + i * 3.0), Offset(rx + 10, shimmerY + i * 3.0), shimmerPaint);
+      }
+    }
+
+    // B) 列车底部高架接触投影（让车身稳稳落在轨道梁上）
+    if (trainX + trainW > -10 && trainX < size.width + 10) {
+      final shadowRect = Rect.fromLTWH(trainX + trainW * 0.03, deckY - 1.5, trainW * 0.94, 4.5);
+      canvas.drawOval(
+        shadowRect,
+        Paint()
+          ..color = (isDark ? const Color(0x99000000) : const Color(0x381A2433))
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+      );
+    }
+
+    // C) 列车前照灯光锥
+    final noseX = trainX + trainW * 0.985;
+    final noseY = deckY - trainH * 0.34;
     if (noseX > -20 && noseX < size.width + 20) {
-      final beamLen = size.width * (isDark ? 0.24 : 0.14);
+      final beamLen = size.width * (isDark ? 0.25 : 0.14);
       final cone = Path()
         ..moveTo(noseX, noseY - 1.5)
         ..lineTo(noseX + beamLen, noseY - 12)
@@ -221,12 +328,27 @@ class _SceneAtmospherePainter extends CustomPainter {
         Offset(noseX, noseY + 0.5),
         isDark ? 5.5 : 3.5,
         Paint()
-          ..color = warm.withValues(alpha: (beamAlpha * 1.35).clamp(0.0, 0.9))
+          ..color = warm.withValues(alpha: (beamAlpha * 1.35).clamp(0.0, 0.92))
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
       );
     }
 
-    // 右侧高架信号灯柔和呼吸
+    // D) 列车运行时的受电弓接触网微弱电弧火花
+    if (motionSpeed > 0.25 && ((phase * 30).floor() % 7 == 0)) {
+      final pantoX = trainX + trainW * 0.445;
+      final pantoY = deckY - trainH * 0.96;
+      if (pantoX > 0 && pantoX < size.width) {
+        canvas.drawCircle(
+          Offset(pantoX, pantoY),
+          3.2,
+          Paint()
+            ..color = const Color(0xFF9BE7FF).withValues(alpha: isDark ? 0.72 : 0.42)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+        );
+      }
+    }
+
+    // E) 右侧高架信号灯柔和呼吸
     final sigX = size.width * 0.875;
     final sigY = deckY - 10;
     final sigColor = isDark ? const Color(0xFF4ED189) : accent;
@@ -235,12 +357,12 @@ class _SceneAtmospherePainter extends CustomPainter {
       3.5 + 2.5 * pulse,
       Paint()..color = sigColor.withValues(alpha: (isDark ? 0.26 : 0.14) * (0.4 + 0.6 * pulse)),
     );
-    canvas.drawCircle(Offset(sigX, sigY), 1.8, Paint()..color = sigColor.withValues(alpha: isDark ? 0.9 : 0.7));
+    canvas.drawCircle(Offset(sigX, sigY), 1.8, Paint()..color = sigColor.withValues(alpha: isDark ? 0.9 : 0.72));
   }
 
   @override
   bool shouldRepaint(_SceneAtmospherePainter old) =>
-      old.noseX != noseX || old.pulse != pulse || old.beamAlpha != beamAlpha || old.isDark != isDark;
+      old.trainX != trainX || old.phase != phase || old.beamAlpha != beamAlpha || old.isDark != isDark || old.accent != accent;
 }
 
 /// 已购次卡时的精简轨道进度条：一列迷你列车随使用进度沿轨道行进。

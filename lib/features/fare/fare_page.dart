@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../data/models/models.dart';
 import '../../data/network/metro_network.dart';
+import '../../data/trivia/metro_trivia.dart';
 import '../../design/glyphs.dart';
 import '../../design/tokens.dart';
 import '../../state/toolbox_controller.dart';
@@ -28,8 +29,20 @@ class FarePage extends StatelessWidget {
     final route = ctl.calcRoute();
     final fare = ctl.calcEffectiveFare();
     final delta = route == null ? 0 : route.fare2026 - route.fareOld;
-    // 首页参考：按 44 次 / 月，常规刷卡 vs 45 次卡
-    final ref = ctl.engine.evaluate(d, rides: 44, fare: fare.toDouble());
+    // 月度参考联动精算页设置的月乘车次数（默认 44 次）
+    final refRides = d.monthlyRides;
+    final ref = ctl.engine.evaluate(d, rides: refRides, fare: fare.toDouble());
+    final estMinutes = route == null ? 0 : (route.distanceKm / 34.0 * 60 + route.stops * 0.55 + route.transferCount * 4.0).round().clamp(2, 240);
+
+    List<(String, Color)> linesOf(String stationName) {
+      final sid = ctl.fullMap.stationID(stationName);
+      final st = sid == null ? null : ctl.fullMap.station(sid);
+      if (st == null) return const [];
+      return [
+        for (final lid in st.lineIDs)
+          if (ctl.fullMap.line(lid) case final l?) (l.shortName, Color(l.colorArgb)),
+      ];
+    }
 
     return AppPage(
       title: '票价',
@@ -39,6 +52,8 @@ class FarePage extends StatelessWidget {
         StationPair(
           origin: d.calcOriginName,
           dest: d.calcDestName,
+          originLines: linesOf(d.calcOriginName),
+          destLines: linesOf(d.calcDestName),
           onPickOrigin: () async {
             final s = await pickStation(context, title: '选择出发站', current: d.calcOriginName);
             if (s != null) ctl.setCalcOrigin(s);
@@ -111,6 +126,7 @@ class FarePage extends StatelessWidget {
                 const SizedBox(height: Gap.x3),
                 Row(
                   children: [
+                    _Fact(value: '~$estMinutes', unit: '分', label: '约在途'),
                     _Fact(value: route.distanceKm.toStringAsFixed(1), unit: 'km', label: '最短里程'),
                     _Fact(value: '${route.stops}', unit: '站', label: '途经'),
                     _Fact(value: '${route.transferCount}', unit: '次', label: '换乘'),
@@ -119,6 +135,32 @@ class FarePage extends StatelessWidget {
                 ),
                 const TicketFold(),
                 _RouteStrip(route: route, network: ctl.network),
+                () {
+                  final virtualHits = <String>[
+                    for (final sid in route.stationIDs)
+                      if (ctl.network.station(sid)?.name case final n? when MetroTrivia.virtualTransferStations.contains(n)) n,
+                  ];
+                  if (virtualHits.isEmpty || route.transferCount == 0) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsets.only(top: Gap.x1, bottom: Gap.x2),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: Gap.x3, vertical: Gap.x2),
+                      decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(12) as OutlinedBorder),
+                      child: Row(
+                        children: [
+                          GlyphIcon(G.sparkle, size: 14, color: c.accentText),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '途经虚拟换乘站（${virtualHits.join(' / ')}）：30 分钟内出站换乘连续计费，计次票仅扣 1 次。',
+                              style: AppText.caption.copyWith(color: c.accentText, height: 1.4),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }(),
               ],
             ),
           ),
@@ -130,7 +172,7 @@ class FarePage extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Text('月度估算 · 44 次', style: AppText.subhead.copyWith(color: c.label2)),
+                      child: Text('月度估算 · $refRides 次', style: AppText.subhead.copyWith(color: c.label2)),
                     ),
                     if (ref.savingsVsRegular > .05)
                       Text('省 ¥${formatYuan(ref.savingsVsRegular)}', style: AppText.bodyStrong.copyWith(color: c.success)),
@@ -268,9 +310,14 @@ class _Fact extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 2),
-          Text(
-            label,
-            style: AppText.caption.copyWith(color: c.label3, fontWeight: FontWeight.w400),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              label,
+              maxLines: 1,
+              style: AppText.caption.copyWith(color: c.label3, fontWeight: FontWeight.w400),
+            ),
           ),
         ],
       ),
@@ -293,9 +340,16 @@ class _RouteStrip extends StatelessWidget {
       final line = network.line(s.lineID)!;
       final color = Color(line.colorArgb);
       colors.add(color);
-      final stations = route.stationIDs.skip(offset).take(s.stops + 1).map((id) => network.station(id)!.name).toList();
+      final stations = route.stationIDs.skip(offset).take(s.stops + 1).map((id) => network.station(id)!).toList();
       rows.add(
-        _Leg(key: ValueKey((route.originID, route.destinationID, s.id)), stations: stations, color: color, label: line.shortName),
+        _Leg(
+          key: ValueKey((route.originID, route.destinationID, s.id)),
+          stations: stations,
+          lineID: s.lineID,
+          network: network,
+          color: color,
+          label: line.shortName,
+        ),
       );
       offset += s.stops;
     }
@@ -366,8 +420,17 @@ class _JourneyPainter extends CustomPainter {
 }
 
 class _Leg extends StatefulWidget {
-  const _Leg({super.key, required this.stations, required this.color, required this.label});
-  final List<String> stations;
+  const _Leg({
+    super.key,
+    required this.stations,
+    required this.lineID,
+    required this.network,
+    required this.color,
+    required this.label,
+  });
+  final List<MetroStation> stations;
+  final int lineID;
+  final MetroCompactNetwork network;
   final Color color;
   final String label;
   @override
@@ -396,7 +459,7 @@ class _LegState extends State<_Leg> {
                   LineBadge(label: widget.label, color: widget.color),
                   const SizedBox(width: Gap.x2),
                   Expanded(
-                    child: Text('${stops.first} → ${stops.last}', style: AppText.subhead.copyWith(color: c.label)),
+                    child: Text('${stops.first.name} → ${stops.last.name}', style: AppText.subhead.copyWith(color: c.label)),
                   ),
                   Text('${stops.length - 1} 站', style: AppText.footnote.copyWith(color: c.label2)),
                   AnimatedRotation(
@@ -448,10 +511,16 @@ class _LegState extends State<_Leg> {
                           const SizedBox(width: Gap.x2),
                           Expanded(
                             child: Text(
-                              stops[i],
+                              stops[i].name,
                               style: AppText.subhead.copyWith(color: i == 0 || i == stops.length - 1 ? c.label : c.label2),
                             ),
                           ),
+                          for (final lid in stops[i].lineIDs.where((id) => id != widget.lineID).take(3))
+                            if (widget.network.line(lid) case final l?)
+                              Padding(
+                                padding: const EdgeInsets.only(left: 3),
+                                child: LineBadge(label: l.shortName, color: Color(l.colorArgb), size: LineBadgeSize.small),
+                              ),
                         ],
                       ),
                   ],

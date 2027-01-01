@@ -3,6 +3,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../data/models/models.dart';
+import '../../data/trivia/metro_trivia.dart';
 import '../../design/glyphs.dart';
 import '../../design/tokens.dart';
 import '../../state/toolbox_controller.dart';
@@ -178,7 +179,9 @@ class HomePage extends StatelessWidget {
                         label: '次卡支出',
                         value: formatYuan(s.passTotalWithBus),
                         unit: '元',
-                        caption: s.hasBusTransfers ? '含公交 ¥${formatYuan(s.passBusCashCost)}' : '纯地铁次卡成本',
+                        caption: s.usedRides > 0
+                            ? '已折合 ¥${(s.passPrice / s.usedRides).toStringAsFixed(2)}/次'
+                            : (s.hasBusTransfers ? '含公交 ¥${formatYuan(s.passBusCashCost)}' : '纯地铁次卡成本'),
                       ),
                     ),
                     const SizedBox(width: Gap.x2),
@@ -194,6 +197,12 @@ class HomePage extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: Gap.x3),
+                _PassPaceBanner(
+                  summary: s,
+                  isExpired: pass.isExpired(),
+                  onArchive: () => pushPage(context, (_) => const ArchivePage()),
                 ),
               ],
             ),
@@ -300,6 +309,8 @@ class HomePage extends StatelessWidget {
             ],
           ),
         ),
+        const SectionLabel('轨交小百科'),
+        const _TriviaCard(),
       ],
     );
   }
@@ -308,6 +319,142 @@ class HomePage extends StatelessWidget {
     final a = p.activationLocalDate, e = p.expirationLocalDate;
     String two(int v) => v.toString().padLeft(2, '0');
     return '${two(a.month)}.${two(a.day)}–${two(e.month)}.${two(e.day)}';
+  }
+}
+
+/// 首页已购次卡的通勤节奏提醒与满额快捷归档。
+class _PassPaceBanner extends StatelessWidget {
+  const _PassPaceBanner({required this.summary, required this.isExpired, required this.onArchive});
+  final PurchasedPassUsageSummary summary;
+  final bool isExpired;
+  final VoidCallback onArchive;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final String text;
+    final Color tone;
+    final bool showArchive;
+
+    if (summary.remainingRides == 0) {
+      text = '本次卡次数已全部用满，可生成留存纪念卡';
+      tone = c.success;
+      showArchive = true;
+    } else if (isExpired) {
+      text = '次卡已过有效期，建议归档留存以便开启新卡';
+      tone = c.warning;
+      showArchive = true;
+    } else {
+      final days = summary.remainingDays < 1 ? 1 : summary.remainingDays;
+      final perDay = summary.remainingRides / days;
+      if (perDay > 2.2) {
+        text = '节奏偏慢：余 ${summary.remainingRides} 次 / $days 天，需日均 ${perDay.toStringAsFixed(1)} 次';
+        tone = c.warning;
+      } else {
+        text = '节奏从容：未来日均约 ${perDay.toStringAsFixed(1)} 次即可用满';
+        tone = c.success;
+      }
+      showArchive = false;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: Gap.x3, vertical: Gap.x2),
+      decoration: ShapeDecoration(
+        color: tone.withValues(alpha: c.isDark ? 0.14 : 0.09),
+        shape: squircle(14) as OutlinedBorder,
+      ),
+      child: Row(
+        children: [
+          GlyphIcon(showArchive ? G.archive : G.sparkle, size: 15, color: tone),
+          const SizedBox(width: Gap.x2),
+          Expanded(
+            child: Text(text, style: AppText.footnote.copyWith(color: tone, fontWeight: FontWeight.w500)),
+          ),
+          if (showArchive) ...[
+            const SizedBox(width: Gap.x2),
+            Pressable(
+              onTap: onArchive,
+              child: Text('去留存 ›', style: AppText.footnote.copyWith(color: tone, fontWeight: FontWeight.w700)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 首页自然融入的「上海轨交小百科」卡片，按日期默认选一条，轻点可切下一条。
+class _TriviaCard extends StatefulWidget {
+  const _TriviaCard();
+  @override
+  State<_TriviaCard> createState() => _TriviaCardState();
+}
+
+class _TriviaCardState extends State<_TriviaCard> {
+  late int _index = DateTime.now().day % MetroTrivia.items.length;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    final item = MetroTrivia.items[_index];
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(8) as OutlinedBorder),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    GlyphIcon(G.sparkle, size: 12, color: c.accentText),
+                    const SizedBox(width: 4),
+                    Text(item.tag, style: AppText.caption.copyWith(color: c.accentText)),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              Pressable(
+                onTap: () => setState(() => _index = (_index + 1) % MetroTrivia.items.length),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GlyphIcon(G.repeat, size: 13, color: c.label2),
+                      const SizedBox(width: 4),
+                      Text('换一条', style: AppText.footnote.copyWith(color: c.label2)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: Gap.x2),
+          AnimatedSwitcher(
+            duration: context.reduceMotion ? Duration.zero : Motion.base,
+            transitionBuilder: (child, a) => FadeTransition(
+              opacity: a,
+              child: SlideTransition(
+                position: Tween(begin: const Offset(0, 0.12), end: Offset.zero).animate(a),
+                child: child,
+              ),
+            ),
+            child: Column(
+              key: ValueKey(_index),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(item.title, style: AppText.bodyStrong.copyWith(color: c.label)),
+                const SizedBox(height: 4),
+                Text(item.body, style: AppText.footnote.copyWith(color: c.label2, height: 1.5)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

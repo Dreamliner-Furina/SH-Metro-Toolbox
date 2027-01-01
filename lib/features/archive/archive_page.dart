@@ -56,7 +56,11 @@ class _PassKeepsake extends StatelessWidget {
     final ctl = ToolboxScope.read(context);
     final c = context.c;
     final fm = ctl.fullMap;
+    final firstLineId = pass.riddenLineNames.isEmpty ? null : fm.lineID(pass.riddenLineNames.first);
+    final accent = firstLineId != null ? Color(fm.line(firstLineId)!.colorArgb) : (pass.isBrokenEven ? c.success : c.accent);
     return AppCard(
+      accentBar: accent,
+      padding: const EdgeInsets.fromLTRB(LayoutToken.heroInset, Gap.x4, LayoutToken.heroInset, Gap.x4),
       onTap: () => pushPage(context, (_) => _KeepsakeDetail(id: pass.id)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -64,7 +68,7 @@ class _PassKeepsake extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(pass.title, style: AppText.headline.copyWith(color: c.label)),
+                child: Text(pass.title, style: AppText.station.copyWith(color: c.label)),
               ),
               Text(
                 pass.periodText,
@@ -89,10 +93,11 @@ class _PassKeepsake extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: Gap.x3),
+          const TicketFold(),
           Wrap(
             spacing: 4,
             runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               for (final n in pass.riddenLineNames)
                 if (fm.lineID(n) case final int id)

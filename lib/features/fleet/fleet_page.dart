@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../data/fleet/fleet_database.dart';
+import '../../data/trivia/metro_trivia.dart';
 import '../../design/glyphs.dart';
 import '../../design/tokens.dart';
 import '../../state/toolbox_controller.dart';
@@ -214,7 +215,19 @@ class _FleetPageState extends State<FleetPage> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
-                                    Text(r.trainNumber, style: AppText.num(18).copyWith(color: c.label)),
+                                    Row(
+                                      children: [
+                                        Text(r.trainNumber, style: AppText.num(18).copyWith(color: c.label)),
+                                        if (r.rideCount > 1) ...[
+                                          const SizedBox(width: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(6) as OutlinedBorder),
+                                            child: Text('×${r.rideCount}', style: AppText.num(11).copyWith(color: c.accentText)),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
                                     Text(
                                       r.note.isEmpty ? r.modelCode : '${r.modelCode} · ${r.note}',
                                       maxLines: 1,
@@ -436,6 +449,27 @@ class _SeriesCard extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(series.features, style: AppText.body.copyWith(color: c.label)),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: Gap.x3, vertical: Gap.x2),
+                decoration: ShapeDecoration(color: c.elev2, shape: squircle(12) as OutlinedBorder),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: GlyphIcon(G.sparkle, size: 13, color: c.accentText),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        MetroTrivia.decodeModelTip(series.modelCode, series.formation),
+                        style: AppText.footnote.copyWith(color: c.label2, height: 1.45),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 12),
               ProgressTrack(value: done / series.trainNumbers.length, color: col),
             ] else
@@ -532,6 +566,7 @@ class _SeriesCard extends StatelessWidget {
                                       number: n,
                                       color: col,
                                       checked: checkedNums.contains(n.toUpperCase()),
+                                      rideCount: ctl.trainCheckIn(n)?.rideCount ?? 0,
                                       onTap: () {
                                         if (checkedNums.contains(n.toUpperCase())) {
                                           openTrainDetail(context, n);
@@ -557,11 +592,19 @@ class _SeriesCard extends StatelessWidget {
 }
 
 class _TrainChip extends StatelessWidget {
-  const _TrainChip({required this.width, required this.number, required this.color, required this.checked, required this.onTap});
+  const _TrainChip({
+    required this.width,
+    required this.number,
+    required this.color,
+    required this.checked,
+    this.rideCount = 0,
+    required this.onTap,
+  });
   final double width;
   final String number;
   final Color color;
   final bool checked;
+  final int rideCount;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
@@ -586,10 +629,10 @@ class _TrainChip extends StatelessWidget {
                 AnimatedSize(
                   duration: context.reduceMotion ? Duration.zero : Motion.slow,
                   curve: Motion.standard,
-                  child: checked ? GlyphIcon(G.check, size: 15, color: onLineColor(color)) : const SizedBox.shrink(),
+                  child: checked ? GlyphIcon(G.check, size: 14, color: onLineColor(color)) : const SizedBox.shrink(),
                 ),
                 Text(
-                  number,
+                  rideCount > 1 ? '$number×$rideCount' : number,
                   style: AppText.num(
                     15,
                     weight: checked ? FontWeight.w700 : FontWeight.w400,

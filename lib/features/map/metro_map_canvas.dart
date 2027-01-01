@@ -37,7 +37,9 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> {
   bool _litOnly = false;
   int? _selectedStationId;
   double _scale = 1.0;
+  double _fitScale = 0.25;
   Size _lastViewport = Size.zero;
+  TapDownDetails? _doubleTapDown;
 
   @override
   void initState() {
@@ -65,8 +67,26 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> {
     final tx = (viewport.width - fm.canvasWidth * fitScale) / 2;
     final ty = (viewport.height - fm.canvasHeight * fitScale) / 2;
     _tx.value = Matrix4.diagonal3Values(fitScale, fitScale, 1.0)..setTranslationRaw(tx, ty, 0.0);
+    _fitScale = fitScale;
     _scale = fitScale;
     _initialized = true;
+  }
+
+  void _handleDoubleTap(Size viewport, MetroFullMapNetwork fm) {
+    final pos = _doubleTapDown?.localPosition ?? Offset(viewport.width / 2, viewport.height / 2);
+    if (_scale > _fitScale * 1.45) {
+      setState(() => _fitToViewport(viewport, fm));
+      return;
+    }
+    final scenePt = _tx.toScene(pos);
+    final nextScale = (_fitScale * 2.5).clamp(0.65, 1.8);
+    final tx = viewport.width / 2 - scenePt.dx * nextScale;
+    final ty = viewport.height / 2 - scenePt.dy * nextScale;
+    Haptic.tap();
+    setState(() {
+      _tx.value = Matrix4.diagonal3Values(nextScale, nextScale, 1.0)..setTranslationRaw(tx, ty, 0.0);
+      _scale = nextScale;
+    });
   }
 
   Set<int> _visitedStationIds(MetroFullMapNetwork fm) {
@@ -106,6 +126,8 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> {
     final ctl = ToolboxScope.of(context);
     final fm = ctl.fullMap;
     final c = context.c;
+    final fp = ctl.footprintSummary();
+    final visited = _visitedStationIds(fm);
     final selected = _selectedStationId == null ? null : fm.station(_selectedStationId!);
 
     final mapSurface = LayoutBuilder(
@@ -125,6 +147,8 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> {
             ColoredBox(color: c.isDark ? const Color(0xFF0E141D) : const Color(0xFFF6F8FB)),
             GestureDetector(
               onTapUp: (d) => _handleTap(d, fm),
+              onDoubleTapDown: (d) => _doubleTapDown = d,
+              onDoubleTap: () => _handleDoubleTap(viewport, fm),
               child: InteractiveViewer(
                 transformationController: _tx,
                 constrained: false,
@@ -191,15 +215,41 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> {
               ),
             ),
             // 左上返回（全屏模式）或图例提示
-            if (widget.fullScreen)
+            if (widget.fullScreen) ...[
               Positioned(
                 top: MediaQuery.paddingOf(context).top + Gap.x2,
                 left: Gap.x2,
                 child: GlassIconButton(glyph: G.back, label: '返回', onTap: () => Navigator.of(context).maybePop()),
-              )
-            else
+              ),
               Positioned(
-                top: Gap.x2,
+                left: Gap.page,
+                right: Gap.page,
+                bottom: MediaQuery.paddingOf(context).bottom + (selected != null ? 132 : Gap.x3),
+                child: IgnorePointer(
+                  child: Center(
+                    child: Glass(
+                      radius: 18,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('上海轨交足迹 ', style: AppText.caption.copyWith(color: c.label2)),
+                            Text('${(fp.segmentProgress * 100).toStringAsFixed(1)}%', style: AppText.num(14).copyWith(color: c.success)),
+                            Text(
+                              ' · ${fp.checkedSegmentCount}/${fp.totalSegmentCount} 段 · ${fp.checkedDistanceKm.toStringAsFixed(1)} km',
+                              style: AppText.caption.copyWith(color: c.label2),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ] else if (selected == null)
+              Positioned(
+                bottom: Gap.x2,
                 left: Gap.x2,
                 child: IgnorePointer(
                   child: Glass(
@@ -207,7 +257,7 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> {
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                       child: Text(
-                        '双指缩放 · 点选车站定位',
+                        '双击/双指缩放 · 点选车站',
                         style: AppText.caption.copyWith(color: c.label2),
                       ),
                     ),
@@ -231,7 +281,30 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> {
                         Row(
                           children: [
                             Expanded(
-                              child: Text(selected.name, style: AppText.station.copyWith(color: c.label)),
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      selected.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppText.station.copyWith(color: c.label),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                    decoration: ShapeDecoration(
+                                      color: (visited.contains(selected.id) ? c.success : c.label3).withValues(alpha: 0.14),
+                                      shape: squircle(8) as OutlinedBorder,
+                                    ),
+                                    child: Text(
+                                      visited.contains(selected.id) ? '已到达' : '未到达',
+                                      style: AppText.caption.copyWith(color: visited.contains(selected.id) ? c.success : c.label2),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                             Pressable(
                               onTap: () => setState(() => _selectedStationId = null),

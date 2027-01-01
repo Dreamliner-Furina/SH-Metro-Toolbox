@@ -148,11 +148,12 @@ class Glass extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    if (context.reduceMotion)
+    if (context.reduceMotion) {
       return DecoratedBox(
         decoration: BoxDecoration(color: c.elev3, borderRadius: BorderRadius.circular(radius)),
         child: child,
       );
+    }
     return LiquidGlass(
       style: LiquidGlassStyle.regular(context.colorScheme),
       borderRadius: BorderRadius.circular(radius),
