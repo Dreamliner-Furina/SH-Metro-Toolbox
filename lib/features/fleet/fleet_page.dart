@@ -10,6 +10,7 @@ import '../../data/trivia/metro_trivia.dart';
 import '../../design/glyphs.dart';
 import '../../design/tokens.dart';
 import '../../state/toolbox_controller.dart';
+import '../../data/engine/interaction_session.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
@@ -498,6 +499,7 @@ class _Gallery extends StatelessWidget {
   int count(MetroTrainSeries s) => s.trainNumbers.where((n) => checked.contains(n.toUpperCase())).length;
 
   void _inspect(BuildContext context, MetroTrainSeries series) {
+    ToolboxScope.read(context).observe(Interaction.model);
     // 统一使用 CardPageRoute，避免半透明淡出时两页文字重影，同时恢复 iOS/Android 边缘侧滑返回与 Hero 飞跃。
     pushPage<void>(context, (_) => _ModelPage(series));
   }

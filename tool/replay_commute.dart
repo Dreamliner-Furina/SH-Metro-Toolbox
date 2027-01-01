@@ -42,7 +42,7 @@ void main() {
     final times = <int>[];
     for (int n = 0; n < 120; n++) {
       final timer = Stopwatch()..start();
-      ranker.rank(history, i == 3 ? null : 'A', history.first.time + 86400000);
+      ranker.rankLegacy(history, i == 3 ? null : 'A', history.first.time + 86400000);
       times.add(timer.elapsedMicroseconds);
     }
     times.sort();
@@ -55,7 +55,7 @@ void main() {
       final origin = i == 3 ? null : t.from;
       final actual = i == 3 ? t.from : t.to;
       if (stationOrder(historyPolicy(past, origin, t.time)).firstOrNull == actual) rule++;
-      if (stationOrder(ranker.rank(past, origin, t.time)).firstOrNull == actual) deployed++;
+      if (stationOrder(ranker.rankLegacy(past, origin, t.time)).firstOrNull == actual) deployed++;
       past.insert(0, t);
       past.removeLast();
     }

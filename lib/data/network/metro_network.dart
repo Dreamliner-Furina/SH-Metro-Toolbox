@@ -224,7 +224,7 @@ class MetroCompactNetwork {
   MetroLineInfo? line(int id) => (id >= 0 && id < lines.length) ? lines[id] : null;
   int? lineID(String name) => _lineNameIndex[name];
 
-  List<MetroStation> searchStations(String query, {int? lineID}) {
+  List<MetroStation> searchStations(String query, {int? lineID, Set<String> preferred = const {}}) {
     final q = query.trim().toLowerCase().replaceAll(' ', '');
     final pool = lineID != null ? (line(lineID)?.stationIDs ?? const <int>[]) : List.generate(stations.length, (i) => i);
     if (q.isEmpty) {
@@ -267,6 +267,11 @@ class MetroCompactNetwork {
     scored.sort((a, b) {
       var c = a.$2.compareTo(b.$2);
       if (c != 0) return c;
+      // Only break fuzzy ties. Exact names, initials, and explicit line order win.
+      if (lineID == null && a.$2 >= 2 && a.$2 < 7) {
+        final x = preferred.contains(a.$1.name), y = preferred.contains(b.$1.name);
+        if (x != y) return x ? -1 : 1;
+      }
       c = b.$1.lineIDs.length.compareTo(a.$1.lineIDs.length);
       if (c != 0) return c;
       return a.$1.id.compareTo(b.$1.id);

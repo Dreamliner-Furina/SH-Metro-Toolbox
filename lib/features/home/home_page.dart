@@ -2,6 +2,7 @@
 
 import 'package:flutter/widgets.dart';
 
+import '../../data/engine/commute_mental_model.dart';
 import '../../data/models/models.dart';
 import '../../data/trivia/metro_trivia.dart';
 import '../../design/glyphs.dart';
@@ -18,11 +19,18 @@ import '../ride_log/pass_editor.dart';
 import '../ride_log/ride_log_page.dart';
 import '../settings/settings_page.dart';
 
-class HomePage extends StatelessWidget {
+class HomePage extends StatefulWidget {
   const HomePage({super.key, required this.bottomInset, required this.onJumpToMap, required this.onOpenFare});
   final double bottomInset;
   final VoidCallback onJumpToMap;
   final VoidCallback onOpenFare;
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  (int, String?)? _snapshotKey;
+  SmartDestination? _preview;
 
   @override
   Widget build(BuildContext context) {
@@ -45,23 +53,22 @@ class HomePage extends StatelessWidget {
 
     final liveLoc = ctl.liveLocation;
     final nearby = (liveLoc?.distanceMeters ?? 9999) <= 1200 ? ctl.nearestShanghaiStation : null;
-    final previous = last != null && !last.syntheticReturn && last.date > prefs.learnAfter ? last : null;
-    final nearSh =
-        nearby ??
-        (liveLoc == null &&
-                previous != null &&
-                previous.cityId == 'SH' &&
-                nowMillis() - previous.date >= 0 &&
-                nowMillis() - previous.date < 10 * 3600000
-            ? previous.destName
-            : null);
-    final quickPred = prefs.personalized && nearSh != null
-        ? ctl.predictDestinations(cityId: 'SH', origin: nearSh, limit: 1).firstOrNull
-        : null;
+    final now = nowMillis();
+    final previous = liveLoc == null && last?.cityId == 'SH' ? ctl.eligibleRides(now).firstOrNull : null;
+    final nearSh = nearby ?? (previous != null && now - previous.date < 10 * 3600000 ? previous.destName : null);
+    final key = (ctl.suggestionRevision, nearSh);
+    if (!TickerMode.valuesOf(context).enabled) {
+      _snapshotKey = null;
+      _preview = null;
+    } else if (key != _snapshotKey) {
+      _snapshotKey = key;
+      _preview = prefs.personalized && nearSh != null ? ctl.predictDestinations(origin: nearSh, limit: 1).firstOrNull : null;
+    }
+    final quickPred = _preview;
 
     return AppPage(
       title: '申通工具箱',
-      bottomInset: bottomInset,
+      bottomInset: widget.bottomInset,
       actions: [SettingsAction(onTap: () => pushPage(context, (_) => const SettingsPage()))],
       children: [
         if (ctl.saveFailed || ctl.loadError != null) ...[
@@ -95,7 +102,7 @@ class HomePage extends StatelessWidget {
                   glyph: G.route,
                   onTap: () {
                     ctl.setCalcRoute(q.originName, q.destName, q.fareOffset);
-                    onOpenFare();
+                    widget.onOpenFare();
                   },
                 );
               },
@@ -115,7 +122,7 @@ class HomePage extends StatelessWidget {
             fare: quickPred.estimatedFare,
             onPreview: () {
               ctl.setCalcRoute(nearSh, quickPred.stationName);
-              onOpenFare();
+              widget.onOpenFare();
             },
           ),
           const SizedBox(height: Gap.x3),
@@ -152,7 +159,7 @@ class HomePage extends StatelessWidget {
                   label: '查路线与票价',
                   glyph: G.route,
                   onPressed: () {
-                    onOpenFare();
+                    widget.onOpenFare();
                     return false;
                   },
                 ),
@@ -542,7 +549,7 @@ class HomePage extends StatelessWidget {
                 tint: c.success,
                 title: '线路足迹',
                 subtitle: '已点亮 ${fp.checkedSegmentCount}/${fp.totalSegmentCount} 段 · ${fp.checkedDistanceKm.toStringAsFixed(1)} km',
-                onTap: onJumpToMap,
+                onTap: widget.onJumpToMap,
               ),
               _Divider(),
               NavRow(

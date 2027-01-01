@@ -15,6 +15,7 @@ import '../data/engine/commute_engine.dart';
 import '../data/engine/commute_mental_model.dart';
 import '../data/engine/local_destination_ranker.dart';
 import '../data/engine/session_navigation.dart';
+import '../data/engine/interaction_session.dart';
 import '../data/fleet/fleet_database.dart';
 import '../data/models/models.dart';
 import '../data/network/city_station_atlas.dart';
@@ -78,6 +79,8 @@ class ToolboxController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _ranker = _seed = null;
+    clearSession();
     appearance.dispose();
     super.dispose();
   }
@@ -118,16 +121,47 @@ class ToolboxController extends ChangeNotifier {
   }
 
   final navigation = SessionNavigation();
+  final session = InteractionSession();
+
+  void observe(Interaction action) {
+    if (!learningEnabled || _disposed) return;
+    session.observe(action);
+  }
+
+  String get currentActivity {
+    if (!learningEnabled || session.activity != '查询路线') return session.activity;
+    final now = nowMillis();
+    final time = shanghaiClock(now);
+    final recent = trainingTrips
+        .where((t) {
+          final then = shanghaiClock(t.time);
+          return t.from == _state.calcOriginName && workingDay(then) == workingDay(time) && (then.hour - time.hour).abs() <= 1;
+        })
+        .take(6)
+        .toList();
+    if (recent.length >= 3 && recent.where((t) => t.to == _state.calcDestName).length * 4 >= recent.length * 3) return '疑似通勤查询';
+    return session.activity;
+  }
+
+  bool hidden(String from, String to) => _hiddenRoutes.contains((from, to));
+  int suggestionRevision = 0;
+  List<PassRideRecord> eligibleRides(int time) => CommuteMentalModel.eligibleRides(_state, network, 'SH', time);
+  String? routeHint(MetroRouteResult shortest, MetroRouteResult fewer) =>
+      CommuteMentalModel.routeHint(_state, network, shortest, fewer, nowMillis());
   final _hiddenRoutes = <(String, String)>{};
   String? fleetLine;
   String? fleetCity;
 
   void clearSession() {
+    session.clear();
+    suggestionRevision++;
     navigation.clear();
     _hiddenRoutes.clear();
+    fleetCity = fleetLine = null;
   }
 
   void hideSuggestion(String from, String to, bool hide) {
+    suggestionRevision++;
     if (hide) {
       _hiddenRoutes.add((from, to));
       if (_hiddenRoutes.length > 32) _hiddenRoutes.remove(_hiddenRoutes.first);
@@ -137,7 +171,8 @@ class ToolboxController extends ChangeNotifier {
     notifyListeners();
   }
 
-  LocalDestinationRanker? _ranker;
+  LocalDestinationRanker? _ranker, _seed;
+  late final _lineMasks = {for (final s in network.stations) s.name: s.lineIDs.fold<int>(0, (m, id) => m | (1 << id))};
   LocalDestinationRanker? get learningReport => _ranker;
   int _revision = 0;
   bool _training = false;
@@ -149,25 +184,27 @@ class ToolboxController extends ChangeNotifier {
   Future<void> get learningSettled => _worker ?? Future.value();
   List<Trip> get trainingTrips => CommuteMentalModel.history(_state, network, 'SH', nowMillis());
 
-  void _invalidateLearning() {
+  void _invalidateLearning({bool append = false}) {
+    _seed = append && learningEnabled && (_ranker?.historySize ?? 96) < 96 ? _ranker : null;
     _revision++;
     _ranker = null;
     trainingFailed = false;
     _training = learningEnabled && _state.rideLogs.length >= 8;
-    if (_training) _worker ??= Future.microtask(_learn);
+    if (_training) _worker ??= Future.delayed(const Duration(milliseconds: 24), _learn);
   }
 
-  static Future<LocalDestinationRanker> _fit(List<Trip> trips, Map<String, int> mask) =>
-      Isolate.run(() => LocalDestinationRanker.train(trips, mask));
+  static Future<LocalDestinationRanker> _fit(List<Trip> trips, Map<String, int> mask, LocalDestinationRanker? seed) =>
+      Isolate.run(() => seed?.advance(trips) ?? LocalDestinationRanker.train(trips, mask));
 
   Future<void> _learn() async {
     while (!_disposed && _training) {
       final stamp = _revision;
       final trips = trainingTrips;
       if (trips.length < 8) break;
-      final mask = {for (final s in network.stations) s.name: s.lineIDs.fold<int>(0, (m, id) => m | (1 << id))};
+      final seed = _seed;
+      _seed = null;
       try {
-        final next = await _fit(trips, mask);
+        final next = await _fit(trips, _lineMasks, seed);
         if (stamp != _revision) continue;
         if (!_disposed && learningEnabled) _ranker = next;
       } catch (_) {
@@ -176,9 +213,20 @@ class ToolboxController extends ChangeNotifier {
       }
       break;
     }
+    _seed = null;
     _worker = null;
     _training = false;
     if (!_disposed) notifyListeners();
+  }
+
+  void deleteLearningData() {
+    clearSession();
+    _commit(
+      (d) => d.copyWith(
+        recentQueries: const [],
+        preferences: d.preferences.copyWith(personalized: false, neuralRanking: false, learnAfter: nowMillis()),
+      ),
+    );
   }
 
   void restartLearning() => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(learnAfter: nowMillis())));
@@ -199,13 +247,14 @@ class ToolboxController extends ChangeNotifier {
   }
 
   /// 出行心智模型预测此刻最可能的目的地（融合时段节律、10 小时返程、历史频率衰减、同线换乘枢纽与城市枢纽）。
-  List<SmartDestination> predictDestinations({String? cityId, String? origin, DateTime? now, int limit = 6}) {
+  List<SmartDestination> predictDestinations({String? cityId, String? origin, DateTime? now, int limit = 6, bool includeQueries = true}) {
     final cid = cityId ?? 'SH';
     final orig = origin ?? (cid == 'SH' ? _state.calcOriginName : (liveLocation?.nearestStation?.name ?? ''));
     final useModel = _state.preferences.personalized && _state.preferences.neuralRanking && cid == 'SH' && now == null;
     final hidden = cid == 'SH' && now == null ? _hiddenRoutes.where((e) => e.$1 == orig).map((e) => e.$2).toSet() : <String>{};
     return CommuteMentalModel.predictDestinations(
       ranker: useModel ? _ranker : null,
+      includeQueries: includeQueries,
       data: _state,
       network: network,
       fullMap: fullMap,
@@ -675,11 +724,10 @@ class ToolboxController extends ChangeNotifier {
     if (!_state.preferences.personalized) return null;
     final amt = pending.deductedAmount;
     final candidates = <(String, String)>[
-      for (final r in _state.rideLogs.where((x) => x.cityId == pending.cityId)) (r.originName, r.destName),
+      for (final r in CommuteMentalModel.eligibleRides(_state, network, pending.cityId, pending.timestamp)) (r.originName, r.destName),
       if (pending.cityId == 'SH') ...[
-        for (final q in _state.recentQueries) (q.originName, q.destName),
         for (final p in _state.savedProfiles)
-          if (p.passInputMode == PassInputMode.station) (p.passOriginName, p.passDestName),
+          if (p.updatedAt < pending.timestamp && p.passInputMode == PassInputMode.station) (p.passOriginName, p.passDestName),
       ],
     ];
     candidates.removeWhere(
@@ -759,12 +807,27 @@ class ToolboxController extends ChangeNotifier {
 
   // MARK: - 快速票价
 
-  void setCalcOrigin(String name) => setCalcRoute(name, _state.calcDestName);
+  void setCalcOrigin(String name) => _setRoute(name, _state.calcDestName, 0, suggestible: false);
   void setCalcDest(String name) => setCalcRoute(_state.calcOriginName, name);
 
-  void setCalcRoute(String origin, String dest, [int offset = 0]) {
+  void setCalcRoute(String origin, String dest, [int offset = 0]) => _setRoute(origin, dest, offset, suggestible: true);
+  void _setRoute(String origin, String dest, int offset, {required bool suggestible}) {
     final value = offset.clamp(-5, 5);
-    final entry = RecentFareQuery(originName: origin, destName: dest, fareOffset: value);
+    final entry = RecentFareQuery(
+      originName: origin,
+      destName: dest,
+      fareOffset: value,
+      suggestible: suggestible && _state.preferences.personalized,
+    );
+    // Preserve editable history, but suppress a destination immediately
+    // replaced for the same origin. A correction is not a negative label.
+    final previous = _state.recentQueries.firstOrNull;
+    final correction =
+        previous != null &&
+        previous.originName == origin &&
+        previous.destName != dest &&
+        entry.queriedAt >= previous.queriedAt &&
+        entry.queriedAt - previous.queriedAt < 3000;
     _commit(
       (d) => d.copyWith(
         calcOriginName: origin,
@@ -772,14 +835,37 @@ class ToolboxController extends ChangeNotifier {
         calcFareOffset: value,
         recentQueries: origin == dest
             ? d.recentQueries
-            : [entry, ...d.recentQueries.where((q) => q.routeKey != entry.routeKey)].take(20).toList(),
+            : [
+                entry,
+                for (final q in d.recentQueries)
+                  if (q.routeKey != entry.routeKey) correction && identical(q, previous) ? q.revised(eligible: false) : q,
+              ].take(20).toList(),
       ),
     );
   }
 
   void swapCalcStations() => setCalcRoute(_state.calcDestName, _state.calcOriginName, _state.calcFareOffset);
-  void adjustCalcFareOffset(int delta) => setCalcRoute(_state.calcOriginName, _state.calcDestName, _state.calcFareOffset + delta);
-  void resetCalcFareOffset() => setCalcRoute(_state.calcOriginName, _state.calcDestName);
+  void adjustCalcFareOffset(int delta) {
+    final d = _state;
+    final offset = (d.calcFareOffset + delta).clamp(-5, 5);
+    // Keep the editable fare in recent lookups even on the default pair.
+    // Adjusting a price supplies no new evidence of the next destination.
+    if (!d.recentQueries.any((q) => q.originName == d.calcOriginName && q.destName == d.calcDestName)) {
+      _setRoute(d.calcOriginName, d.calcDestName, offset, suggestible: false);
+      return;
+    }
+    _commit(
+      (d) => d.copyWith(
+        calcFareOffset: offset,
+        recentQueries: [
+          for (final q in d.recentQueries)
+            if (q.originName == d.calcOriginName && q.destName == d.calcDestName) q.revised(offset: offset) else q,
+        ],
+      ),
+    );
+  }
+
+  void resetCalcFareOffset() => adjustCalcFareOffset(-_state.calcFareOffset);
 
   void applyCalcRouteToPassPlanner() => _commit(
     (d) => d.copyWith(
@@ -804,7 +890,10 @@ class ToolboxController extends ChangeNotifier {
     });
   }
 
-  void clearRecentQueries() => _commit((d) => d.copyWith(recentQueries: const []));
+  void clearRecentQueries() {
+    clearSession();
+    _commit((d) => d.copyWith(recentQueries: const []));
+  }
 
   // MARK: - 次卡精算设置、方案与快照
 
@@ -1093,7 +1182,19 @@ class ToolboxController extends ChangeNotifier {
   void restoreBackup(MetroBackup backup) {
     clearSession();
     loadError = null;
-    _commitDirect(engine.normalizeLoadedData(backup.data), ignoreLoadError: true);
+    final old = _state.preferences;
+    final data = engine.normalizeLoadedData(backup.data);
+    // Restoring an older device must not silently undo a local opt-out.
+    _commitDirect(
+      data.copyWith(
+        preferences: data.preferences.copyWith(
+          personalized: old.personalized && data.preferences.personalized,
+          neuralRanking: old.neuralRanking && data.preferences.neuralRanking,
+          learnAfter: old.learnAfter > data.preferences.learnAfter ? old.learnAfter : data.preferences.learnAfter,
+        ),
+      ),
+      ignoreLoadError: true,
+    );
     _syncNativeAutoRecordConfig();
   }
 
@@ -1136,9 +1237,18 @@ class ToolboxController extends ChangeNotifier {
         p.neuralRanking != old.neuralRanking ||
         p.personalized != old.personalized ||
         p.learnAfter != old.learnAfter;
+    final append = next.rideLogs.length > _state.rideLogs.length && p.learnAfter == old.learnAfter && !ignoreLoadError;
+    if (rebuild ||
+        next.pinnedRoutes != _state.pinnedRoutes ||
+        next.savedProfiles != _state.savedProfiles ||
+        next.recentQueries != _state.recentQueries) {
+      suggestionRevision++;
+    }
     _state = next.copyWith(lastSavedAt: nowMillis());
-    if (rebuild) _invalidateLearning();
-    if (p.personalized != old.personalized || p.neuralRanking != old.neuralRanking || p.learnAfter != old.learnAfter) clearSession();
+    if (rebuild) _invalidateLearning(append: append);
+    if (p.personalized != old.personalized || p.neuralRanking != old.neuralRanking || p.learnAfter != old.learnAfter) {
+      clearSession();
+    }
     notifyListeners();
     if (!ignoreLoadError && loadError != null) return;
     final f = _file;

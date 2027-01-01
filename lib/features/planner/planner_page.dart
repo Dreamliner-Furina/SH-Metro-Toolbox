@@ -7,6 +7,7 @@ import '../../data/models/models.dart';
 import '../../design/glyphs.dart';
 import '../../design/tokens.dart';
 import '../../state/toolbox_controller.dart';
+import '../../data/engine/interaction_session.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
@@ -135,11 +136,23 @@ class PlannerPage extends StatelessWidget {
                             originLines: linesOf(d.passOriginName),
                             destLines: linesOf(d.passDestName),
                             onPickOrigin: () async {
-                              final s = await pickStation(context, title: '选择出发站', current: d.passOriginName, isOrigin: true);
+                              final s = await pickStation(
+                                context,
+                                purpose: PickContext.planner,
+                                title: '选择出发站',
+                                current: d.passOriginName,
+                                isOrigin: true,
+                              );
                               if (s != null) ctl.setPassOrigin(s);
                             },
                             onPickDest: () async {
-                              final s = await pickStation(context, title: '选择到达站', current: d.passDestName, origin: d.passOriginName);
+                              final s = await pickStation(
+                                context,
+                                purpose: PickContext.planner,
+                                title: '选择到达站',
+                                current: d.passDestName,
+                                origin: d.passOriginName,
+                              );
                               if (s != null) ctl.setPassDest(s);
                             },
                             onSwap: ctl.swapPassStations,
@@ -417,14 +430,7 @@ class PlannerPage extends StatelessWidget {
 }
 
 class _StepRow extends StatelessWidget {
-  const _StepRow({
-    super.key,
-    required this.label,
-    required this.value,
-    required this.onStep,
-    required this.canDec,
-    required this.canInc,
-  });
+  const _StepRow({super.key, required this.label, required this.value, required this.onStep, required this.canDec, required this.canInc});
   final String label;
   final String value;
   final ValueChanged<int> onStep;

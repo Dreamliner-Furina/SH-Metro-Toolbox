@@ -2,10 +2,12 @@
 // 切换时只绘制当前页，旧页暂停时钟并保留滚动位置。
 // 四个根页保持存活（各自滚动位置不丢）。
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart';
 
 import '../data/models/models.dart';
+import '../data/engine/interaction_session.dart';
 import '../data/fleet/city_fleets.dart';
 import '../data/fleet/fleet_database.dart';
 import '../design/glyphs.dart';
@@ -113,7 +115,7 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin, Wid
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+    if (state == AppLifecycleState.hidden || state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
       _prefetchEpoch++;
       ToolboxScope.read(context).clearSession();
     }
@@ -170,30 +172,37 @@ class _ShellState extends State<_Shell> with SingleTickerProviderStateMixin, Wid
     final ctl = ToolboxScope.read(context);
     final epoch = ++_prefetchEpoch;
     if (!ctl.learningEnabled) return;
+    ctl.observe([Interaction.home, Interaction.fare, Interaction.map, Interaction.fleet][i]);
+    final generation = ctl.session.generation;
     final next = ctl.navigation.visit(_tab, i);
     if (next != 1 && next != 3) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      bool valid() =>
-          mounted &&
-          epoch == _prefetchEpoch &&
-          ctl.learningEnabled &&
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
-          (ModalRoute.of(context)?.isCurrent ?? true);
-      if (!valid()) return;
-      if (next == 1) {
-        final route = ctl.calcRoute();
-        if (route != null) ctl.network.fewestTransfersRoute(route.originID, route.destinationID);
-      } else {
-        final city = ctl.fleetCity ?? ctl.detectedCityId;
-        final line = ctl.fleetLine ?? CityFleetDatabase.lineNamesForCity(city).firstOrNull;
-        if (line == null) return;
-        for (final s in CityFleetDatabase.seriesByLine(city, line).take(2)) {
-          if (!mounted || !valid()) return;
-          final path = MetroFleetDatabase.headAssetPath(s.headAssetName);
-          if (path != null) await precacheImage(AssetImage(path), context, onError: (_, _) {});
+    SchedulerBinding.instance.scheduleTask(
+      () async {
+        bool valid() =>
+            mounted &&
+            epoch == _prefetchEpoch &&
+            generation == ctl.session.generation &&
+            ctl.learningEnabled &&
+            WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+            (ModalRoute.of(context)?.isCurrent ?? true);
+        if (!valid()) return;
+        if (next == 1) {
+          final route = ctl.calcRoute();
+          if (route != null) ctl.network.fewestTransfersRoute(route.originID, route.destinationID);
+        } else {
+          final city = ctl.fleetCity ?? ctl.detectedCityId;
+          final line = ctl.fleetLine ?? CityFleetDatabase.lineNamesForCity(city).firstOrNull;
+          if (line == null) return;
+          for (final s in CityFleetDatabase.seriesByLine(city, line).take(2)) {
+            if (!mounted || !valid()) return;
+            final path = MetroFleetDatabase.headAssetPath(s.headAssetName);
+            if (path != null) await precacheImage(AssetImage(path), context, onError: (_, _) {});
+          }
         }
-      }
-    });
+      },
+      Priority.idle,
+      debugLabel: 'Metro prefetch',
+    );
   }
 
   void _select(int i) {

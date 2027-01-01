@@ -3,12 +3,14 @@
 import 'package:flutter/widgets.dart';
 
 import '../../data/models/models.dart';
+import '../../data/engine/commute_mental_model.dart';
 import '../../data/network/metro_network.dart';
 import '../../data/trivia/metro_trivia.dart';
 import '../../design/glyphs.dart';
 import '../../design/tokens.dart';
 import '../../services/composite_location_service.dart';
 import '../../state/toolbox_controller.dart';
+import '../../data/engine/interaction_session.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
@@ -28,6 +30,10 @@ class FarePage extends StatefulWidget {
 
 class _FarePageState extends State<FarePage> {
   bool _preferFewer = false;
+  (int, String)? _snapshotKey;
+  List<SmartDestination> _suggestions = const [];
+  bool _canAdjust = false;
+  int _snapshotAt = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +65,18 @@ class _FarePageState extends State<FarePage> {
     }
 
     final liveLoc = ctl.liveLocation;
-    final smartDests = ctl.predictDestinations(cityId: 'SH', origin: d.calcOriginName, limit: 6);
+    final key = (ctl.suggestionRevision, d.calcOriginName);
+    if (!TickerMode.valuesOf(context).enabled) {
+      _snapshotKey = null;
+      _suggestions = const [];
+    } else if (key != _snapshotKey) {
+      _snapshotKey = key;
+      _snapshotAt = nowMillis();
+      _suggestions = ctl.predictDestinations(origin: d.calcOriginName);
+      _canAdjust = ctl.learningReport?.endPolicy.enabled ?? false;
+    }
+    final smartDests = _suggestions;
+    final hint = canCompare ? ctl.routeHint(shortest, fewer) : null;
 
     return AppPage(
       title: '票价',
@@ -103,10 +120,28 @@ class _FarePageState extends State<FarePage> {
             if (s != null) ctl.setCalcOrigin(s);
           },
           onPickDest: () async {
-            final s = await pickStation(context, title: '选择到达站', current: d.calcDestName, origin: d.calcOriginName);
+            // Reuse only a fresh shortlist matching this action and exact context.
+            final age = nowMillis() - _snapshotAt;
+            final reuse =
+                ctl.session.next == Interaction.destination &&
+                age >= 0 &&
+                age < 15000 &&
+                key == _snapshotKey &&
+                ctl.suggestionRevision == key.$1 &&
+                !ctl.training;
+            final s = await pickStation(
+              context,
+              title: '选择到达站',
+              current: d.calcDestName,
+              origin: d.calcOriginName,
+              prepared: reuse ? {for (final s in smartDests.take(5)) s.stationName: s.reasonTag} : null,
+            );
             if (s != null) ctl.setCalcDest(s);
           },
-          onSwap: ctl.swapCalcStations,
+          onSwap: () {
+            ctl.observe(Interaction.swap);
+            ctl.swapCalcStations();
+          },
         ),
         const SizedBox(height: Gap.x3),
         if (route == null || route.stops == 0)
@@ -205,8 +240,16 @@ class _FarePageState extends State<FarePage> {
                   Segmented<bool>(
                     segments: const [(false, '里程最短'), (true, '换乘最少')],
                     value: _preferFewer,
-                    onChanged: (v) => setState(() => _preferFewer = v),
+                    onChanged: (v) {
+                      ctl.observe(Interaction.compare);
+                      setState(() => _preferFewer = v);
+                    },
                   ),
+                  if (hint != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: Gap.x2),
+                      child: Text(hint, style: AppText.footnote.copyWith(color: c.accentText)),
+                    ),
                   const SizedBox(height: 8),
                   Text(
                     '少换 ${shortest.transferCount - fewer.transferCount} 次，多行 ${((fewer.distanceKm - shortest.distanceKm) * 1000).round()} 米 · 票价按最短里程估算',
@@ -252,6 +295,7 @@ class _FarePageState extends State<FarePage> {
                   label: '次卡精算',
                   glyph: G.chart,
                   onPressed: () async {
+                    ctl.observe(Interaction.planner);
                     ctl.applyCalcRouteToPassPlanner();
                     await pushPage(context, (_) => const PlannerPage());
                     return false;
@@ -265,6 +309,7 @@ class _FarePageState extends State<FarePage> {
                   label: '登记此程',
                   tone: ButtonTone.secondary,
                   onPressed: () async {
+                    ctl.observe(Interaction.log);
                     await pushPage(
                       context,
                       (_) => RideLogPage(
@@ -343,9 +388,7 @@ class _FarePageState extends State<FarePage> {
                         ),
                         const SizedBox(height: Gap.x2),
                         Text(
-                          (ctl.learningReport?.destinations.enabled ?? false)
-                              ? '本机 Transformer 可调整历史候选顺序。长按建议可在本次使用中隐藏。'
-                              : '当前使用规则排序。长按可暂时隐藏建议，在设置里可查看本机学习报告。',
+                          _canAdjust ? '作息、衔接或行程序列通过回放后可参与排序。长按建议可暂时隐藏。' : '当前使用规则排序。长按可暂时隐藏建议，在设置里可查看本机学习报告。',
                           style: AppText.footnote.copyWith(color: c.label2),
                         ),
                       ],

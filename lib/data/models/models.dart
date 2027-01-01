@@ -872,7 +872,14 @@ class SavedCommuteProfile {
 }
 
 class RecentFareQuery {
-  RecentFareQuery({String? id, required this.originName, required this.destName, this.fareOffset = 0, int? queriedAt})
+  RecentFareQuery({
+    String? id,
+    required this.originName,
+    required this.destName,
+    this.fareOffset = 0,
+    this.suggestible = true,
+    int? queriedAt,
+  })
       : id = id ?? newId(),
         queriedAt = queriedAt ?? nowMillis();
 
@@ -881,6 +888,16 @@ class RecentFareQuery {
   final String destName;
   final int fareOffset;
   final int queriedAt;
+  final bool suggestible;
+
+  RecentFareQuery revised({int? offset, bool? eligible}) => RecentFareQuery(
+    id: id,
+    originName: originName,
+    destName: destName,
+    fareOffset: offset ?? fareOffset,
+    queriedAt: queriedAt,
+    suggestible: eligible ?? suggestible,
+  );
 
   String get routeKey => '$originName|$destName';
 
@@ -890,6 +907,7 @@ class RecentFareQuery {
         'destName': destName,
         'fareOffset': fareOffset,
         'queriedAt': encodeAppleDate(queriedAt),
+        if (!suggestible) 'suggestible': false,
       };
 
   factory RecentFareQuery.fromJson(Object? raw) {
@@ -900,6 +918,7 @@ class RecentFareQuery {
       destName: _str(j['destName'], ''),
       fareOffset: _int(j['fareOffset'], 0),
       queriedAt: decodeAppleDate(j['queriedAt']),
+      suggestible: _bool(j['suggestible'], true),
     );
   }
 }

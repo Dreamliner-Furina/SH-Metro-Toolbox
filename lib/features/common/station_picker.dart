@@ -7,6 +7,7 @@ import '../../data/network/metro_network.dart';
 import '../../design/glyphs.dart';
 import '../../design/tokens.dart';
 import '../../state/toolbox_controller.dart';
+import '../../data/engine/interaction_session.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
@@ -18,13 +19,33 @@ Future<String?> pickStation(
   bool isOrigin = false,
   String? origin,
   DateTime? travelTime,
+  PickContext purpose = PickContext.fare,
+  Map<String, String>? prepared,
 }) => openSheet<String>(
   context,
-  (_) => _StationPicker(title: title, current: current, isOrigin: isOrigin, origin: origin, travelTime: travelTime),
+  (_) => _StationPicker(
+    prepared: prepared,
+    purpose: purpose,
+    title: title,
+    current: current,
+    isOrigin: isOrigin,
+    origin: origin,
+    travelTime: travelTime,
+  ),
 );
 
 class _StationPicker extends StatefulWidget {
-  const _StationPicker({required this.title, this.current, required this.isOrigin, this.origin, this.travelTime});
+  final PickContext purpose;
+  final Map<String, String>? prepared;
+  const _StationPicker({
+    required this.purpose,
+    this.prepared,
+    required this.title,
+    this.current,
+    required this.isOrigin,
+    this.origin,
+    this.travelTime,
+  });
   final bool isOrigin;
   final String? origin;
   final DateTime? travelTime;
@@ -51,44 +72,65 @@ class _StationPickerState extends State<_StationPicker> {
   int? _line;
 
   late final _preferred = _suggestions();
+  late final _generation = ToolboxScope.read(context).session.generation;
+  PickKey get _key => (widget.purpose, widget.isOrigin, widget.origin);
+
+  void _choose(String name) {
+    final ctl = ToolboxScope.read(context);
+    if (ctl.learningEnabled && ctl.session.generation == _generation && widget.purpose != PickContext.via && name != widget.current) {
+      ctl.session.select(_key, name, _preferred.keys.toList(), filtered: _q.trim().isNotEmpty || _line != null);
+      if (widget.purpose == PickContext.fare) {
+        ctl.observe(widget.isOrigin ? Interaction.origin : Interaction.destination);
+      }
+    }
+    Navigator.of(context).pop(name);
+  }
 
   Map<String, String> _suggestions() {
     final ctl = ToolboxScope.read(context);
     final prefs = ctl.state.preferences;
+    if (widget.purpose == PickContext.via) return {};
+    final query = widget.purpose != PickContext.ledger;
+    final now = DateTime.now();
     final time = widget.travelTime;
-    final past = time != null && DateTime.now().difference(time).abs() > const Duration(minutes: 30);
+    final past = time != null;
     final near = past ? null : ctl.nearestShanghaiStation;
     final suggestions = <String, String>{};
     if (widget.isOrigin && near != null) suggestions[near] = '附近车站';
+    if (query && ctl.learningEnabled && !past) {
+      final station = ctl.session.suggestion(_key);
+      if (station != null) suggestions.putIfAbsent(station, () => '本次常查');
+    }
     if (widget.isOrigin && prefs.personalized) {
       for (final e in ctl.predictOrigins(travelTime: past ? time : null).entries) {
         suggestions.putIfAbsent(e.key, () => e.value);
       }
     }
     if (!widget.isOrigin && widget.origin != null) {
-      for (final p in ctl.predictDestinations(origin: widget.origin, now: past ? time : null, limit: 5)) {
-        suggestions[p.stationName] = p.reasonTag;
+      final choices =
+          widget.prepared ??
+          {
+            for (final p in ctl.predictDestinations(origin: widget.origin, now: past ? time : null, limit: 5, includeQueries: query))
+              p.stationName: p.reasonTag,
+          };
+      for (final e in choices.entries) {
+        suggestions.putIfAbsent(e.key, () => e.value);
       }
     }
     if (prefs.personalized) {
-      for (final r
-          in ctl.state.rideLogs
-              .where(
-                (r) =>
-                    r.cityId == 'SH' &&
-                    !r.syntheticReturn &&
-                    r.date > prefs.learnAfter &&
-                    r.date <= (past ? time.millisecondsSinceEpoch : DateTime.now().millisecondsSinceEpoch),
-              )
-              .take(6)) {
+      for (final r in ctl.eligibleRides((past ? time : now).millisecondsSinceEpoch).take(6)) {
         suggestions.putIfAbsent(widget.isOrigin ? r.originName : r.destName, () => '最近乘坐');
       }
-      if (!past) {
-        for (final q in ctl.state.recentQueries.take(4)) {
+      if (query && !past) {
+        for (final q
+            in ctl.state.recentQueries
+                .where((q) => q.suggestible && q.queriedAt > prefs.learnAfter && q.queriedAt < now.millisecondsSinceEpoch)
+                .take(4)) {
           suggestions.putIfAbsent(widget.isOrigin ? q.originName : q.destName, () => '最近查过');
         }
       }
     }
+    if (!past && widget.origin != null) suggestions.removeWhere((name, _) => ctl.hidden(widget.origin!, name));
     suggestions.remove(widget.current);
     suggestions.remove(widget.origin);
     return suggestions;
@@ -99,8 +141,14 @@ class _StationPickerState extends State<_StationPicker> {
     final ctl = ToolboxScope.read(context);
     final net = ctl.network;
     final c = context.c;
-    final results = net.searchStations(_q, lineID: _line);
-    final smartTagByName = _line == null && _q.trim().isEmpty ? _preferred : const <String, String>{};
+    // Fixed per opening, including after the worker completes mid-gesture.
+    final active = _generation == ctl.session.generation;
+    final results = net.searchStations(
+      _q,
+      lineID: _line,
+      preferred: active && _line == null && ctl.learningEnabled ? _preferred.keys.toSet() : const {},
+    );
+    final smartTagByName = active && _line == null && _q.trim().isEmpty ? _preferred : const <String, String>{};
     if (smartTagByName.isNotEmpty) {
       final preferred = [
         for (final name in smartTagByName.keys)
@@ -121,7 +169,7 @@ class _StationPickerState extends State<_StationPicker> {
                 hintText: '站名、拼音或首字母',
                 autocorrect: false,
                 onSubmitted: () {
-                  if (_q.trim().isNotEmpty && results.isNotEmpty) Navigator.of(context).pop(results.first.name);
+                  if (_q.trim().isNotEmpty && results.isNotEmpty) _choose(results.first.name);
                 },
                 onChanged: (v) => _change(() => _q = v),
               ),
@@ -146,7 +194,7 @@ class _StationPickerState extends State<_StationPicker> {
                         return Entrance(
                           index: _q.isEmpty && _line == null ? i : 8,
                           child: Pressable(
-                            onTap: () => Navigator.of(context).pop(st.name),
+                            onTap: () => _choose(st.name),
                             scale: 0.985,
                             child: Container(
                               constraints: const BoxConstraints(minHeight: 56),
@@ -233,7 +281,15 @@ Future<String?> pickCityStation(
   DateTime? travelTime,
 }) {
   if (cityId == 'SH') {
-    return pickStation(context, title: title, current: current, isOrigin: isOrigin, origin: origin, travelTime: travelTime);
+    return pickStation(
+      context,
+      purpose: origin == null && !isOrigin ? PickContext.via : PickContext.ledger,
+      title: title,
+      current: current,
+      isOrigin: isOrigin,
+      origin: origin,
+      travelTime: travelTime,
+    );
   }
   final city = ToolboxScope.read(context).cityAtlas.cityById(cityId);
   final stations = (city?.stations.map((s) => s.name).toSet() ?? <String>{}).toList();

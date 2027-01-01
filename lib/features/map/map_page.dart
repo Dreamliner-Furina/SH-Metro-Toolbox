@@ -11,6 +11,7 @@ import '../../data/trivia/metro_trivia.dart';
 import '../../design/glyphs.dart';
 import '../../design/tokens.dart';
 import '../../state/toolbox_controller.dart';
+import '../../data/engine/interaction_session.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
@@ -177,6 +178,7 @@ class _MapPageState extends State<MapPage> {
   }
 
   void _showLine(int id, [int? station]) {
+    ToolboxScope.read(context).observe(Interaction.line);
     FocusManager.instance.primaryFocus?.unfocus();
     _search.clear();
     final target = GlobalKey();

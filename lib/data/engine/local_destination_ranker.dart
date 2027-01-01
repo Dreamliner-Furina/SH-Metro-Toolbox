@@ -4,6 +4,8 @@ import 'dart:math' as math;
 
 import 'trip_transformer.dart';
 
+part 'adaptive_policy.dart';
+
 typedef Trip = ({String from, String to, int time});
 typedef Candidate = ({double score, String reason, int priority});
 
@@ -18,7 +20,7 @@ int _bucket(int h) => h < 6 || h >= 22
 /// Same historical component for chronological evaluation and serving.
 /// Null origin means "where will this journey start?".
 Map<String, Candidate> historyPolicy(List<Trip> recent, String? origin, int now) {
-  final current = DateTime.fromMillisecondsSinceEpoch(now);
+  final current = shanghaiClock(now);
   final result = <String, Candidate>{};
   void add(String station, double value, String reason, int priority) {
     if (station == origin) return;
@@ -33,7 +35,7 @@ Map<String, Candidate> historyPolicy(List<Trip> recent, String? origin, int now)
   for (final (i, t) in recent.indexed) {
     final age = (now - t.time) / 86400000;
     if (age < 0) continue;
-    final then = DateTime.fromMillisecondsSinceEpoch(t.time);
+    final then = shanghaiClock(t.time);
     final same = _bucket(current.hour) == _bucket(then.hour);
     final weight = math.exp(-age * math.ln2 / 21) * (same ? 1.85 : 1) * ((then.weekday <= 5) == (current.weekday <= 5) ? 1.15 : 1);
     if (origin == null) {
@@ -81,23 +83,41 @@ class ReplayScore {
 }
 
 class LocalDestinationRanker {
-  LocalDestinationRanker._(this._lines);
+  LocalDestinationRanker._(this._lines, Set<MemoryCue> cues, this._trainNeural)
+    : startPolicy = TaskPolicy(cues),
+      endPolicy = TaskPolicy(cues);
+  final TaskPolicy startPolicy, endPolicy;
+  final bool _trainNeural;
+  final _past = <Trip>[];
+  TripAdam? _optimizer;
+  int get optimizerBytes => _optimizer == null ? 0 : bytes * 3;
   static const maxHistory = 96, window = 32;
   final Map<String, int> _lines;
   final _model = TripTransformer();
-  final origins = ReplayScore(), destinations = ReplayScore();
+  ReplayScore get origins => startPolicy.againstRule;
+  ReplayScore get destinations => endPolicy.againstRule;
   int historySize = 0;
   int get bytes => _model.weights.lengthInBytes;
-  bool get ready => origins.enabled || destinations.enabled;
+  bool get ready => startPolicy.enabled || endPolicy.enabled;
 
   // Test then train. A group of simultaneous events never trains on itself.
-  static LocalDestinationRanker train(List<Trip> newestFirst, Map<String, int> lines) {
-    final model = LocalDestinationRanker._(lines);
+  static LocalDestinationRanker train(List<Trip> newestFirst, Map<String, int> lines, {Set<MemoryCue>? cues, bool trainNeural = true}) =>
+      LocalDestinationRanker._(lines, cues ?? MemoryCue.values.toSet(), trainNeural).advance(newestFirst);
+
+  // Mutates only an owned worker copy. Any edit, eviction, or timestamp tie
+  // crossing the boundary invalidates all optimizer and evaluation state.
+  LocalDestinationRanker advance(List<Trip> newestFirst) {
     final events = newestFirst.take(maxHistory).toList()..sort((a, b) => a.time.compareTo(b.time));
-    model.historySize = events.length;
-    final adam = TripAdam();
-    final past = <Trip>[];
-    for (var n = 0; n < events.length;) {
+    if (_past.isNotEmpty &&
+        (events.length <= _past.length ||
+            events[_past.length].time <= _past.first.time ||
+            _past.indexed.any((e) => e.$2 != events[_past.length - 1 - e.$1]))) {
+      return train(newestFirst, _lines, cues: startPolicy._memory.cues, trainNeural: _trainNeural);
+    }
+    historySize = events.length;
+    final adam = _trainNeural ? (_optimizer ??= TripAdam()) : null;
+    final past = _past;
+    for (var n = past.length; n < events.length;) {
       final trip = events[n];
       var end = n + 1;
       while (end < events.length && events[end].time == trip.time) {
@@ -105,34 +125,62 @@ class LocalDestinationRanker {
       }
       if (past.length >= 3 && end == n + 1) {
         for (final origin in <String?>[null, trip.from]) {
-          final task = origin == null ? model.origins : model.destinations;
+          final policy = origin == null ? startPolicy : endPolicy;
           final actual = origin == null ? trip.from : trip.to;
           final base = historyPolicy(past, origin, trip.time);
-          final batch = model._tokens(past, origin, trip.time);
-          final target = [for (final station in batch.stations) station == actual];
-          final canLearn = target.contains(true) && target.contains(false);
-          final p = model._model.run(batch.memory, batch.query, target: target, gradient: canLearn ? adam.gradient : null);
-          if (past.length >= 8) {
-            final mix = _blend(base, batch.stations, p);
-            task.observe(stationOrder(base), stationOrder(mix), actual);
+          var mix = base;
+          var canLearn = false;
+          if (adam != null && base.length > 1) {
+            final batch = _tokens(past, origin, trip.time);
+            final target = [for (final station in batch.stations) station == actual];
+            canLearn = target.contains(true) && target.contains(false);
+            final p = _model.run(batch.memory, batch.query, target: target, gradient: canLearn ? adam.gradient : null);
+            mix = _blend(base, batch.stations, p);
           }
+          policy.observe(past, origin, trip.time, base, mix, actual, canLearn);
           // Do not update until BOTH tasks have predicted this trip.
-          if (canLearn) task.updates++;
         }
-        if (adam.gradient.any((x) => x != 0)) adam.update(model._model);
+        if (adam != null && adam.gradient.any((x) => x != 0)) adam.update(_model);
       }
       past.insertAll(0, events.sublist(n, end));
       n = end;
     }
-    return model;
+    if (historySize == maxHistory) _optimizer = null;
+    return this;
   }
 
-  Map<String, Candidate> rank(List<Trip> recent, String? origin, int now) {
+  Forecast forecast(List<Trip> recent, String? origin, int now, {bool neural = true}) {
+    final policy = origin == null ? startPolicy : endPolicy;
+    final base = historyPolicy(recent, origin, now);
+    if (recent.isEmpty || recent.first.time >= now || recent.length != _past.length || recent.indexed.any((e) => e.$2 != _past[e.$1])) {
+      return (scores: base, source: RankSource.rule, confidence: 0.0);
+    }
+    final memory = policy.stats.enabled ? policy._memory.predict(base, policy._memory.read(recent, origin, now)) : base;
+    Scores? proposal;
+    if (neural && policy.allowNeural && base.length > 1) {
+      final batch = _tokens(recent, origin, now);
+      proposal = _blend(base, batch.stations, _model.run(batch.memory, batch.query));
+    }
+    final result = policy._decide(base, memory, proposal);
+    if (result.source == RankSource.neural) {
+      final first = stationOrder(result.scores).first;
+      final s = result.scores[first]!;
+      result.scores[first] = (score: s.score, reason: '行程序列', priority: 88);
+    }
+    return result;
+  }
+
+  Scores rank(List<Trip> recent, String? origin, int now) => forecast(recent, origin, now).scores;
+
+  // Frozen 85c0fd1 decision path, also used for rolling comparisons.
+  Scores rankLegacy(List<Trip> recent, String? origin, int now, {void Function(Vector)? simulatePrecision}) {
     final base = historyPolicy(recent, origin, now);
     if (!(origin == null ? origins : destinations).enabled || base.length < 2) return base;
     final batch = _tokens(recent, origin, now);
-    final p = _model.run(batch.memory, batch.query);
-    return _blend(base, batch.stations, p);
+    // Probe only a disposable copy, leaving training and future decisions intact.
+    final decoder = simulatePrecision == null ? _model : (TripTransformer()..weights.setAll(0, _model.weights));
+    simulatePrecision?.call(decoder.weights);
+    return _blend(base, batch.stations, decoder.run(batch.memory, batch.query));
   }
 
   static Map<String, Candidate> _blend(Map<String, Candidate> base, List<String> labels, Vector probabilities) {
@@ -157,13 +205,13 @@ class LocalDestinationRanker {
   }
 
   ({List<Vector> memory, List<String> stations, Vector query}) _tokens(List<Trip> past, String? origin, int now) {
-    final current = DateTime.fromMillisecondsSinceEpoch(now);
+    final current = shanghaiClock(now);
     final minute = current.hour * 60 + current.minute;
     final start = origin == null;
     final lastTrip = past.firstOrNull;
     final lineMask = _lines[origin ?? lastTrip?.to] ?? 0;
     final previousTrip = past.length > 1 ? past[1] : null;
-    final lastTime = lastTrip == null ? current : DateTime.fromMillisecondsSinceEpoch(lastTrip.time);
+    final lastTime = lastTrip == null ? current : shanghaiClock(lastTrip.time);
     final angle = (minute - lastTime.hour * 60 - lastTime.minute) * math.pi / 720;
     final query = Vector.fromList([
       1,
@@ -189,7 +237,7 @@ class LocalDestinationRanker {
       final direct = r.from == origin, reverse = r.to == origin;
       final label = start || reverse ? r.from : r.to;
       if (label == origin || r.time >= now) continue;
-      final dt = DateTime.fromMillisecondsSinceEpoch(r.time);
+      final dt = shanghaiClock(r.time);
       final angle = (minute - dt.hour * 60 - dt.minute) * math.pi / 720;
       final age = (now - r.time) / 86400000;
       final previous = i + 1 < past.length ? past[i + 1] : null;

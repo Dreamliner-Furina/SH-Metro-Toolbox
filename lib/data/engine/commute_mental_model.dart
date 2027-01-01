@@ -40,32 +40,62 @@ class CommuteMentalModel {
     'CQ': ['较场口', '观音桥', '重庆北站南广场', '红旗河沟', '两路口', '沙坪坝'],
   };
 
-  static List<Trip> history(MetroPersistedData data, MetroCompactNetwork net, String city, int now) {
+  static List<PassRideRecord> eligibleRides(MetroPersistedData data, MetroCompactNetwork net, String city, int now) {
     if (!data.preferences.personalized) return const [];
-    final eligible = data.rideLogs
-        .where(
-          (r) =>
-              r.cityId == city &&
-              r.date <= now &&
-              r.date > data.preferences.learnAfter &&
-              !r.syntheticReturn &&
-              r.originName != r.destName &&
-              (city != 'SH' || (net.stationID(r.originName) != null && net.stationID(r.destName) != null)),
-        )
-        .map((r) => (from: r.originName, to: r.destName, time: r.date));
-    // Loaded and edited ledgers are newest first. Only walk the required prefix.
-    final result = <Trip>[];
-    Trip? newer;
-    for (final trip in eligible) {
-      // Older ledgers generated a reverse entry exactly one minute later.
-      if (newer != null && (newer.time - trip.time != 60000 || newer.from != trip.to || newer.to != trip.from)) {
-        result.add(newer);
-        if (result.length == LocalDestinationRanker.maxHistory) return result;
+    final result = <PassRideRecord>[];
+    PassRideRecord? newer;
+    for (final r in data.rideLogs) {
+      if (r.date <= data.preferences.learnAfter) break;
+      if (r.date >= now ||
+          r.syntheticReturn ||
+          r.cityId != city ||
+          r.originName == r.destName ||
+          (city == 'SH' && (net.stationID(r.originName) == null || net.stationID(r.destName) == null))) {
+        continue;
       }
-      newer = trip;
+      // Reverse entries from old ledgers may predate syntheticReturn.
+      if (newer != null && (newer.date - r.date != 60000 || newer.originName != r.destName || newer.destName != r.originName)) {
+        result.add(newer);
+        if (result.length == LocalDestinationRanker.maxHistory) {
+          // Never leave half a simultaneous group at the window boundary.
+          if (r.date == newer.date) result.removeWhere((x) => x.date == r.date);
+          return result;
+        }
+      }
+      newer = r;
     }
     if (newer != null) result.add(newer);
     return result;
+  }
+
+  static List<Trip> history(MetroPersistedData data, MetroCompactNetwork net, String city, int now) => [
+    for (final r in eligibleRides(data, net, city, now)) (from: r.originName, to: r.destName, time: r.date),
+  ];
+
+  // Compare only routes the route engine can actually show. A via-less
+  // single line may have been inferred by CommuteEngine, so abstain on it.
+  static String? routeHint(MetroPersistedData data, MetroCompactNetwork net, MetroRouteResult shortest, MetroRouteResult fewer, int now) {
+    if (!data.preferences.neuralRanking || fewer.transferCount >= shortest.transferCount) return null;
+    final from = net.station(shortest.originID)!.name, to = net.station(shortest.destinationID)!.name;
+    bool matches(PassRideRecord r, MetroRouteResult route) =>
+        r.actualLineNames.length == route.segments.length &&
+        r.viaStationNames.length == route.transferCount &&
+        route.segments.indexed.every((e) => net.line(e.$2.lineID)?.name == r.actualLineNames[e.$1]) &&
+        route.transferStationIDs.indexed.every((e) => net.station(e.$2)?.name == r.viaStationNames[e.$1]);
+    final recent = eligibleRides(
+      data,
+      net,
+      'SH',
+      now,
+    ).where((r) => r.originName == from && r.destName == to && r.viaStationNames.isNotEmpty).take(6).toList();
+    if (recent.length < 3) return null;
+    for (final (route, label) in [(shortest, '里程最短'), (fewer, '换乘最少')]) {
+      final count = recent.where((r) => matches(r, route)).length;
+      if (count * 4 >= recent.length * 3 && matches(recent.first, route)) {
+        return '近 ${recent.length} 次有换乘记录的同向行程中，$count 次与「$label」一致';
+      }
+    }
+    return null;
   }
 
   static List<SmartDestination> predictDestinations({
@@ -77,6 +107,7 @@ class CommuteMentalModel {
     required String currentOrigin,
     DateTime? now,
     int limit = 6,
+    bool includeQueries = true,
     LocalDestinationRanker? ranker,
   }) {
     final current = now ?? DateTime.now();
@@ -117,9 +148,9 @@ class CommuteMentalModel {
             addScore(p.passOriginName, 3.8, '常用方案返程', 68);
           }
         }
-        for (var i = 0; i < data.recentQueries.length && i < 8; i++) {
+        for (var i = 0; includeQueries && i < data.recentQueries.length && i < 8; i++) {
           final q = data.recentQueries[i];
-          if (q.queriedAt > nowMs) continue;
+          if (!q.suggestible || q.queriedAt <= data.preferences.learnAfter || q.queriedAt >= nowMs) continue;
           final w = 1.6 - i * 0.14;
           if (q.originName == currentOrigin) {
             addScore(q.destName, w * 1.8, '最近查过', 50);
