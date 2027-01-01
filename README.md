@@ -26,7 +26,7 @@
   - [五、核心算法模块与数学公式](#五核心算法模块与数学公式)
   - [六、期望效用主动弃权与安全边界状态机](#六期望效用主动弃权与安全边界状态机)
 - [Benchmark：AMIE vs 传统规则 vs 贝叶斯 vs V2](#benchmarkamie-vs-传统规则-vs-贝叶斯-vs-v2)
-- [AMIE 实时智能引擎观测台](#amie-实时智能引擎观测台)
+- [出行智能观测台](#出行智能观测台设置--出行智能)
 - [仓库结构与复现指南](#仓库结构与复现指南)
 - [构建与开源许可](#构建与开源许可)
 
@@ -273,14 +273,30 @@ stateDiagram-v2
 
 ---
 
-## AMIE 实时智能引擎观测台
+## 出行智能观测台（设置 → 出行智能）
 
-进入 **「设置 → Transformer 模型」** 即可打开完整的实时智能引擎观测台，包含 **6 阶段具象化前向推理光束剧场**（支持点击「▶ 脉冲推理」实时触发能量脉冲）、**后验熵 × 期望效用科幻双轨仪表盘**、**48 维 `z_user` 极坐标神经指纹雷达**、**贝叶斯先验→后验跃升哑铃图**、**多头 Attention 光束弦图与可交互热力图**、**Repeat–Explore 预测观察器**、**上海轨交 435 站动态扫描神经雷达**与**实时事件流**：
+AMIE 不是 Transformer，因此入口更名为 **「出行智能」**。整页按一次真实前向推理的数据流组织，浅色（实验室瓷白）与深色（深空石墨）是两套独立色板，所有读数来自本机运行状态。
 
-| 6 阶段前向推理剧场 & 双轨仪表盘 | 遥测矩阵 & 极坐标神经指纹 | Attention 光束弦图 & 观察器 | 控制中心 & 真实事件流 |
-| :---: | :---: | :---: | :---: |
-| ![观测台顶部深色](docs/screens/amie/console_top_dark.png) | ![观测台中部深色](docs/screens/amie/console_mid_dark.png) | ![观测台注意力深色](docs/screens/amie/console_bot_dark.png) | ![观测台控制深色](docs/screens/amie/console_radar_dark.png) |
-| ![观测台顶部浅色](docs/screens/amie/console_top_light.png) | ![观测台中部浅色](docs/screens/amie/console_mid_light.png) | ![观测台注意力浅色](docs/screens/amie/console_bot_light.png) | ![观测台控制浅色](docs/screens/amie/console_radar_light.png) |
+**推理剧场**：自动逐步播放 6 个阶段，点击轨道节点定格，点击 ▶ 重新推理。
+
+| 01 图谱嵌入 | 02 后验与记忆 | 03 动态路由 | 04 循环注意 | 05 双头门控 | 06 效用裁决 |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| ![](docs/screens/amie/stage_1_dark.png) | ![](docs/screens/amie/stage_2_dark.png) | ![](docs/screens/amie/stage_3_dark.png) | ![](docs/screens/amie/stage_4_dark.png) | ![](docs/screens/amie/stage_5_dark.png) | ![](docs/screens/amie/stage_6_dark.png) |
+| ![](docs/screens/amie/stage_1_light.png) | ![](docs/screens/amie/stage_2_light.png) | ![](docs/screens/amie/stage_3_light.png) | ![](docs/screens/amie/stage_4_light.png) | ![](docs/screens/amie/stage_5_light.png) | ![](docs/screens/amie/stage_6_light.png) |
+
+| 阶段 | 画面 | 真实数据 |
+| --- | --- | --- |
+| 01 图谱嵌入 | 路网中点亮起点，记忆令牌弧线错峰射出；底部条码为起点站 d 维嵌入 | `stationTable[origin]`、`memoryLabels`、`memoryAgesDays` |
+| 02 后验与记忆 | 情景记忆相似度环 + 先验 → 后验哑铃 | `topEpisodes`、`pPrior → pBayes` |
+| 03 动态路由 | 三通道分流，选中通道有彗星粒子，底部熵计 | `computePath`、`fast/neuralPathMicros`、`posteriorEntropy` |
+| 04 循环注意 | 多头光束从 T1 演化到 T2，右侧逐头热力格 | `attentions[loop][head][token]` |
+| 05 双头门控 | Repeat / Explore 天平 + 蝴蝶图 + 专家权重 | `copyGate`、`pPtr`、`pGlobal`、`bayes/neuralWeight` |
+| 06 效用裁决 | 校准概率表盘（弃权阈值刻度）+ 最终排名 | `utilityDecision`、`pFinal` |
+
+| 个人模型 · 运行遥测 · 学习曲线 | 路网投影 · 控制 · 事件 · 规格 |
+| :---: | :---: |
+| ![](docs/screens/amie/panels_1_dark.png) | ![](docs/screens/amie/panels_2_dark.png) |
+| ![](docs/screens/amie/panels_1_light.png) | ![](docs/screens/amie/panels_2_light.png) |
 
 ---
 
@@ -291,8 +307,7 @@ stateDiagram-v2
 ├── lib/
 │   ├── data/engine/          AMIE 引擎（amie_fast_path / amie_engine / amie_hybrid_ranker / neural_telemetry）、票价与路径引擎
 │   ├── features/settings/
-│   │   ├── learning_page.dart        AMIE 实时智能引擎观测台入口
-│   │   └── neural_console/           6 阶段前向推理剧场、双轨仪表盘、极坐标指纹、Attention 光束弦图、动态路网雷达
+│   │   └── intelligence/             出行智能观测台（色板 · 推理剧场 · 洞察面板 · 页面）
 │   ├── features/             首页、票价、24 线地理底图路网、全国 26 城车型档案、自动记账、次卡精算
 │   └── state/                状态中枢（原子落盘、Isolate 增量适应、严格隐私与证据隔离）
 ├── ml/                       PyTorch 离线研发与可复现实验管线
@@ -337,7 +352,7 @@ python3 ml/train_amie_final.py --epochs 14 --resume --out_dir build/amie_final \
   --export_parity test/fixtures/amie_parity.json \
   --export_report docs/experiments/amie_final_report.json
 
-# 5. 渲染 AMIE 实时观测台深浅色真机视口截图
+# 5. 渲染出行智能观测台深浅色截图（6 阶段 + 整页）
 SCREENSHOTS=1 flutter test test/visual/console_screenshot_test.dart --update-goldens
 ```
 

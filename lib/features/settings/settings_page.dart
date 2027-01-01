@@ -16,7 +16,7 @@ import '../../widgets/core.dart';
 import '../../widgets/page.dart';
 import '../policy/policy_page.dart';
 import 'auto_record_page.dart';
-import 'learning_page.dart';
+import 'intelligence/intelligence_page.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -89,9 +89,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 child: Container(height: 0.5, color: c.separator),
               ),
               NavRow(
-                glyph: G.chart,
+                glyph: G.sparkle,
                 tint: c.accentText,
-                title: 'Transformer 模型',
+                title: IntelligencePage.title,
                 subtitle: ctl.training
                     ? 'AMIE 端侧无梯度适应运行中…'
                     : (!prefs.personalized
@@ -100,8 +100,8 @@ class _SettingsPageState extends State<SettingsPage> {
                             ? '学习已暂停 · 冻结基座待命'
                             : (ctl.amieWeights != null
                                 ? 'AMIE 混合智能引擎 · ${ctl.engineLifecycleState.label}'
-                                : '端侧神经引擎控制台与实时遥测')),
-                onTap: () => pushPage(context, (_) => const LearningPage()),
+                                : 'AMIE 推理观测台')),
+                onTap: () => pushPage(context, (_) => const IntelligencePage()),
               ),
             ],
           ),

@@ -159,17 +159,17 @@ void main() {
 
     await tester.tap(find.bySemanticsLabel('设置'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('Transformer 模型'), 200, scrollable: find.byType(Scrollable).last);
-    await tester.tap(find.text('Transformer 模型'));
+    await tester.scrollUntilVisible(find.text('出行智能'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.text('出行智能'));
     await tester.pumpAndSettle();
 
-    expect(find.text('AMIE 动态计算路由与效用决策'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('模型规格与后端'), 250, scrollable: find.byType(Scrollable).last);
-    expect(find.text('模型规格与后端'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('实时遥测'), 250, scrollable: find.byType(Scrollable).last);
-    expect(find.text('实时遥测'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('上海轨交路网神经投影'), 300, scrollable: find.byType(Scrollable).last);
-    expect(find.text('上海轨交路网神经投影'), findsOneWidget);
+    expect(find.text('图谱嵌入'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('运行遥测'), 250, scrollable: find.byType(Scrollable).last);
+    expect(find.text('运行遥测'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('路网投影'), 300, scrollable: find.byType(Scrollable).last);
+    expect(find.text('路网投影'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('模型规格'), 300, scrollable: find.byType(Scrollable).last);
+    expect(find.text('模型规格'), findsOneWidget);
 
     final obs = c.runTestInference(originName: '滴水湖');
     await tester.pumpAndSettle();

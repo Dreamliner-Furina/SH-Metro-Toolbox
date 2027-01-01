@@ -1,5 +1,5 @@
 // 视觉渲染验证（手动或 CI 运行）：SCREENSHOTS=1 flutter test test/visual/console_screenshot_test.dart --update-goldens
-// 渲染 Trip Transformer V3 神经引擎控制台（顶部核心+遥测+曲线 & 底部 Attention+观察器+路网雷达+事件流）的浅色与深色真实截图。
+// 渲染「设置 → 出行智能」观测台：推理剧场 6 个阶段逐帧 + 整页滚动截图，浅色与深色各一套。
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -22,7 +22,7 @@ void main() {
   final enabled = Platform.environment['SCREENSHOTS'] == '1';
   final cjk = Platform.environment['CJK_FONT'] ?? '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc';
 
-  testWidgets('transformer_console_screens', (tester) async {
+  testWidgets('intelligence_console_screens', (tester) async {
     if (File(cjk).existsSync()) {
       await _loadFont(AppFonts.fallback.first, [cjk]);
     }
@@ -70,50 +70,29 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.bySemanticsLabel('设置'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Transformer 模型'), 200, scrollable: find.byType(Scrollable).last);
-      await tester.tap(find.text('Transformer 模型'));
+      await tester.scrollUntilVisible(find.text('出行智能'), 200, scrollable: find.byType(Scrollable).last);
+      await tester.tap(find.text('出行智能'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      if (enabled) {
-        await expectLater(
-          find.byType(ToolboxApp),
-          matchesGoldenFile('goldens/console_top_${dark ? 'dark' : 'light'}.png'),
-        );
+      const names = ['01 图谱嵌入', '02 后验与记忆', '03 动态路由', '04 循环注意', '05 双头门控', '06 效用裁决'];
+      final mode = dark ? 'dark' : 'light';
+      for (var i = 0; i < names.length; i++) {
+        await tester.tap(find.bySemanticsLabel(names[i]));
+        await tester.pumpAndSettle();
+        if (enabled) await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/console_stage_${i}_$mode.png'));
       }
-
-      // Scroll to middle: Telemetry, Personal Latent / Bayes / Episodic & Learning Curves
-      await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -1180));
+      for (var k = 1; k <= 5; k++) {
+        await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -640));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        if (enabled) await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/console_scroll_${k}_$mode.png'));
+      }
+      await tester.tap(find.text('模型规格'));
       await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      if (enabled) {
-        await expectLater(
-          find.byType(ToolboxApp),
-          matchesGoldenFile('goldens/console_mid_${dark ? 'dark' : 'light'}.png'),
-        );
-      }
-
-      // Scroll to lower section: Attention Explorer & Prediction Observer
-      await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -1380));
+      await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -640));
       await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      if (enabled) {
-        await expectLater(
-          find.byType(ToolboxApp),
-          matchesGoldenFile('goldens/console_bot_${dark ? 'dark' : 'light'}.png'),
-        );
-      }
-
-      // Scroll to bottom: Shanghai Metro Radar, Control Deck & Real Event Stream
-      await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -1200));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-      if (enabled) {
-        await expectLater(
-          find.byType(ToolboxApp),
-          matchesGoldenFile('goldens/console_radar_${dark ? 'dark' : 'light'}.png'),
-        );
-      }
+      if (enabled) await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/console_scroll_6_$mode.png'));
 
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 200));
