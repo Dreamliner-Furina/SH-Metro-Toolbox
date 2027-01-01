@@ -1,0 +1,82 @@
+name: Trip Transformer V3 Train & Ablate
+
+on:
+  push:
+    branches:
+      - research/trip-transformer-v3
+    paths:
+      - 'ml/**'
+      - '.github/workflows/v3-train-eval.yml'
+  workflow_dispatch:
+
+jobs:
+  train-and-ablate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read run config
+        id: cfg
+        run: |
+          MODE=$(head -n 1 ml/run_mode.txt | tr -d '[:space:]')
+          D=$(sed -n '2p' ml/run_mode.txt | tr -d '[:space:]')
+          FF=$(sed -n '3p' ml/run_mode.txt | tr -d '[:space:]')
+          L=$(sed -n '4p' ml/run_mode.txt | tr -d '[:space:]')
+          echo "mode=${MODE:-off}" >> "$GITHUB_OUTPUT"
+          echo "d=${D:-48}" >> "$GITHUB_OUTPUT"
+          echo "ff=${FF:-96}" >> "$GITHUB_OUTPUT"
+          echo "loops=${L:-2}" >> "$GITHUB_OUTPUT"
+          echo "Running mode=${MODE:-off} d=${D:-48} ff=${FF:-96} loops=${L:-2}"
+      - uses: actions/setup-python@v5
+        if: ${{ steps.cfg.outputs.mode != 'off' }}
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+      - name: Install PyTorch CPU & NumPy
+        if: ${{ steps.cfg.outputs.mode != 'off' }}
+        run: |
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch numpy
+      - name: Verify graph & data pipeline
+        if: ${{ steps.cfg.outputs.mode != 'off' }}
+        run: |
+          python ml/graph_features.py
+          python ml/data_gen.py
+      - name: Run Multi-Scale & Architectural Ablations (Dev Split Only)
+        if: ${{ steps.cfg.outputs.mode == 'ablate' }}
+        run: |
+          mkdir -p ml/reports
+          python ml/train_pretrain.py --name v3_tiny --d-model 32 --n-heads 4 --ff-dim 64 --n-loops 2 --train-users 600 --val-users 120 --epochs 10 --batch-size 128 --lr 3.5e-3
+          python ml/train_pretrain.py --name v3_base --d-model 48 --n-heads 4 --ff-dim 96 --n-loops 2 --train-users 600 --val-users 120 --epochs 10 --batch-size 128 --lr 3e-3
+          python ml/train_pretrain.py --name v3_wide --d-model 64 --n-heads 4 --ff-dim 128 --n-loops 2 --train-users 600 --val-users 120 --epochs 10 --batch-size 128 --lr 2.5e-3
+          python ml/train_pretrain.py --name v3_base_loop1 --d-model 48 --n-heads 4 --ff-dim 96 --n-loops 1 --train-users 600 --val-users 120 --epochs 10 --batch-size 128 --lr 3e-3
+          python ml/train_pretrain.py --name v3_base_loop3 --d-model 48 --n-heads 4 --ff-dim 96 --n-loops 3 --train-users 600 --val-users 120 --epochs 10 --batch-size 128 --lr 3e-3
+          python ml/train_pretrain.py --name v3_base_nograph --d-model 48 --n-heads 4 --ff-dim 96 --n-loops 2 --no-graph --train-users 600 --val-users 120 --epochs 10 --batch-size 128 --lr 3e-3
+          python ml/train_pretrain.py --name v3_base_noptr --d-model 48 --n-heads 4 --ff-dim 96 --n-loops 2 --no-pointer-gen --train-users 600 --val-users 120 --epochs 10 --batch-size 128 --lr 3e-3
+
+          for m in v3_tiny v3_base v3_wide v3_base_loop1 v3_base_loop3 v3_base_nograph v3_base_noptr; do
+            python ml/eval_ablation.py --ckpt "ml/checkpoints/${m}/best.pt" --n-users 60 --out-json "ml/reports/dev_${m}.json"
+          done
+      - name: Run Full Pretraining, Resume Check, Export & Locked Held-Out Eval
+        if: ${{ steps.cfg.outputs.mode == 'full' }}
+        run: |
+          mkdir -p ml/reports assets/models test/fixtures
+          D="${{ steps.cfg.outputs.d }}"
+          FF="${{ steps.cfg.outputs.ff }}"
+          L="${{ steps.cfg.outputs.loops }}"
+          python ml/train_pretrain.py --name v3_final --d-model "$D" --n-heads 4 --ff-dim "$FF" --n-loops "$L" --train-users 1800 --val-users 250 --seq-len 88 --max-per-user 44 --epochs 12 --batch-size 128 --lr 2.8e-3
+          python ml/train_pretrain.py --name v3_final --d-model "$D" --n-heads 4 --ff-dim "$FF" --n-loops "$L" --train-users 1800 --val-users 250 --seq-len 88 --max-per-user 44 --epochs 20 --batch-size 128 --lr 2.8e-3 --resume ml/checkpoints/v3_final/last.pt
+          python ml/export_v3.py --ckpt ml/checkpoints/v3_final/best.pt --out-bin assets/models/trip_transformer_v3.bin --out-parity test/fixtures/trip_transformer_v3_parity.json
+          python ml/eval_ablation.py --ckpt ml/checkpoints/v3_final/best.pt --n-users 80 --out-json ml/reports/dev_v3_final.json
+          python ml/eval_ablation.py --ckpt ml/checkpoints/v3_final/best.pt --held-out --n-users 120 --out-json ml/reports/heldout_v3_final.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ steps.cfg.outputs.mode != 'off' }}
+        with:
+          name: v3-train-eval-${{ steps.cfg.outputs.mode }}
+          path: |
+            ml/reports/
+            ml/checkpoints/*/train_log.json
+            ml/checkpoints/v3_final/best.pt
+            assets/models/trip_transformer_v3.bin
+            test/fixtures/trip_transformer_v3_parity.json
+          if-no-files-found: ignore
