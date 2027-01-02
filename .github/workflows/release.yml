@@ -48,7 +48,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: SH-Metro-Toolbox-*-android.apk
+          path: SH-Metro-Toolbox-*-android-arm64.apk
           if-no-files-found: error
 
   ios:
