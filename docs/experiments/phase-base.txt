@@ -1,0 +1,5 @@
+edit_latest n=25 avg=75684.5us p50=87624us p95=127937us
+edit_middle n=25 avg=77723.6us p50=83358us p95=122526us
+rebuild96 n=25 avg=66718.0us p50=76999us p95=96228us
+variable_query n=2075 avg=1121.8us p50=1011us p95=1830us
+bytes=127636 maxRSS=46133248 witness=18576

@@ -13,6 +13,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'amie_residual.dart';
 import 'local_destination_ranker.dart' show Trip, shanghaiClock, workingDay;
 import 'neural_telemetry.dart';
 import 'trip_transformer_v3.dart' show decodeFloat16;
@@ -20,6 +21,7 @@ import 'trip_transformer_v3.dart' show decodeFloat16;
 class AmieFoundationWeights {
   AmieFoundationWeights._({
     required this.modelName,
+    required this.residual,
     required this.version,
     required this.dtype,
     required this.nStations,
@@ -79,6 +81,7 @@ class AmieFoundationWeights {
   static const int maxMemWindow = 32;
 
   final String modelName;
+  final AmieResidual? residual;
   final int version;
   final String dtype;
   final int nStations;
@@ -109,11 +112,7 @@ class AmieFoundationWeights {
   final double gateHB;
 
   static AmieFoundationWeights fromBytes(Uint8List bytes) {
-    if (bytes.length < 16 ||
-        bytes[0] != 0x41 ||
-        bytes[1] != 0x4D ||
-        bytes[2] != 0x49 ||
-        bytes[3] != 0x45) {
+    if (bytes.length < 16 || bytes[0] != 0x41 || bytes[1] != 0x4D || bytes[2] != 0x49 || bytes[3] != 0x45) {
       throw const FormatException('Invalid AMIE weight header magic');
     }
     final bd = ByteData.sublistView(bytes);
@@ -127,7 +126,10 @@ class AmieFoundationWeights {
     final header = jsonDecode(utf8.decode(bytes.sublist(16, 16 + headerLen))) as Map<String, dynamic>;
     final blobStart = 16 + headerLen;
     final expectedSha = (header['blob_sha256'] as String? ?? '').toLowerCase();
-    if (expectedSha.isNotEmpty) {
+    if (expectedSha.length != 64 || bytes.length >= 20000000 || header['blob_bytes'] != bytes.length - blobStart) {
+      throw const FormatException('Invalid AMIE manifest');
+    }
+    {
       final actualSha = _sha256Hex(bytes, blobStart);
       if (actualSha != expectedSha) {
         throw FormatException('AMIE blob SHA-256 mismatch: expected=$expectedSha actual=$actualSha');
@@ -139,7 +141,7 @@ class AmieFoundationWeights {
     final nHeads = header['n_heads'] as int;
     final ffDim = header['ff_dim'] as int;
     final nLoops = header['n_loops'] as int;
-    if (nStations <= 0 || dModel <= 0 || nHeads <= 0 || dModel % nHeads != 0 || ffDim <= 0 || nLoops <= 0) {
+    if (nStations != noneStation || dModel <= 0 || nHeads <= 0 || dModel % nHeads != 0 || ffDim <= 0 || nLoops <= 0) {
       throw FormatException('Invalid AMIE architecture dims: S=$nStations d=$dModel H=$nHeads ff=$ffDim L=$nLoops');
     }
 
@@ -177,7 +179,23 @@ class AmieFoundationWeights {
       return t;
     }
 
+    final width = header['context_width'] as int? ?? 0;
+    if (width < 0 ||
+        width > 128 ||
+        (width == 0) != !tensors.containsKey('context.weight') ||
+        header['total_params'] != tensors.values.fold<int>(0, (total, v) => total + v.length)) {
+      throw const FormatException('Invalid AMIE tensor manifest');
+    }
     return AmieFoundationWeights._(
+      residual: width == 0
+          ? null
+          : AmieResidual(
+              req('context.station', nStations * 7),
+              req('context.weight', width * AmieResidual.features),
+              req('context.bias', width),
+              req('context.readout', width),
+              header['phase_evidence'] == true,
+            ),
       modelName: header['model_name'] as String? ?? 'amie_anp_jepa_final',
       version: version,
       dtype: header['dtype'] as String? ?? (isFp16 ? 'fp16' : 'fp32'),
@@ -235,14 +253,70 @@ class AmieFoundationWeights {
   /// Pure-Dart FIPS 180-4 SHA-256 over `bytes[start..]` for offline weight integrity verification.
   static String _sha256Hex(Uint8List bytes, int start) {
     const k = <int>[
-      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+      0x428a2f98,
+      0x71374491,
+      0xb5c0fbcf,
+      0xe9b5dba5,
+      0x3956c25b,
+      0x59f111f1,
+      0x923f82a4,
+      0xab1c5ed5,
+      0xd807aa98,
+      0x12835b01,
+      0x243185be,
+      0x550c7dc3,
+      0x72be5d74,
+      0x80deb1fe,
+      0x9bdc06a7,
+      0xc19bf174,
+      0xe49b69c1,
+      0xefbe4786,
+      0x0fc19dc6,
+      0x240ca1cc,
+      0x2de92c6f,
+      0x4a7484aa,
+      0x5cb0a9dc,
+      0x76f988da,
+      0x983e5152,
+      0xa831c66d,
+      0xb00327c8,
+      0xbf597fc7,
+      0xc6e00bf3,
+      0xd5a79147,
+      0x06ca6351,
+      0x14292967,
+      0x27b70a85,
+      0x2e1b2138,
+      0x4d2c6dfc,
+      0x53380d13,
+      0x650a7354,
+      0x766a0abb,
+      0x81c2c92e,
+      0x92722c85,
+      0xa2bfe8a1,
+      0xa81a664b,
+      0xc24b8b70,
+      0xc76c51a3,
+      0xd192e819,
+      0xd6990624,
+      0xf40e3585,
+      0x106aa070,
+      0x19a4c116,
+      0x1e376c08,
+      0x2748774c,
+      0x34b0bcb5,
+      0x391c0cb3,
+      0x4ed8aa4a,
+      0x5b9cca4f,
+      0x682e6ff3,
+      0x748f82ee,
+      0x78a5636f,
+      0x84c87814,
+      0x8cc70208,
+      0x90befffa,
+      0xa4506ceb,
+      0xbef9a3f7,
+      0xc67178f2,
     ];
     final len = bytes.length - start;
     final bitLen = len * 8;
@@ -309,48 +383,58 @@ class AmieFoundationWeights {
     return math.sqrt(s);
   }
 
-  List<LayerParamSpec> layerSpecs() => [
-        LayerParamSpec(
-          name: '415 站图谱结构嵌入 (离线预计算)',
-          shapeLabel: '${nStations + 1}×$dModel',
-          params: stationTable.length + stationPrior.length,
-          trainable: false,
-          l2Norm: _l2(stationTable),
-        ),
-        LayerParamSpec(
-          name: '共享时空事件编码器',
-          shapeLabel: 'Q(20) + M(18) + 4×$dModel²',
-          params: qFeatW.length + qFeatB.length + qOriginW.length + qLastW.length + mFeatW.length + mFeatB.length + mLabelW.length + mOtherW.length,
-          trainable: false,
-          l2Norm: math.sqrt(_l2(qFeatW) * _l2(qFeatW) + _l2(mFeatW) * _l2(mFeatW)),
-        ),
-        LayerParamSpec(
-          name: 'ANP 无梯度个人潜状态编码器 z_user',
-          shapeLabel: 'DeepSets $dModel×$dModel + Norm',
-          params: userProjW.length + userProjB.length + userNormW.length + userToQW.length,
-          trainable: false,
-          l2Norm: math.sqrt(_l2(userProjW) * _l2(userProjW) + _l2(userToQW) * _l2(userToQW)),
-        ),
-        LayerParamSpec(
-          name: '单查询 Cross-Attention (T=$nLoops, H=$nHeads)',
-          shapeLabel: '4×$dModel² + $nHeads×6 + FFN $ffDim',
-          params: wq.length + wk.length + wv.length + wo.length + wUp.length + wDown.length + relBias.length + stepEmb.length + normQW.length + normFfW.length + loopInputAlpha.length + loopResGain.length,
-          trainable: false,
-          l2Norm: math.sqrt(_l2(wq) * _l2(wq) + _l2(wk) * _l2(wk) + _l2(wo) * _l2(wo)),
-        ),
-        LayerParamSpec(
-          name: 'Repeat–Explore 正交双预测头 & 门控',
-          shapeLabel: 'Explore(415) + Repeat(M) + Gate',
-          params: wExplore.length + wExploreUser.length + stationBias.length + wRepeat.length + gateHW.length + gateUserW.length + gateStatsW.length + normOutW.length + 3,
-          trainable: false,
-          l2Norm: math.sqrt(_l2(wExplore) * _l2(wExplore) + _l2(wRepeat) * _l2(wRepeat)),
-        ),
-      ];
+  List<LayerParamSpec> layerSpecs() {
+    LayerParamSpec group(String name, String shape, List<Float32List> tensors) => LayerParamSpec(
+      name: name,
+      shapeLabel: shape,
+      params: tensors.fold(0, (n, t) => n + t.length),
+      trainable: false,
+      l2Norm: math.sqrt(
+        tensors.fold<double>(0, (a, t) {
+          final v = _l2(t);
+          return a + v * v;
+        }),
+      ),
+    );
+    final r = residual;
+    return [
+      group('站嵌入与先验', '${nStations + 1}×$dModel + $nStations', [stationTable, stationPrior]),
+      group('时空事件编码', 'Q(20) + M(18) + 4×$dModel²', [qFeatW, qFeatB, qOriginW, qLastW, mFeatW, mFeatB, mLabelW, mOtherW]),
+      group('DeepSets · 个人潜状态', '2×$dModel² + 2×$dModel', [userProjW, userProjB, userNormW, userToQW]),
+      group('循环交叉注意力', 'T=$nLoops · H=$nHeads · FFN $ffDim', [
+        wq,
+        wk,
+        wv,
+        wo,
+        wUp,
+        wDown,
+        relBias,
+        stepEmb,
+        normQW,
+        normFfW,
+        loopInputAlpha,
+        loopResGain,
+      ]),
+      group('重访、探索与门控', 'Explore($nStations) + Repeat(M)', [
+        wExplore,
+        wExploreUser,
+        stationBias,
+        wRepeat,
+        gateHW,
+        gateUserW,
+        gateStatsW,
+        normOutW,
+        Float32List.fromList([gateHB, sameLineScale, repeatLogTemp]),
+      ]),
+      if (r != null) group('目标站残差校准', '415×7 · 20 → ${r.hidden} → 1', [r.station, r.inputWeights, r.bias, r.outputWeights]),
+    ];
+  }
 }
 
 class AmieNeuralResult {
   const AmieNeuralResult({
     required this.probs,
+    this.states = const [],
     required this.pGlobal,
     required this.pExplore,
     required this.pRepeat,
@@ -363,6 +447,7 @@ class AmieNeuralResult {
     required this.latencyMicros,
   });
 
+  final List<Float32List> states;
   final Float32List probs;
   final Float32List pGlobal;
   final Float32List pExplore;
@@ -377,16 +462,70 @@ class AmieNeuralResult {
 }
 
 class AmieNeuralEngine {
-  AmieNeuralEngine({
-    required this.weights,
-    required this.stationNames,
-    required this.lineMasks,
-  }) : nameToId = {for (var i = 0; i < stationNames.length; i++) stationNames[i]: i};
+  AmieNeuralEngine({required this.weights, required this.stationNames, required this.lineMasks})
+    : nameToId = {for (var i = 0; i < stationNames.length; i++) stationNames[i]: i};
 
   final AmieFoundationWeights weights;
   final List<String> stationNames;
   final Int64List lineMasks;
   final Map<String, int> nameToId;
+
+  // Factor the four affine memory projections. If m=A f+b+L e+R e',
+  // then K=Wk m=(Wk A) f+Wk b+(Wk L)e+(Wk R)e'. Compute the
+  // expensive products once, indexed exclusively by public station IDs.
+  late final _projections = [weights.userProjW, weights.wk, weights.wv];
+  late final _features = _composeFeatures();
+  final _labels = <int, Float32List>{}, _others = <int, Float32List>{};
+
+  Float32List _composeFeatures() {
+    const f = AmieFoundationWeights.memFeatDim;
+    final d = weights.dModel;
+    final buffer = Float32List(4 * d * (f + 1));
+    for (var r = 0; r < d; r++) {
+      buffer.setRange(r * (f + 1), r * (f + 1) + f, weights.mFeatW, r * f);
+      buffer[r * (f + 1) + f] = weights.mFeatB[r];
+    }
+    for (final (block, w) in _projections.indexed) {
+      for (var r = 0; r < d; r++) {
+        for (var col = 0; col <= f; col++) {
+          var sum = 0.0;
+          for (var k = 0; k < d; k++) {
+            sum += w[r * d + k] * buffer[k * (f + 1) + col];
+          }
+          buffer[((block + 1) * d + r) * (f + 1) + col] = sum;
+        }
+      }
+    }
+    return buffer;
+  }
+
+  Float32List _stationProjection(int id, Float32List matrix) {
+    final d = weights.dModel;
+    final result = Float32List(4 * d);
+    _matVecTable(matrix, weights.stationTable, id * d, result, d, d);
+    for (final (i, w) in _projections.indexed) {
+      _matVec(w, result, Float32List.sublistView(result, (i + 1) * d, (i + 2) * d), d, d);
+    }
+    return result;
+  }
+
+  void _encode(Float32List x, int a, int b, List<Float32List> outputs) {
+    final l = _labels.putIfAbsent(a, () => _stationProjection(a, weights.mLabelW));
+    final r = _others.putIfAbsent(b, () => _stationProjection(b, weights.mOtherW));
+    final w = _features;
+    const f = AmieFoundationWeights.memFeatDim;
+    var row = 0;
+    for (final target in outputs) {
+      for (var j = 0; j < target.length; j++, row++) {
+        final off = row * (f + 1);
+        var v = w[off + f] + l[row] + r[row];
+        for (var k = 0; k < f; k++) {
+          v += w[off + k] * x[k];
+        }
+        target[j] = v;
+      }
+    }
+  }
 
   static void _matVec(Float32List w, Float32List x, Float32List out, int rows, int cols, {bool add = false}) {
     for (var r = 0; r < rows; r++) {
@@ -439,12 +578,7 @@ class AmieNeuralEngine {
     }
   }
 
-  AmieNeuralResult infer(
-    List<Trip> pastNewestFirst,
-    String? originName,
-    int nowMs, {
-    bool captureAttention = true,
-  }) {
+  AmieNeuralResult infer(List<Trip> pastNewestFirst, String? originName, int nowMs, {bool captureAttention = true}) {
     final watch = Stopwatch()..start();
     final w = weights;
     final d = w.dModel;
@@ -454,6 +588,9 @@ class AmieNeuralEngine {
     final invSqrtD = 1.0 / math.sqrt(D);
     final invSqrtW = 1.0 / math.sqrt(d);
 
+    if (pastNewestFirst.any((t) => t.time >= nowMs)) {
+      pastNewestFirst = pastNewestFirst.where((t) => t.time < nowMs).toList();
+    }
     final current = shanghaiClock(nowMs);
     final minute = current.hour * 60 + current.minute;
     final originId = originName == null ? null : nameToId[originName];
@@ -537,34 +674,38 @@ class AmieNeuralEngine {
       final sameLine = (lineMasks[label] & anchorMask) != 0 ? 1.0 : 0.0;
       final labelMatchesLast = (lastTrip != null && ((start && label == lastToId) || (!start && label == lastFromId))) ? 1.0 : 0.0;
 
-      memFeats.add(Float32List.fromList([
-        1.0,
-        start ? 1.0 : -1.0,
-        math.sin(angle),
-        math.cos(angle),
-        current.weekday == dt.weekday ? 1.0 : 0.0,
-        (curWd5 == rWd5) ? 1.0 : -1.0,
-        (curWork == rWork) ? 1.0 : -1.0,
-        math.exp(-ageDays / 3.0),
-        math.exp(-ageDays / 21.0),
-        clockSim,
-        direct ? 1.0 : 0.0,
-        reverse ? 1.0 : 0.0,
-        sameLine,
-        i == 0 ? 1.0 : 0.0,
-        1.0 / (1.0 + i),
-        labelMatchesLast,
-        prevExact,
-        prev2Exact,
-      ]));
-      relFeats.add(Float32List.fromList([
-        math.log(1.0 + ageDays),
-        circMin / 720.0,
-        math.log(1.0 + i),
-        (curWork == rWork) ? 1.0 : -1.0,
-        prevExact,
-        direct ? 1.0 : (reverse ? 0.5 : 0.0),
-      ]));
+      memFeats.add(
+        Float32List.fromList([
+          1.0,
+          start ? 1.0 : -1.0,
+          math.sin(angle),
+          math.cos(angle),
+          current.weekday == dt.weekday ? 1.0 : 0.0,
+          (curWd5 == rWd5) ? 1.0 : -1.0,
+          (curWork == rWork) ? 1.0 : -1.0,
+          math.exp(-ageDays / 3.0),
+          math.exp(-ageDays / 21.0),
+          clockSim,
+          direct ? 1.0 : 0.0,
+          reverse ? 1.0 : 0.0,
+          sameLine,
+          i == 0 ? 1.0 : 0.0,
+          1.0 / (1.0 + i),
+          labelMatchesLast,
+          prevExact,
+          prev2Exact,
+        ]),
+      );
+      relFeats.add(
+        Float32List.fromList([
+          math.log(1.0 + ageDays),
+          circMin / 720.0,
+          math.log(1.0 + i),
+          (curWork == rWork) ? 1.0 : -1.0,
+          prevExact,
+          direct ? 1.0 : (reverse ? 0.5 : 0.0),
+        ]),
+      );
       memLabels.add(label);
       memOthers.add(other);
       memAges.add(ageDays);
@@ -587,27 +728,18 @@ class AmieNeuralEngine {
       final uTmp = Float32List(d);
 
       for (var i = 0; i < M; i++) {
-        final me = memEmb[i];
-        _matVec(w.mFeatW, memFeats[i], me, d, AmieFoundationWeights.memFeatDim);
-        for (var j = 0; j < d; j++) {
-          me[j] += w.mFeatB[j];
-        }
-        _matVecTable(w.mLabelW, w.stationTable, memLabels[i] * d, me, d, d);
-        _matVecTable(w.mOtherW, w.stationTable, memOthers[i] * d, me, d, d);
+        _encode(memFeats[i], memLabels[i], memOthers[i], [memEmb[i], uTmp, keys[i], vals[i]]);
 
         if (w.useUserLatent) {
           final recW = math.max(0.05, memFeats[i][8].toDouble());
           denom += recW;
-          _matVec(w.userProjW, me, uTmp, d, d);
+
           for (var j = 0; j < d; j++) {
             final v = uTmp[j] + w.userProjB[j];
             final sig = 1.0 / (1.0 + math.exp((-v).clamp(-20.0, 20.0)));
             pooled[j] += (v * sig) * recW;
           }
         }
-
-        _matVec(w.wk, me, keys[i], d, d);
-        _matVec(w.wv, me, vals[i], d, d);
 
         final rf = relFeats[i];
         for (var hi = 0; hi < H; hi++) {
@@ -649,6 +781,7 @@ class AmieNeuralEngine {
 
     // 3. Single-Query Weight-Tied Looped Cross-Attention (T loops)
     var hState = Float32List.fromList(q0);
+    final states = <Float32List>[if (captureAttention) q0];
     final attentions = <List<Float32List>>[];
     final zBuf = Float32List(d);
     final uBuf = Float32List(d);
@@ -716,6 +849,7 @@ class AmieNeuralEngine {
         nextH[j] = rVec[j] + gain * down[j];
       }
       hState = nextH;
+      if (captureAttention) states.add(nextH);
     }
 
     // 4. Orthogonal Repeat–Explore Dual Prediction Head
@@ -809,6 +943,7 @@ class AmieNeuralEngine {
 
     watch.stop();
     return AmieNeuralResult(
+      states: states,
       probs: probs,
       pGlobal: pGlobal,
       pExplore: pExplore,

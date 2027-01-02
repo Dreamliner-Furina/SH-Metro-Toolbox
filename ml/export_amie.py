@@ -144,7 +144,7 @@ def export_amie(ckpt_path: Path, out_bin: Path, out_parity: Path, use_fp16: bool
         f.write(blob)
 
     size_bytes = out_bin.stat().st_size
-    assert size_bytes <= 20_000_000, f"Exceeded 20,000,000 bytes hard limit: {size_bytes}"
+    assert size_bytes < 20_000_000, f"Exceeded 20,000,000 bytes hard limit: {size_bytes}"
     file_sha256 = hashlib.sha256(out_bin.read_bytes()).hexdigest()
     print(
         f"Exported AMIE binary -> {out_bin} ({size_bytes:,} bytes = {size_bytes/1024:.1f} KiB, "

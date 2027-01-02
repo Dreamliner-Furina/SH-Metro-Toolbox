@@ -1,5 +1,5 @@
 // 视觉渲染验证（手动或 CI 运行）：SCREENSHOTS=1 flutter test test/visual/console_screenshot_test.dart --update-goldens
-// 渲染「设置 → 出行智能」观测台：推理剧场 6 个阶段逐帧 + 整页滚动截图，浅色与深色各一套。
+// 渲染「设置 → 出行智能」观测台：推理、张量、适应、实验和控制，浅色与深色各一套。
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -19,7 +19,6 @@ Future<void> _loadFont(String family, List<String> paths) async {
 }
 
 void main() {
-  final enabled = Platform.environment['SCREENSHOTS'] == '1';
   final cjk = Platform.environment['CJK_FONT'] ?? '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc';
 
   testWidgets('intelligence_console_screens', (tester) async {
@@ -43,12 +42,7 @@ void main() {
       ctl.setColorScheme(dark ? AppColorSchemeMode.dark : AppColorSchemeMode.light);
       ctl.setReduceMotion(true); // Deterministic frame capture
       final now = DateTime.now().millisecondsSinceEpoch;
-      final pairs = [
-        ('莘庄', '张江高科'),
-        ('张江高科', '莘庄'),
-        ('莘庄', '人民广场'),
-        ('人民广场', '徐家汇'),
-      ];
+      final pairs = [('莘庄', '张江高科'), ('张江高科', '莘庄'), ('莘庄', '人民广场'), ('人民广场', '徐家汇')];
       await tester.runAsync(() async {
         for (var i = 14; i >= 1; i--) {
           final pair = pairs[i % pairs.length];
@@ -75,23 +69,26 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      const names = ['01 图谱嵌入', '02 后验与记忆', '03 动态路由', '04 循环注意', '05 双头门控', '06 效用裁决'];
       final mode = dark ? 'dark' : 'light';
-      for (var i = 0; i < names.length; i++) {
-        await tester.tap(find.bySemanticsLabel(names[i]));
-        await tester.pumpAndSettle();
-        if (enabled) await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/console_stage_${i}_$mode.png'));
-      }
-      for (var k = 1; k <= 9; k++) {
-        await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -640));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-        if (enabled) await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/console_scroll_${k}_$mode.png'));
-      }
-      await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -640));
+      ctl.runTestInference(originName: '莘庄');
       await tester.pumpAndSettle();
-      if (enabled) await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/console_scroll_6_$mode.png'));
-
+      for (final (tab, name) in [('推理', 'graph'), ('张量', 'tensor'), ('适应', 'adapt'), ('实验', 'lab'), ('控制', 'control')]) {
+        await tester.tap(find.text(tab).first);
+        await tester.pumpAndSettle();
+        if (name == 'tensor') {
+          // Image decoding runs outside the test binding's fake clock.
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 180)));
+          await tester.pumpAndSettle();
+          expect(find.byType(RawImage), findsWidgets);
+        }
+        expect(tester.takeException(), isNull);
+        await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/console_${name}_$mode.png'));
+      }
+      await tester.tap(find.text('推理').first);
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(CustomScrollView).last, const Offset(0, -564));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/console_detail_$mode.png'));
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 200));
     }

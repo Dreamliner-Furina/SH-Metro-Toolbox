@@ -58,7 +58,7 @@ class _CandidateAnatomyPanelState extends State<CandidateAnatomyPanel> {
         children: [
           PanelHeading(
             glyph: NG.gate,
-            title: '候选分解',
+            title: '重排候选 · 各分布读数',
             signal: p.bayes,
             trailing: cands.isEmpty ? null : ReadoutChip(text: 'H ${h.toStringAsFixed(2)} nat', signal: p.memory, dense: true),
           ),
@@ -77,7 +77,7 @@ class _CandidateAnatomyPanelState extends State<CandidateAnatomyPanel> {
               _AnatomyRow(
                 rank: i + 1,
                 c: cands[i],
-                maxP: cands.first.pFinal,
+                maxP: cands.map((c)=>c.pFinal).reduce(math.max),
                 sources: sources,
                 open: _open == i,
                 onTap: () => setState(() => _open = _open == i ? null : i),
@@ -440,9 +440,11 @@ class WeightMicroscopePanel extends StatefulWidget {
 class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
   int _sel = 0;
   final _cache = <String, ui.Image>{};
+  final _pending=<String>{};
   final _stats = <String, WeightStats>{};
   bool? _dark;
 
+  List<_Tensor>? _items;
   List<_Tensor> _tensors(AmieFoundationWeights w) {
     final d = w.dModel;
     _Tensor t(String name, String code, Float32List x, int rows) {
@@ -451,11 +453,12 @@ class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
     }
 
     return [
+      if(w.residual case final r?) t('残差校准','W_CTX',r.inputWeights,r.hidden),
       t('查询投影', 'W_Q', w.wq, d),
       t('键投影', 'W_K', w.wk, d),
       t('值投影', 'W_V', w.wv, d),
       t('输出投影', 'W_O', w.wo, d),
-      t('FFN 上投影', 'W_UP', w.wUp, d),
+      t('FFN 上投影', 'W_UP', w.wUp, w.ffDim),
       t('站点嵌入表', 'E_STATION', _transpose(w.stationTable, w.nStations + 1, d), d),
       t('Explore 头', 'W_EXP', w.wExplore, d),
       t('个人潜状态投影', 'W_USER', w.userProjW, d),
@@ -481,9 +484,10 @@ class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
   }
 
   Future<void> _ensure(_Tensor t, NeuralPalette p) async {
-    if (_cache.containsKey(t.code)) return;
+    if (_cache.containsKey(t.code) || !_pending.add(t.code)) return;
     final img = await bakeWeightImage(t.data, t.rows, t.cols, p);
-    if (!mounted) {
+    _pending.remove(t.code);
+    if (!mounted || _dark!=p.isDark) {
       img.dispose();
       return;
     }
@@ -502,7 +506,7 @@ class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
       _dark = p.isDark;
     }
     if (w == null) return const SizedBox.shrink();
-    final list = _tensors(w);
+    final list = _items??=_tensors(w);
     for (final t in list) {
       _ensure(t, p);
     }
@@ -550,7 +554,7 @@ class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
                           ? const SizedBox.expand()
                           : Padding(
                               padding: const EdgeInsets.fromLTRB(14, 24, 14, 26),
-                              child: RawImage(image: _cache[cur.code], fit: BoxFit.fill, filterQuality: FilterQuality.none),
+                              child: RawImage(image: _cache[cur.code], width: double.infinity, height: double.infinity, fit: BoxFit.fill, filterQuality: FilterQuality.none),
                             ),
                     ),
                   ),

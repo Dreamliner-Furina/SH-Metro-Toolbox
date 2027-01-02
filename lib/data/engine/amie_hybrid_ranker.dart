@@ -18,11 +18,7 @@ import 'local_destination_ranker.dart';
 import 'neural_telemetry.dart';
 
 class AmieHybridRanker {
-  AmieHybridRanker._({
-    required this.neural,
-    required this.bayes,
-    required this.lineMaskMap,
-  });
+  AmieHybridRanker._({required this.neural, required this.bayes, required this.lineMaskMap});
 
   final AmieNeuralEngine neural;
   final AmieBayesEpisodicEngine bayes;
@@ -63,27 +59,53 @@ class AmieHybridRanker {
     required List<Trip> newestFirst,
     bool adaptPersonal = true,
   }) {
-    final neural = AmieNeuralEngine(
-      weights: weights,
-      stationNames: stationNames,
-      lineMasks: lineMasks,
-    );
-    final bayes = AmieBayesEpisodicEngine(
-      stationNames: stationNames,
-      lineMasks: lineMasks,
-      stationPrior: weights.stationPrior,
-    );
-    final ranker = AmieHybridRanker._(
-      neural: neural,
-      bayes: bayes,
-      lineMaskMap: lineMaskMap,
-    );
+    final neural = AmieNeuralEngine(weights: weights, stationNames: stationNames, lineMasks: lineMasks);
+    final bayes = AmieBayesEpisodicEngine(stationNames: stationNames, lineMasks: lineMasks, stationPrior: weights.stationPrior);
+    final ranker = AmieHybridRanker._(neural: neural, bayes: bayes, lineMaskMap: lineMaskMap);
     return ranker.advance(newestFirst, adaptPersonal: adaptPersonal);
+  }
+
+  // A single non-recursive checkpoint, before the latest timestamp group.
+  // The controller only hands this state to a worker for an exact prefix match.
+  AmieHybridRanker? _prefix;
+  AmieHybridRanker _snapshot() {
+    final copy = AmieHybridRanker._(neural: neural, bayes: bayes.snapshot(), lineMaskMap: lineMaskMap)
+      ..historySize = _past.length
+      ..wBayes = wBayes
+      ..wNeural = wNeural
+      ..cumulativeUtility = cumulativeUtility
+      ..lastZUserNorm = lastZUserNorm
+      ..lastZUserHead8 = lastZUserHead8;
+    copy._past.addAll(_past);
+    copy.zUserNormHistory.addAll(zUserNormHistory);
+    copy.curve.addAll(curve);
+    copy.amieStartVsRule.restore(amieStartVsRule);
+    copy.amieEndVsRule.restore(amieEndVsRule);
+    return copy;
+  }
+
+  bool canCorrectLatest(List<Trip> history) {
+    final prefix = _prefix;
+    return prefix != null &&
+        history.length == _past.length &&
+        history.length >= 2 &&
+        history.first.time > history[1].time &&
+        prefix._past.length == history.length - 1 &&
+        prefix._past.indexed.every((e) => e.$2 == history[e.$1 + 1]);
+  }
+
+  Float32List _context(Float32List raw, List<Trip> history, String? origin, int now, {List<double>? phaseTrace}) {
+    final id = neural.nameToId[origin];
+    if (id == null) return raw;
+    return neural.weights.residual?.predict(raw, history, id, now, neural.nameToId, neural.lineMasks, phaseTrace: phaseTrace) ?? raw;
   }
 
   /// Strictly causal gradient-free incremental replay (Bayesian conjugate + Fixed-Share + z_user tracking).
   AmieHybridRanker advance(List<Trip> newestFirst, {bool adaptPersonal = true}) {
     final watch = Stopwatch()..start();
+    if (adaptPersonal && canCorrectLatest(newestFirst)) {
+      return _prefix!._snapshot().advance(newestFirst);
+    }
     final events = newestFirst.take(maxHistory).toList()..sort((a, b) => a.time.compareTo(b.time));
     if (_past.isNotEmpty &&
         (events.length <= _past.length ||
@@ -107,13 +129,14 @@ class AmieHybridRanker {
       while (end < events.length && events[end].time == trip.time) {
         end++;
       }
+      if (end == events.length) _prefix = adaptPersonal && n > 0 ? _snapshot() : null;
       if (adaptPersonal && end == n + 1) {
         // Test-then-update on destination task (strictly prequential!)
         final base = historyPolicy(past, trip.from, trip.time);
         final ruleOrd = stationOrder(base);
         final tId = neural.nameToId[trip.to];
 
-        final fast = bayes.predict(past, trip.from, trip.time);
+        final fast = bayes.predict(past, trip.from, trip.time, captureEpisodes: false);
         final fastEligible = past.length >= 6 && fast.fastExitEligible;
 
         Float32List finalProbs;
@@ -140,8 +163,8 @@ class AmieHybridRanker {
             }
             // Fixed-Share online expert update (zero backprop!)
             if (tId != null) {
-              final lb = -math.log(math.max(1e-5, fast.pFast[tId].toDouble())).clamp(0.0, 6.0);
-              final ln = -math.log(math.max(1e-5, nRes.probs[tId].toDouble())).clamp(0.0, 6.0);
+              final lb = (-math.log(math.max(1e-5, fast.pFast[tId].toDouble()))).clamp(0.0, 6.0);
+              final ln = (-math.log(math.max(1e-5, nRes.probs[tId].toDouble()))).clamp(0.0, 6.0);
               var nb = wBayes * math.exp(-0.30 * lb);
               var nn = wNeural * math.exp(-0.30 * ln);
               final sm = nb + nn;
@@ -155,6 +178,11 @@ class AmieHybridRanker {
           }
         }
 
+        // Keep drift detection upstream of the residual (same inputs as training).
+        final raw = finalProbs;
+        final contextTimer = Stopwatch()..start();
+        finalProbs = _context(raw, past, trip.from, trip.time);
+        latUs += contextTimer.elapsedMicroseconds;
         final topNames = _topNames(finalProbs, limit: 5);
         final v3Hit = topNames.isNotEmpty && topNames.first == trip.to;
         final ruleHit = ruleOrd.isNotEmpty && ruleOrd.first == trip.to;
@@ -165,13 +193,13 @@ class AmieHybridRanker {
           amieEndVsRule.observe(ruleOrd, topNames, trip.to);
           // Also evaluate origin regression guard prequentially so amieStartVsRule is actively tracked.
           final startBase = historyPolicy(past, null, trip.time);
-          final startFast = bayes.predict(past, null, trip.time);
+          final startFast = bayes.predict(past, null, trip.time, captureEpisodes: false);
           amieStartVsRule.updates++;
           amieStartVsRule.observe(stationOrder(startBase), _topNames(startFast.pFast, limit: 5), trip.from);
         }
 
         final prevTrip = past.isEmpty ? null : past.first;
-        final isDrift = bayes.update(trip, prevTrip, predictedProbs: finalProbs);
+        final isDrift = bayes.update(trip, prevTrip, predictedProbs: raw);
 
         // Update verifiable selective utility counter
         final topProb = topNames.isEmpty ? 0.0 : finalProbs[neural.nameToId[topNames.first]!].toDouble();
@@ -233,7 +261,9 @@ class AmieHybridRanker {
     String? originName,
     int nowMs, {
     bool neuralEnabled = true,
+    bool captureTrace = true,
   }) {
+    if (recent.any((t) => t.time >= nowMs)) recent = recent.where((t) => t.time < nowMs).toList();
     final base = historyPolicy(recent, originName, nowMs);
     final visited = <String>{
       for (final t in recent) ...[t.from, t.to],
@@ -277,8 +307,8 @@ class AmieHybridRanker {
         posteriorEntropy: 0.0,
         bayesWeight: 0.0,
         neuralWeight: 0.0,
-        zUserNorm: lastZUserNorm,
-        zUserHead8: lastZUserHead8,
+        zUserNorm: 0,
+        zUserHead8: const [],
         topEpisodes: const [],
       );
       return (scores: base, observation: obs);
@@ -320,8 +350,8 @@ class AmieHybridRanker {
         posteriorEntropy: 0.0,
         bayesWeight: 0.0,
         neuralWeight: 0.0,
-        zUserNorm: lastZUserNorm,
-        zUserHead8: lastZUserHead8,
+        zUserNorm: 0,
+        zUserHead8: const [],
         topEpisodes: const [],
       );
       return (scores: base, observation: obs);
@@ -329,8 +359,7 @@ class AmieHybridRanker {
 
     // Stale-cache safety: if history shrunk or diverged (e.g. partial deletion while worker rebuilds),
     // avoid reading stale Bayesian posteriors by falling back to clean frozen-base neural inference.
-    final historyStale = _past.length > recent.length ||
-        (_past.isNotEmpty && recent.isNotEmpty && _past.first != recent.first);
+    final historyStale = _past.length != recent.length || _past.indexed.any((e) => recent[e.$1] != e.$2);
     totalPredictions++;
 
     // Stage 1: Fast Path (Hierarchical Conjugate Bayesian + Flashback Episodic)
@@ -339,8 +368,8 @@ class AmieHybridRanker {
             stationNames: neural.stationNames,
             lineMasks: neural.lineMasks,
             stationPrior: neural.weights.stationPrior,
-          ).predict(recent, originName, nowMs)
-        : bayes.predict(recent, originName, nowMs);
+          ).predict(recent, originName, nowMs, captureEpisodes: captureTrace)
+        : bayes.predict(recent, originName, nowMs, captureEpisodes: captureTrace);
 
     // Stage 2: Dynamic Compute Routing Decision!
     final canFastExit = !historyStale && recent.length >= 6 && fast.fastExitEligible;
@@ -357,7 +386,7 @@ class AmieHybridRanker {
       routeReason = '后验峰值 ${(fast.maxProb * 100).toStringAsFixed(0)}% ≥ 86% 且熵 ${fast.entropy.toStringAsFixed(2)} ≤ 0.55，快速通道提前退出';
       repeatGate = 1.0;
     } else {
-      nRes = neural.infer(recent, originName, nowMs, captureAttention: true);
+      nRes = neural.infer(recent, originName, nowMs, captureAttention: captureTrace);
       lastZUserNorm = nRes.zUserNorm;
       lastZUserHead8 = [for (var k = 0; k < math.min(8, nRes.zUser.length); k++) nRes.zUser[k].toDouble()];
       repeatGate = nRes.repeatGate;
@@ -367,9 +396,7 @@ class AmieHybridRanker {
         routeReason = '零历史冷启动（N=0），路由至 AMIE 415 站图谱探索头';
       } else if (recent.length <= 3 || historyStale) {
         fused = nRes.probs;
-        routeReason = historyStale
-            ? '历史变更同步中，使用无状态 AMIE 神经通道即时推理'
-            : '少样本阶段（N=${recent.length} ≤ 3），路由至元训练无梯度 ANP + Repeat–Explore';
+        routeReason = historyStale ? '历史变更同步中，使用无状态 AMIE 神经通道即时推理' : '少样本阶段（N=${recent.length} ≤ 3），路由至元训练无梯度 ANP + Repeat–Explore';
       } else {
         fused = Float32List(nRes.probs.length);
         for (var s = 0; s < fused.length; s++) {
@@ -380,12 +407,14 @@ class AmieHybridRanker {
     }
 
     // Stage 3: Expected-Utility Selective Decision (Active Abstention!)
+    final raw = fused;
+    final contextTimer = Stopwatch()..start();
+    final phase = captureTrace ? <double>[] : null;
+    fused = _context(raw, recent, originName, nowMs, phaseTrace: phase);
+    final contextUs = contextTimer.elapsedMicroseconds;
     final topNames = _topNames(fused, limit: 6);
     final topProb = topNames.isEmpty ? 0.0 : fused[neural.nameToId[topNames.first]!].toDouble();
-    final rawUtility = AmieBayesEpisodicEngine.evaluateUtility(
-      calibratedTopProb: topProb,
-      isColdStart: recent.length < 4,
-    );
+    final rawUtility = AmieBayesEpisodicEngine.evaluateUtility(calibratedTopProb: topProb, isColdStart: recent.length < 4);
     // Cold-start exploration (N < 4) keeps foundation candidates visible without claiming abstention.
     final utility = (recent.length < 4 && rawUtility.abstained)
         ? AmieUtilityDecision(
@@ -401,7 +430,7 @@ class AmieHybridRanker {
     String? fallbackReason;
     Scores finalScores;
 
-    if (recent.length >= 12 && guard.recentDecline) {
+    if (!historyStale && recent.length >= 12 && guard.recentDecline) {
       routePath = AmieComputePath.ruleFallback;
       fallbackReason = '近期 8 笔回放净收益为负，安全回退传统规则';
       finalScores = base;
@@ -424,8 +453,8 @@ class AmieHybridRanker {
     for (final name in displayOrder) {
       final sid = neural.nameToId[name];
       final pF = sid == null ? 0.0 : fused[sid].toDouble();
-      final pExp = (nRes != null && sid != null) ? nRes.pExplore[sid].toDouble() : (sid == null ? 0.0 : fast.pPrior[sid].toDouble());
-      final pRep = (nRes != null && sid != null) ? nRes.pRepeat[sid].toDouble() : (sid == null ? 0.0 : fast.pEpisodic[sid].toDouble());
+      final pExp = (nRes != null && sid != null) ? nRes.pExplore[sid].toDouble() : 0.0;
+      final pRep = (nRes != null && sid != null) ? nRes.pRepeat[sid].toDouble() : 0.0;
       final c = finalScores[name];
       candidates.add(
         CandidateBreakdown(
@@ -447,12 +476,30 @@ class AmieHybridRanker {
 
     final memLabels = nRes == null ? const <String>[] : [for (final sid in nRes.memoryStationIds) neural.stationNames[sid]];
     final memAges = nRes == null ? const <double>[] : [for (final a in nRes.memoryAgesDays) a.toDouble()];
-    final totalUs = fast.latencyMicros + (nRes?.latencyMicros ?? 0);
+    final totalUs = contextUs + fast.latencyMicros + (nRes?.latencyMicros ?? 0);
 
     final obs = PredictionObservation(
       timestampMs: nowMs,
       originName: originName,
       isOriginTask: originName == null,
+      trace: captureTrace
+          ? AmieTrace(
+              raw,
+              fused,
+              fast.pFast,
+              fast.pBayes,
+              fast.pEpisodic,
+              fast.pPrior,
+              nRes?.probs,
+              nRes?.pExplore,
+              nRes?.pRepeat,
+              nRes?.zUser,
+              nRes?.states ?? const [],
+              phase ?? const [],
+              historyStale ? 0 : bayes.driftCooldown,
+              contextUs,
+            )
+          : null,
       sourceLabel: routePath.code,
       fallbackReason: fallbackReason,
       copyGate: repeatGate,
@@ -468,10 +515,10 @@ class AmieHybridRanker {
       fastPathMicros: fast.latencyMicros,
       neuralPathMicros: nRes?.latencyMicros ?? 0,
       posteriorEntropy: fast.entropy,
-      bayesWeight: canFastExit ? 1.0 : (recent.length <= 3 ? 0.0 : wBayes),
-      neuralWeight: canFastExit ? 0.0 : (recent.length <= 3 ? 1.0 : wNeural),
-      zUserNorm: lastZUserNorm,
-      zUserHead8: lastZUserHead8,
+      bayesWeight: canFastExit ? 1.0 : (recent.length <= 3 || historyStale ? 0.0 : wBayes),
+      neuralWeight: canFastExit ? 0.0 : (recent.length <= 3 || historyStale ? 1.0 : wNeural),
+      zUserNorm: nRes?.zUserNorm ?? 0,
+      zUserHead8: nRes == null ? const [] : lastZUserHead8,
       topEpisodes: fast.topEpisodes,
       utilityDecision: utility,
     );
@@ -484,7 +531,16 @@ class AmieHybridRanker {
     final topNames = _topNames(probs, limit: 8);
     if (topNames.isEmpty) return base;
     final strongest = probs[neural.nameToId[topNames.first]!].toDouble();
-    if (!strongest.isFinite || strongest < 0.04) return base;
+    if (!strongest.isFinite || strongest <= 0) return base;
+    if (base.isEmpty && isColdStart && neural.weights.residual != null) {
+      // No personal candidates to displace. Compete with fixed hub scores in
+      // the picker without treating these ranking points as probabilities.
+      return {
+        for (final name in topNames.take(6))
+          name: (score: 3.5 * probs[neural.nameToId[name]!] / strongest, reason: 'AMIE 探索推荐', priority: 74),
+      };
+    }
+    if (strongest < 0.04) return base;
 
     if (isColdStart) {
       for (final name in topNames.take(6)) {
@@ -528,53 +584,34 @@ class AmieHybridRanker {
   }
 
   Scores rank(List<Trip> recent, String? originName, int nowMs) =>
-      predictWithObservation(recent, originName, nowMs).scores;
+      predictWithObservation(recent, originName, nowMs, captureTrace: false).scores;
 
-  List<LayerParamSpec> allLayerSpecs() => [
-        ...neural.weights.layerSpecs(),
-        LayerParamSpec(
-          name: '层次贝叶斯共轭后验 (0梯度)',
-          shapeLabel: '3-Tier Dirichlet · EMA NLL ${bayes.emaNll.toStringAsFixed(2)}',
-          params: bayes.visitedIds.length,
-          trainable: true,
-          l2Norm: bayes.bayesUpdates.toDouble(),
-        ),
-        LayerParamSpec(
-          name: '个人潜状态 z_user (0梯度)',
-          shapeLabel: 'ANP ${neural.weights.dModel}d 原型',
-          params: neural.weights.dModel,
-          trainable: true,
-          l2Norm: lastZUserNorm,
-        ),
-      ];
+  List<LayerParamSpec> allLayerSpecs() => neural.weights.layerSpecs();
 
   Map<String, Object?> modelInfoMap() => {
-        'engine': 'AMIE (Adaptive Mobility Intelligence Engine)',
-        'modelName': neural.weights.modelName,
-        'version': 'AMIE-v${neural.weights.version}',
-        'deployParams': neural.weights.totalParams,
-        'gradientBackpropParams': 0,
-        'adaptationMode': 'Zero-Gradient (Hierarchical Bayesian + Episodic + ANP z_user + Fixed-Share)',
-        'jepaPretrained': neural.weights.jepaPretrained,
-        'jepaDiscardedAtDeploy': true,
-        'weightBytes': neural.weights.weightBytes,
-        'dtype': '${neural.weights.dtype.toUpperCase()}→FP32',
-        'backend': 'Pure Dart AOT · Dynamic Routed',
-        'dModel': neural.weights.dModel,
-        'nHeads': neural.weights.nHeads,
-        'ffDim': neural.weights.ffDim,
-        'nLoops': neural.weights.nLoops,
-        'sha256': neural.weights.blobSha256,
-        'historySize': historySize,
-        'bayesUpdates': bayes.bayesUpdates,
-        'driftEvents': bayes.driftEvents,
-        'fastExitRate': double.parse(fastExitRate.toStringAsFixed(4)),
-        'abstainRate': double.parse(abstainRate.toStringAsFixed(4)),
-        'expertWeights': {
-          'bayesEpisodic': double.parse(wBayes.toStringAsFixed(4)),
-          'amieNeural': double.parse(wNeural.toStringAsFixed(4)),
-        },
-        'zUserNorm': double.parse(lastZUserNorm.toStringAsFixed(4)),
-        'cumulativeUtility': double.parse(cumulativeUtility.toStringAsFixed(2)),
-      };
+    'engine': 'AMIE (Adaptive Mobility Intelligence Engine)',
+    'modelName': neural.weights.modelName,
+    'version': 'AMIE-v${neural.weights.version}',
+    'deployParams': neural.weights.totalParams,
+    'gradientBackpropParams': 0,
+    'adaptationMode': 'Zero-Gradient (Hierarchical Bayesian + Episodic + ANP z_user + Fixed-Share)',
+    'jepaPretrained': neural.weights.jepaPretrained,
+    'jepaDiscardedAtDeploy': true,
+    'weightBytes': neural.weights.weightBytes,
+    'dtype': '${neural.weights.dtype.toUpperCase()}→FP32',
+    'backend': 'Pure Dart AOT · Dynamic Routed',
+    'dModel': neural.weights.dModel,
+    'nHeads': neural.weights.nHeads,
+    'ffDim': neural.weights.ffDim,
+    'nLoops': neural.weights.nLoops,
+    'sha256': neural.weights.blobSha256,
+    'historySize': historySize,
+    'bayesUpdates': bayes.bayesUpdates,
+    'driftEvents': bayes.driftEvents,
+    'fastExitRate': double.parse(fastExitRate.toStringAsFixed(4)),
+    'abstainRate': double.parse(abstainRate.toStringAsFixed(4)),
+    'expertWeights': {'bayesEpisodic': double.parse(wBayes.toStringAsFixed(4)), 'amieNeural': double.parse(wNeural.toStringAsFixed(4))},
+    'zUserNorm': double.parse(lastZUserNorm.toStringAsFixed(4)),
+    'cumulativeUtility': double.parse(cumulativeUtility.toStringAsFixed(2)),
+  };
 }

@@ -35,11 +35,7 @@ void main() {
     expect(weights.totalParams, greaterThan(40000));
     expect(weights.stationTable.every((x) => x.isFinite), isTrue);
 
-    final engine = AmieNeuralEngine(
-      weights: weights,
-      stationNames: stationNames,
-      lineMasks: lineMaskList,
-    );
+    final engine = AmieNeuralEngine(weights: weights, stationNames: stationNames, lineMasks: lineMaskList);
 
     final fixture = jsonDecode(parityFile.readAsStringSync()) as Map<String, dynamic>;
     final cases = (fixture['cases'] as List).cast<Map<String, dynamic>>();
@@ -50,12 +46,7 @@ void main() {
         for (final p in (c['past'] as List).cast<Map<String, dynamic>>())
           (from: p['from'] as String, to: p['to'] as String, time: p['time'] as int),
       ];
-      final res = engine.infer(
-        past,
-        c['origin_name'] as String?,
-        c['now_ms'] as int,
-        captureAttention: true,
-      );
+      final res = engine.infer(past, c['origin_name'] as String?, c['now_ms'] as int, captureAttention: true);
 
       expect(res.repeatGate, closeTo((c['repeat_gate'] as num).toDouble(), 3e-4), reason: 'repeat_gate mismatch in ${c['case']}');
       expect(res.zUserNorm, closeTo((c['z_user_norm'] as num).toDouble(), 3e-4), reason: 'z_user_norm mismatch in ${c['case']}');
@@ -93,62 +84,112 @@ void main() {
     }
   });
 
-  test('AMIE supports zero-history unseen recall, 1st-trip gradient-free adaptation, fast-exit routing, incremental parity, deletion & abstention', () {
-    final weights = AmieFoundationWeights.fromBytes(binFile.readAsBytesSync());
-    final now = DateTime.utc(2026, 3, 10, 0, 30).millisecondsSinceEpoch; // 08:30 Shanghai
-
-    // 1. Zero-history unseen-station recall from Dishui Lake
-    final zeroRanker = AmieHybridRanker.create(
-      weights: weights,
-      stationNames: stationNames,
-      lineMasks: lineMaskList,
-      lineMaskMap: lineMaskMap,
-      newestFirst: const [],
-    );
-    final zeroOut = zeroRanker.predictWithObservation(const [], '滴水湖', now);
-    expect(zeroOut.observation.copyGate, 0.0);
-    expect(zeroOut.observation.computePath, AmieComputePath.neuralDeep);
-    expect(zeroOut.observation.candidates.length, greaterThanOrEqualTo(5));
-    expect(zeroOut.observation.candidates.every((c) => c.isUnseen), isTrue);
-    expect(zeroOut.observation.candidates.any((c) => c.stationName == '滴水湖'), isFalse);
-
-    // 2. 1st-trip instant zero-gradient adaptation + 12-trip fast-exit routing
-    final trips = <Trip>[];
-    var incRanker = zeroRanker;
-    for (var day = 0; day < 12; day++) {
-      final tMs = DateTime.utc(2026, 3, 1 + day, 0, 15).millisecondsSinceEpoch;
-      trips.insert(0, (from: '莘庄', to: '张江高科', time: tMs));
-      incRanker = incRanker.advance(trips);
+  test('Phase posterior, Python residual parity and corrected-prefix equivalence', () {
+    final w = AmieFoundationWeights.fromBytes(binFile.readAsBytesSync());
+    expect(w.layerSpecs().fold<int>(0, (sum, l) => sum + l.params), w.totalParams);
+    final fixtures = jsonDecode(File('test/fixtures/amie_context.json').readAsStringSync()) as List;
+    final ids = {for (final (i, n) in stationNames.indexed) n: i};
+    for (final row in fixtures) {
+      final trips = <Trip>[for (final t in row['past']) (from: stationNames[t[0]], to: stationNames[t[1]], time: t[2] as int)];
+      final p = w.residual!.predict(
+        Float32List.fromList((row['fused'] as List).cast<double>()),
+        trips,
+        row['origin'],
+        row['now'],
+        ids,
+        lineMaskList,
+      );
+      for (var i = 0; i < p.length; i++) {
+        expect(p[i], closeTo(row['p'][i], 2e-5));
+      }
+      if (trips.length != 63) continue;
+      AmieHybridRanker make() => AmieHybridRanker.create(
+        weights: w,
+        stationNames: stationNames,
+        lineMasks: lineMaskList,
+        lineMaskMap: lineMaskMap,
+        newestFirst: trips,
+      );
+      final r = make();
+      expect(r.wBayes, isNot(closeTo(.30, 1e-6)));
+      trips[0] = (
+        from: trips.first.from,
+        to: stationNames.firstWhere((s) => s != trips.first.to && s != trips.first.from),
+        time: trips.first.time,
+      );
+      expect(r.canCorrectLatest(trips), isTrue);
+      final edited = r.advance(trips);
+      final rebuilt = make();
+      expect(edited.wBayes, closeTo(rebuilt.wBayes, 1e-9));
+      expect(edited.bayes.emaNll, closeTo(rebuilt.bayes.emaNll, 1e-9));
+      final origin = stationNames[row['origin']];
+      expect(edited.rank(trips, origin, row['now']), rebuilt.rank(trips, origin, row['now']));
     }
-
-    final freshRanker = AmieHybridRanker.create(
-      weights: weights,
-      stationNames: stationNames,
-      lineMasks: lineMaskList,
-      lineMaskMap: lineMaskMap,
-      newestFirst: trips,
-    );
-    final checkTime = DateTime.utc(2026, 3, 15, 0, 15).millisecondsSinceEpoch;
-    final a = incRanker.predictWithObservation(trips, '莘庄', checkTime);
-    final b = freshRanker.predictWithObservation(trips, '莘庄', checkTime);
-
-    expect(a.observation.candidates.first.stationName, '张江高科');
-    expect(a.observation.candidates.first.stationName, b.observation.candidates.first.stationName);
-    expect(a.observation.candidates.first.pFinal, closeTo(b.observation.candidates.first.pFinal, 1e-5));
-    expect(a.observation.computePath, AmieComputePath.fastExit, reason: 'Unambiguous 12-trip routine should trigger Fast Path early exit');
-    expect(incRanker.bayes.bayesUpdates, 12);
-
-    // 3. History deletion rebuilds cleanly without stale state
-    final shortened = trips.take(2).toList();
-    final afterDel = incRanker.advance(shortened);
-    expect(afterDel.historySize, 2);
-    expect(afterDel.bayes.bayesUpdates, 2);
-
-    // 4. Utility abstention check on low confidence
-    final ab = AmieBayesEpisodicEngine.evaluateUtility(calibratedTopProb: 0.35, isColdStart: false);
-    expect(ab.abstained, isTrue);
-    expect(ab.expectedUtility, lessThan(0.0));
   });
+
+  test(
+    'AMIE supports zero-history unseen recall, 1st-trip gradient-free adaptation, fast-exit routing, incremental parity, deletion & abstention',
+    () {
+      final weights = AmieFoundationWeights.fromBytes(binFile.readAsBytesSync());
+      final now = DateTime.utc(2026, 3, 10, 0, 30).millisecondsSinceEpoch; // 08:30 Shanghai
+
+      // 1. Zero-history unseen-station recall from Dishui Lake
+      final zeroRanker = AmieHybridRanker.create(
+        weights: weights,
+        stationNames: stationNames,
+        lineMasks: lineMaskList,
+        lineMaskMap: lineMaskMap,
+        newestFirst: const [],
+      );
+      final zeroOut = zeroRanker.predictWithObservation(const [], '滴水湖', now);
+      expect(zeroOut.observation.copyGate, 0.0);
+      expect(zeroOut.observation.computePath, AmieComputePath.neuralDeep);
+      expect(zeroOut.observation.candidates.length, greaterThanOrEqualTo(5));
+      expect(zeroOut.observation.candidates.every((c) => c.isUnseen), isTrue);
+      expect(zeroOut.observation.candidates.any((c) => c.stationName == '滴水湖'), isFalse);
+
+      // 2. 1st-trip instant zero-gradient adaptation + 12-trip fast-exit routing
+      final trips = <Trip>[];
+      var incRanker = zeroRanker;
+      for (var day = 0; day < 12; day++) {
+        final tMs = DateTime.utc(2026, 3, 1 + day, 0, 15).millisecondsSinceEpoch;
+        trips.insert(0, (from: '莘庄', to: '张江高科', time: tMs));
+        incRanker = incRanker.advance(trips);
+      }
+
+      final freshRanker = AmieHybridRanker.create(
+        weights: weights,
+        stationNames: stationNames,
+        lineMasks: lineMaskList,
+        lineMaskMap: lineMaskMap,
+        newestFirst: trips,
+      );
+      final checkTime = DateTime.utc(2026, 3, 15, 0, 15).millisecondsSinceEpoch;
+      final a = incRanker.predictWithObservation(trips, '莘庄', checkTime);
+      final b = freshRanker.predictWithObservation(trips, '莘庄', checkTime);
+
+      expect(a.observation.candidates.first.stationName, '张江高科');
+      expect(a.observation.candidates.first.stationName, b.observation.candidates.first.stationName);
+      expect(a.observation.candidates.first.pFinal, closeTo(b.observation.candidates.first.pFinal, 1e-5));
+      expect(
+        a.observation.computePath,
+        AmieComputePath.fastExit,
+        reason: 'Unambiguous 12-trip routine should trigger Fast Path early exit',
+      );
+      expect(incRanker.bayes.bayesUpdates, 12);
+
+      // 3. History deletion rebuilds cleanly without stale state
+      final shortened = trips.take(2).toList();
+      final afterDel = incRanker.advance(shortened);
+      expect(afterDel.historySize, 2);
+      expect(afterDel.bayes.bayesUpdates, 2);
+
+      // 4. Utility abstention check on low confidence
+      final ab = AmieBayesEpisodicEngine.evaluateUtility(calibratedTopProb: 0.35, isColdStart: false);
+      expect(ab.abstained, isTrue);
+      expect(ab.expectedUtility, lessThan(0.0));
+    },
+  );
 
   testWidgets('AMIE Observatory renders all modules cleanly and responds to test inference, pause & export', (tester) async {
     final c = ToolboxController.inMemory(compactJson, fullJson, amieWeightsBytes: binFile.readAsBytesSync());
@@ -164,17 +205,21 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('图谱嵌入'), findsOneWidget);
-    // Use the page's vertical CustomScrollView scrollable, not the horizontal telemetry marquee.
-    final pageScroll = find.descendant(
-      of: find.byType(CustomScrollView).last,
-      matching: find.byType(Scrollable),
-    ).first;
-    await tester.scrollUntilVisible(find.text('运行遥测'), 250, scrollable: pageScroll);
-    expect(find.text('运行遥测'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('路网投影'), 300, scrollable: pageScroll);
-    expect(find.text('路网投影'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('网络结构与配置'), 300, scrollable: pageScroll);
-    expect(find.text('网络结构与配置'), findsOneWidget);
+    expect(c.telemetry.collecting, isTrue);
+    await tester.tap(find.text('重新推理'));
+    await tester.pumpAndSettle();
+    expect(c.telemetry.frames.length, greaterThanOrEqualTo(2));
+    expect(c.telemetry.frames.first.trace?.probabilities.length, 415);
+    final before = c.telemetry.totalInferences;
+    await tester.tap(find.text('回放'));
+    await tester.pumpAndSettle();
+    expect(c.telemetry.totalInferences, before);
+    await tester.tap(find.text('适应'));
+    await tester.pumpAndSettle();
+    expect(find.text('学习曲线'), findsOneWidget);
+    await tester.tap(find.text('张量'));
+    await tester.pumpAndSettle();
+    expect(find.text('权重显微镜'), findsOneWidget);
 
     final obs = c.runTestInference(originName: '滴水湖');
     await tester.pumpAndSettle();
@@ -189,6 +234,8 @@ void main() {
     expect((diag['modelInfo'] as Map)['gradientBackpropParams'], 0);
 
     await tester.pumpWidget(const SizedBox());
+    expect(c.telemetry.collecting, isFalse);
+    expect(c.telemetry.frames, isEmpty);
   });
 
   test('Red-team safety: SHA-256 tamper rejection, unknown origin fallback, pause preservation, atomic reset & clearAllData', () async {

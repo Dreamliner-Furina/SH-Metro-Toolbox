@@ -65,6 +65,15 @@ class ReplayScore {
   int samples = 0, ruleFirst = 0, learnedFirst = 0, ruleThree = 0, learnedThree = 0, updates = 0;
   static const minimum = 12;
   final _recent = <int>[];
+  void restore(ReplayScore source) {
+    samples=source.samples;
+    ruleFirst=source.ruleFirst;
+    learnedFirst=source.learnedFirst;
+    ruleThree=source.ruleThree;
+    learnedThree=source.learnedThree;
+    updates=source.updates;
+    _recent..clear()..addAll(source._recent);
+  }
   int get recentGain => _recent.fold(0, (a, b) => a + b);
   bool get recentDecline => _recent.length == 8 && recentGain < 0;
 

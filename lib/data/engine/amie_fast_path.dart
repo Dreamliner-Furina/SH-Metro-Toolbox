@@ -37,12 +37,12 @@ class EpisodicHit {
   final bool directMatch;
 
   Map<String, Object?> toJson() => {
-        'station': stationName,
-        'similarity': double.parse(similarity.toStringAsFixed(4)),
-        'ageDays': double.parse(ageDays.toStringAsFixed(2)),
-        'prevExact': prevExact,
-        'directMatch': directMatch,
-      };
+    'station': stationName,
+    'similarity': double.parse(similarity.toStringAsFixed(4)),
+    'ageDays': double.parse(ageDays.toStringAsFixed(2)),
+    'prevExact': prevExact,
+    'directMatch': directMatch,
+  };
 }
 
 class AmieFastPrediction {
@@ -87,20 +87,17 @@ class AmieUtilityDecision {
   final String reason;
 
   Map<String, Object?> toJson() => {
-        'expectedUtility': double.parse(expectedUtility.toStringAsFixed(4)),
-        'calibratedTopProb': double.parse(calibratedTopProb.toStringAsFixed(4)),
-        'abstainThreshold': double.parse(abstainThreshold.toStringAsFixed(3)),
-        'abstained': abstained,
-        'reason': reason,
-      };
+    'expectedUtility': double.parse(expectedUtility.toStringAsFixed(4)),
+    'calibratedTopProb': double.parse(calibratedTopProb.toStringAsFixed(4)),
+    'abstainThreshold': double.parse(abstainThreshold.toStringAsFixed(3)),
+    'abstained': abstained,
+    'reason': reason,
+  };
 }
 
 class AmieBayesEpisodicEngine {
-  AmieBayesEpisodicEngine({
-    required this.stationNames,
-    required this.lineMasks,
-    required this.stationPrior,
-  }) : nameToId = {for (var i = 0; i < stationNames.length; i++) stationNames[i]: i};
+  AmieBayesEpisodicEngine({required this.stationNames, required this.lineMasks, required this.stationPrior})
+    : nameToId = {for (var i = 0; i < stationNames.length; i++) stationNames[i]: i};
 
   final List<String> stationNames;
   final Int64List lineMasks;
@@ -117,15 +114,31 @@ class AmieBayesEpisodicEngine {
   int bayesUpdates = 0;
   int driftEvents = 0;
   int _driftCooldown = 0;
+  int get driftCooldown => _driftCooldown;
   double emaNll = 1.5;
 
   static int _bucket(int hour) => hour < 6 || hour >= 22
       ? 3
       : hour <= 10
-          ? 0
-          : hour <= 15
-              ? 1
-              : 2;
+      ? 0
+      : hour <= 15
+      ? 1
+      : 2;
+
+  AmieBayesEpisodicEngine snapshot() {
+    final out = AmieBayesEpisodicEngine(stationNames: stationNames, lineMasks: lineMasks, stationPrior: stationPrior)
+      ..bayesUpdates = bayesUpdates
+      ..driftEvents = driftEvents
+      .._driftCooldown = _driftCooldown
+      ..emaNll = emaNll;
+    out.visitedIds.addAll(visitedIds);
+    for (final (src, dst) in [(_n1, out._n1), (_n2, out._n2), (_nMkv, out._nMkv), (_nOrigCtx, out._nOrigCtx)]) {
+      for (final e in src.entries) {
+        dst[e.key] = Map.of(e.value);
+      }
+    }
+    return out;
+  }
 
   void reset() {
     _n1.clear();
@@ -139,6 +152,7 @@ class AmieBayesEpisodicEngine {
     emaNll = 1.5;
   }
 
+  late final _basePrior = [for (final p in stationPrior) math.pow(p.clamp(0.05, 1.0), 1.6).toDouble()];
   Float32List _computePrior(int? originId) {
     final n = stationNames.length;
     final out = Float32List(n);
@@ -146,7 +160,7 @@ class AmieBayesEpisodicEngine {
     var sum = 0.0;
     for (var s = 0; s < n; s++) {
       if (s == originId) continue;
-      final baseP = math.pow(stationPrior[s].clamp(0.05, 1.0), 1.6).toDouble();
+      final baseP = _basePrior[s];
       final lineMul = (om != 0 && (lineMasks[s] & om) != 0) ? 2.3 : 1.0;
       final v = baseP * lineMul;
       out[s] = v;
@@ -161,7 +175,7 @@ class AmieBayesEpisodicEngine {
     return out;
   }
 
-  AmieFastPrediction predict(List<Trip> pastNewestFirst, String? originName, int nowMs) {
+  AmieFastPrediction predict(List<Trip> pastNewestFirst, String? originName, int nowMs, {bool captureEpisodes = true}) {
     final watch = Stopwatch()..start();
     final n = stationNames.length;
     final originId = originName == null ? null : nameToId[originName];
@@ -284,24 +298,19 @@ class AmieBayesEpisodicEngine {
       final prev2Exact = prev2 != null && prevTrip != null && prev2.from == prevTrip.from && prev2.to == prevTrip.to;
 
       final retBoost = (i == 0 && reverse && ageD <= 10.0 / 24.0) ? 4.5 : 1.0;
-      final ctxMul = (0.35 + 0.65 * clockK) *
-          (1.0 + 1.4 * sameWork + 0.5 * sameWd) *
-          (1.0 + (prevExact ? 2.2 : 0.0) + (prev2Exact ? 1.2 : 0.0));
+      final ctxMul =
+          (0.35 + 0.65 * clockK) * (1.0 + 1.4 * sameWork + 0.5 * sameWd) * (1.0 + (prevExact ? 2.2 : 0.0) + (prev2Exact ? 1.2 : 0.0));
       final dirMul = direct ? 2.8 : (reverse ? 1.5 : (originId == null ? 1.0 : 0.25));
       final sim = recK * ctxMul * dirMul * retBoost;
 
       if (sim > 1e-6) {
         pEp[label] += sim;
         epTotal += sim;
-        hits.add(
-          EpisodicHit(
-            stationName: stationNames[label],
-            similarity: sim,
-            ageDays: ageD,
-            prevExact: prevExact,
-            directMatch: direct,
-          ),
-        );
+        if (captureEpisodes) {
+          hits.add(
+            EpisodicHit(stationName: stationNames[label], similarity: sim, ageDays: ageD, prevExact: prevExact, directMatch: direct),
+          );
+        }
       }
     }
 

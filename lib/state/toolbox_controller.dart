@@ -85,6 +85,8 @@ class ToolboxController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    telemetry.stopCapture();
+    telemetry.clear();
     _ranker = _seed = null;
     _v3Ranker = _v3Seed = null;
     _amieRanker = _amieSeed = null;
@@ -276,10 +278,12 @@ class ToolboxController extends ChangeNotifier {
     }
   }
 
-  void _invalidateLearning({bool append = false}) {
+  void _invalidateLearning({bool append = false, bool correction = false}) {
     _seed = append && learningEnabled && (_ranker?.historySize ?? 96) < 96 ? _ranker : null;
     _v3Seed = append && learningEnabled && (_v3Ranker?.historySize ?? 96) < 96 ? _v3Ranker : null;
-    _amieSeed = append && learningEnabled && (_amieRanker?.historySize ?? 96) < 96 ? _amieRanker : null;
+    final reuse=correction && learningEnabled && !_learningPaused &&
+        (_amieRanker?.canCorrectLatest(trainingTrips)??false);
+    _amieSeed = reuse || (append && learningEnabled && (_amieRanker?.historySize ?? 96) < 96) ? _amieRanker : null;
     _revision++;
     _ranker = null;
     if (_amieWeights != null && !_learningPaused && (!learningEnabled || trainingTrips.isEmpty || !append)) {
@@ -309,7 +313,7 @@ class ToolboxController extends ChangeNotifier {
     // Skip redundant V2 backprop Isolate when AMIE or V3 is active (V2 stays available as fallback).
     final needV2 = learningEnabled && !_learningPaused && _amieWeights == null && _v3Weights == null && _state.rideLogs.length >= 8;
     _training = needV2 || needAmie || needV3;
-    if (_training) _worker ??= Future.delayed(const Duration(milliseconds: 24), _learn);
+    if (_training) _worker ??= Future.delayed(reuse ? Duration.zero : const Duration(milliseconds: 24), _learn);
   }
 
   static Future<LocalDestinationRanker> _fit(List<Trip> trips, Map<String, int> mask, LocalDestinationRanker? seed) =>
@@ -441,7 +445,7 @@ class ToolboxController extends ChangeNotifier {
     _seed = null;
     _amieSeed = null;
     _v3Seed = null;
-    telemetry.lastObservation = null;
+    telemetry.clear();
     if (_amieWeights != null) {
       _amieRanker = AmieHybridRanker.create(
         weights: _amieWeights!,
@@ -477,7 +481,7 @@ class ToolboxController extends ChangeNotifier {
     final recent = CommuteMentalModel.history(_state, network, 'SH', now);
     final orig = isOriginTask ? null : (originName ?? _state.calcOriginName);
     if (_amieRanker != null) {
-      final out = _amieRanker!.predictWithObservation(recent, orig, now, neuralEnabled: learningEnabled);
+      final out = _amieRanker!.predictWithObservation(recent, orig, now, neuralEnabled: learningEnabled,captureTrace:telemetry.collecting);
       telemetry.recordInference(out.observation);
       notifyListeners();
       return out.observation;
@@ -543,7 +547,7 @@ class ToolboxController extends ChangeNotifier {
     final time = travelTime?.millisecondsSinceEpoch ?? nowMillis();
     final history = CommuteMentalModel.history(_state, network, 'SH', time);
     if (travelTime == null && _state.preferences.personalized && _amieRanker != null) {
-      final out = _amieRanker!.predictWithObservation(history, null, time, neuralEnabled: learningEnabled);
+      final out = _amieRanker!.predictWithObservation(history, null, time, neuralEnabled: learningEnabled,captureTrace:telemetry.collecting);
       telemetry.recordInference(out.observation);
       return {for (final s in stationOrder(out.scores).take(4)) s: out.scores[s]!.reason};
     }
@@ -573,6 +577,7 @@ class ToolboxController extends ChangeNotifier {
     return CommuteMentalModel.predictDestinations(
       ranker: (useModel && _state.preferences.neuralRanking) ? _ranker : null,
       v3Ranker: (useModel && _state.preferences.neuralRanking) ? _v3Ranker : null,
+      captureTrace:telemetry.collecting,
       amieRanker: useModel ? _amieRanker : null,
       onV3Observation: useModel ? telemetry.recordInference : null,
       includeQueries: includeQueries,
@@ -1580,8 +1585,17 @@ class ToolboxController extends ChangeNotifier {
         next.recentQueries != _state.recentQueries) {
       suggestionRevision++;
     }
+    final correction=rebuild && !ignoreLoadError && p.learnAfter==old.learnAfter &&
+        p.personalized==old.personalized && p.neuralRanking==old.neuralRanking &&
+        next.rideLogs.length==_state.rideLogs.length && !identical(next.rideLogs,_state.rideLogs);
+    if(rebuild && !append){
+      telemetry.clear();
+      if(_learningPaused && _amieWeights!=null) {
+        _amieRanker=AmieHybridRanker.create(weights:_amieWeights!,stationNames:_shStationNames,lineMasks:_shLineMaskList,lineMaskMap:_lineMasks,newestFirst:const []);
+      }
+    }
     _state = next.copyWith(lastSavedAt: nowMillis());
-    if (rebuild) _invalidateLearning(append: append);
+    if (rebuild) _invalidateLearning(append: append,correction:correction);
     if (p.personalized != old.personalized || p.neuralRanking != old.neuralRanking || p.learnAfter != old.learnAfter) {
       clearSession();
     }

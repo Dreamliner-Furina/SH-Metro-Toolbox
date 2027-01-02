@@ -114,6 +114,7 @@ class CommuteMentalModel {
     LocalDestinationRanker? ranker,
     TripTransformerV3Ranker? v3Ranker,
     AmieHybridRanker? amieRanker,
+    bool captureTrace=false,
     void Function(PredictionObservation)? onV3Observation,
   }) {
     final current = now ?? DateTime.now();
@@ -136,7 +137,7 @@ class CommuteMentalModel {
     final recent = history(data, network, cityId, nowMs);
     Scores historic;
     if (cityId == 'SH' && amieRanker != null && data.preferences.personalized) {
-      final out = amieRanker.predictWithObservation(recent, currentOrigin, nowMs, neuralEnabled: data.preferences.neuralRanking);
+      final out = amieRanker.predictWithObservation(recent, currentOrigin, nowMs, neuralEnabled: data.preferences.neuralRanking,captureTrace:captureTrace);
       historic = out.scores;
       onV3Observation?.call(out.observation);
     } else if (cityId == 'SH' && v3Ranker != null && data.preferences.personalized && data.preferences.neuralRanking) {

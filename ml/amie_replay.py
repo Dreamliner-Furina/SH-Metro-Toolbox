@@ -1,0 +1,85 @@
+"""Build isolated Dart AOT runners. No driver receives a passenger archetype or seed as a feature."""
+
+from pathlib import Path
+import subprocess as sp
+import json
+import argparse
+
+from data_gen import build_split_sequences
+from graph_features import load_metro_graph
+
+BASE = "0835f92a849c148459a6da7ff98b6a4322744f3b"
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "build/amie"
+SPLITS = {
+    "train": (14000, 480, 64),
+    "val": (22000, 80, 64),
+    "dev": (30000, 80, 100),
+    "locked": (40000, 120, 100),
+    "fresh": (57000, 120, 100),
+}
+
+
+def prepare(version):
+    tmp = OUT / version
+    dst = tmp / "lib/data/engine"
+    dst.mkdir(parents=True, exist_ok=True)
+    (tmp / "tool").mkdir(exist_ok=True)
+
+    def source(path):
+        if version == "current":
+            return (ROOT / path).read_bytes()
+        return sp.check_output(["git", "show", f"{BASE}:{path}"], cwd=ROOT)
+
+    for f in (ROOT / "lib/data/engine").glob("*.dart"):
+        if version != "current" and f.name == "amie_residual.dart":
+            continue
+        (dst / f.name).write_bytes(source(f.relative_to(ROOT)))
+    (tmp / "model.bin").write_bytes(source("assets/models/amie_foundation.bin"))
+    # Instrumentation only: retain the array immediately before utility/rule guards.
+    path = dst / "amie_hybrid_ranker.dart"
+    code = path.read_text()
+    if version == "fixed":
+        for var in ["fast.pFast", "nRes.probs"]:
+            s = f"math.log(math.max(1e-5, {var}[tId].toDouble()))"
+            assert "-" + s + ".clamp" in code
+            code = code.replace("-" + s, "(-" + s + ")")
+    marker = "final topNames = _topNames(fused, limit: 6);"
+    assert code.count(marker) == 1
+    path.write_text(
+        code.replace(
+            "class AmieHybridRanker {", "class AmieHybridRanker {\n late Float32List benchmarkOutput;"
+        ).replace(marker, "benchmarkOutput = fused;\n    " + marker)
+    )
+    main = tmp / "tool/main.dart"
+    main.write_text(
+        (ROOT / "tool/amie_corpus.dart")
+        .read_text()
+        .replace("package:sh_metro_toolbox/", "../lib/")
+        .replace("out.observation.trace!.probabilities", "r.benchmarkOutput")
+    )
+    sp.run(["dart", "compile", "exe", main, "-o", tmp / "run"], check=True)
+    return tmp
+
+
+def corpus(split, graph):
+    path = OUT / (split + ".json")
+    users = build_split_sequences(graph, *SPLITS[split])
+    assert all(all(a[2] < b[2] for a, b in zip(seq, seq[1:])) for _, _, seq in users)
+    path.write_text(
+        json.dumps(dict(names=graph["station_names"], masks=graph["line_masks"].tolist(), users=users))
+    )
+    return path
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser()
+    p.add_argument("version", choices=["base", "fixed", "current"])
+    p.add_argument("splits", nargs="+", choices=SPLITS)
+    a = p.parse_args()
+    tmp = prepare(a.version)
+    graph = load_metro_graph(ROOT)
+    for split in a.splits:
+        path = corpus(split, graph)
+        sp.run([tmp / "run", path, tmp / "model.bin", tmp / (split + ".f32")], check=True)
+        print("completed", a.version, split, flush=True)

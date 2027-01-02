@@ -1,12 +1,3 @@
-// 设置 → 出行智能：AMIE 自适应移动智能引擎观测台。
-//
-// AMIE 不是 Transformer：它是「冻结图谱基座 + 共轭贝叶斯后验 + 情景记忆 + 无梯度个人潜状态 +
-// ANP 循环注意 + Repeat–Explore 双头门控 + 期望效用弃权」的混合引擎。本页按这条真实数据流组织：
-//   推理剧场（6 阶段逐帧）→ 个人模型 → 运行遥测 → 学习曲线 → 路网投影 → 控制 → 事件 → 规格
-// 所有读数来自 ToolboxController 的真实运行状态；页面离开前台或开启减弱动效时停止一切循环动画。
-
-import 'dart:typed_data';
-
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -16,6 +7,8 @@ import '../../../state/toolbox_controller.dart';
 import '../../../widgets/controls.dart';
 import '../../../widgets/core.dart';
 import '../../../widgets/page.dart';
+import '../../../data/engine/neural_telemetry.dart';
+import 'research.dart';
 import 'inference_theatre.dart';
 import 'insight_panels.dart';
 import 'model_panels.dart';
@@ -32,6 +25,9 @@ class IntelligencePage extends StatefulWidget {
 
 class _IntelligencePageState extends State<IntelligencePage> with WidgetsBindingObserver {
   bool _foreground = true;
+  int tab = 0;
+  NeuralTelemetryBus? bus;
+  PredictionObservation? replay;
 
   @override
   void initState() {
@@ -41,92 +37,145 @@ class _IntelligencePageState extends State<IntelligencePage> with WidgetsBinding
 
   @override
   void dispose() {
+    bus?.stopCapture();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final on = state == AppLifecycleState.resumed;
-    if (on != _foreground) setState(() => _foreground = on);
-  }
-
-  Float32List? _originEmbedding(ToolboxController ctl, String? origin) {
-    final amie = ctl.amieRanker;
-    final w = ctl.amieWeights;
-    if (amie == null || w == null || origin == null) return null;
-    final id = amie.neural.nameToId[origin];
-    final d = w.dModel;
-    if (id == null || (id + 1) * d > w.stationTable.length) return null;
-    return Float32List.sublistView(w.stationTable, id * d, (id + 1) * d);
+    final visible = state == AppLifecycleState.resumed;
+    if (!visible) bus?.stopCapture();
+    if (visible != _foreground) setState(() => _foreground = visible);
   }
 
   @override
   Widget build(BuildContext context) {
     final ctl = ToolboxScope.of(context);
+    final active = (ModalRoute.of(context)?.isCurrent ?? true) && _foreground;
     final p = context.np;
     final amie = ctl.amieRanker;
     final aw = ctl.amieWeights;
-    final v3 = ctl.v3Weights;
-    final obs = ctl.telemetry.lastObservation;
+    final telemetry = ctl.telemetry;
+    bus = telemetry;
+    if (!active) {
+      telemetry.stopCapture();
+      replay = null;
+    } else if (!telemetry.collecting) {
+      telemetry.collecting = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && telemetry.collecting && ctl.learningEnabled && ctl.amieRanker != null) {
+          ctl.runTestInference(originName: telemetry.lastObservation?.originName);
+        }
+      });
+    }
+    final frames = telemetry.frames;
+    if (!frames.contains(replay)) replay = null;
+    final obs = replay ?? frames.firstOrNull;
+    const labels = ['推理', '张量', '适应', '实验', '控制'];
+    const gap = SizedBox(height: 16);
     final trips = ctl.trainingTrips;
-    final visited = <String>{for (final t in trips) ...[t.from, t.to]};
-    final active = (ModalRoute.of(context)?.isCurrent ?? true) && _foreground;
-    final curve = amie?.curve ?? ctl.v3Ranker?.adapter.curve ?? const [];
-    final adaptUs = ctl.telemetry.lastTrainMicros > 0 ? ctl.telemetry.lastTrainMicros : (amie?.lastAdaptMicros ?? ctl.v3Ranker?.lastTrainMicros ?? 0);
-
-    const gap = SizedBox(height: Gap.x4);
-
-    return AppPage(
-      title: IntelligencePage.title,
-      subtitle: 'AMIE · 本机离线运行',
-      showBack: true,
-      children: [
-        InferenceTheatre(
-          lifecycle: ctl.engineLifecycleState,
-          observation: obs,
-          fullMap: ctl.fullMap,
-          originEmbedding: _originEmbedding(ctl, obs?.originName),
-          dModel: aw?.dModel ?? v3?.dModel ?? 16,
-          heads: aw?.nHeads ?? v3?.nHeads ?? 4,
-          loops: aw?.nLoops ?? v3?.nLoops ?? 2,
-          active: active,
-          onReplay: () => ctl.runTestInference(originName: obs?.originName ?? ctl.state.calcOriginName),
-        ),
-        gap,
-        CandidateAnatomyPanel(observation: obs),
-        gap,
-        MemoryTapePanel(observation: obs, active: active),
-        gap,
-        PersonalModelPanel(amie: amie, observation: obs),
-        gap,
-        TelemetryPanel(telemetry: ctl.telemetry, amie: amie, adaptMicros: adaptUs),
-        gap,
-        LearningCurvePanel(curve: curve, amie: amie),
-        gap,
-        if (aw != null) ...[WeightMicroscopePanel(weights: aw), gap],
-        ArchitecturePanel(layers: amie?.allLayerSpecs() ?? ctl.v3Ranker?.allLayerSpecs() ?? const [], weights: aw, amie: amie, observation: obs),
-        gap,
-        NetworkProjectionPanel(fullMap: ctl.fullMap, observation: obs, visited: visited, active: active),
-        gap,
-        _ControlPanel(ctl: ctl),
-        gap,
-        EventTimeline(events: ctl.telemetry.events),
-        const SizedBox(height: Gap.x5),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            GlyphIcon(NG.lock, size: 12, color: p.ink3),
-            const SizedBox(width: 6),
-            Text('离线 · 本机 · 零上传', style: AppText.caption.copyWith(color: p.ink3, letterSpacing: 1)),
-            if ((aw?.blobSha256 ?? '').length >= 8) ...[
-              const SizedBox(width: 8),
-              Text('SHA ${aw!.blobSha256.substring(0, 8)}', style: din(10, p.ink3, weight: FontWeight.w500, ls: .6)),
+    return TickerMode(
+      enabled: active,
+      child: AppPage(
+        title: IntelligencePage.title,
+        subtitle: 'AMIE Neural Observatory',
+        showBack: true,
+        revealKey: tab,
+        children: [
+          Row(
+            children: [
+              for (final (i, label) in labels.indexed)
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: i == tab,
+                    child: Pressable(
+                      onTap: () => setState(() {
+                        tab = i;
+                        if (i == 0) replay = null;
+                      }),
+                      child: AnimatedContainer(
+                        duration: NMotion.of(context, Motion.slow),
+                        height: 44,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(color: i == tab ? p.neural.line : p.gridStrong, width: i == tab ? 2 : .7),
+                          ),
+                        ),
+                        child: Text(
+                          label,
+                          style: AppText.subhead.copyWith(color: i == tab ? p.neural.line : p.ink2, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
             ],
+          ),
+          const SizedBox(height: 6),
+          if (tab == 0) ...[
+            InferenceTheatre(
+              observation: obs,
+              weights: aw,
+              frames: frames,
+              names: amie?.neural.stationNames ?? const [],
+              select: (frame) => setState(() => replay = frame),
+              onProbe: () {
+                setState(() => replay = null);
+                ctl.runTestInference(originName: obs?.originName, isOriginTask: obs?.isOriginTask ?? false);
+              },
+            ),
+            gap,
+            if (obs?.memoryLabels.isNotEmpty ?? false) MemoryTapePanel(observation: obs, active: active),
+            gap,
+            CandidateAnatomyPanel(observation: obs),
+            gap,
+            NetworkProjectionPanel(
+              fullMap: ctl.fullMap,
+              observation: obs,
+              visited:
+                  obs?.visitedStations ??
+                  {
+                    for (final t in trips) ...[t.from, t.to],
+                  },
+              active: active,
+            ),
           ],
-        ),
-        const SizedBox(height: Gap.x4),
-      ],
+          if (tab == 1) ...[
+            if (aw != null) WeightMicroscopePanel(key: ValueKey((aw, p.isDark)), weights: aw),
+            gap,
+            ArchitecturePanel(
+              layers: amie?.allLayerSpecs() ?? ctl.v3Ranker?.allLayerSpecs() ?? const [],
+              weights: aw,
+              amie: amie,
+              observation: obs,
+            ),
+          ],
+          if (tab == 2) ...[
+            LearningCurvePanel(curve: amie?.curve ?? ctl.v3Ranker?.adapter.curve ?? const [], amie: amie),
+            gap,
+            if (amie != null) PersonalModelPanel(amie: amie, observation: null),
+            gap,
+            TelemetryPanel(telemetry: telemetry, amie: amie, adaptMicros: telemetry.lastTrainMicros),
+            gap,
+            EventTimeline(events: telemetry.events),
+          ],
+          if (tab == 3) const ResearchView(),
+          if (tab == 4) _ControlPanel(ctl: ctl),
+          gap,
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              GlyphIcon(NG.lock, size: 12, color: p.ink2),
+              const SizedBox(width: 6),
+              Text('离线 · 本机', style: AppText.caption.copyWith(color: p.ink2)),
+              if (aw != null) Text('     ${fmtInt(aw.weightBytes)} B     /     ${aw.blobSha256.substring(0, 8)}', style: din(11, p.ink2)),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -177,11 +226,7 @@ class _ControlPanel extends StatelessWidget {
                         onChanged: (v) => ctl.setRecommendations(neural: v),
                       ),
                       hair(),
-                      ToggleRow(
-                        title: '冻结端侧适应',
-                        value: ctl.learningPaused,
-                        onChanged: (_) => ctl.toggleLearningPaused(),
-                      ),
+                      ToggleRow(title: '冻结端侧适应', value: ctl.learningPaused, onChanged: (_) => ctl.toggleLearningPaused()),
                     ],
                   ),
           ),
@@ -189,17 +234,40 @@ class _ControlPanel extends StatelessWidget {
           // 探针：一键对不同场景做真实推理
           Row(
             children: [
-              Expanded(child: _Probe(glyph: G.dot, label: here, signal: p.neural, onTap: () => _probe(context, here, origin: here))),
+              Expanded(
+                child: _Probe(
+                  glyph: G.dot,
+                  label: here,
+                  signal: p.neural,
+                  onTap: () => _probe(context, here, origin: here),
+                ),
+              ),
               const SizedBox(width: Gap.x2),
-              Expanded(child: _Probe(glyph: G.sparkle, label: '滴水湖', signal: p.explore, onTap: () => _probe(context, '滴水湖', origin: '滴水湖'))),
+              Expanded(
+                child: _Probe(
+                  glyph: G.sparkle,
+                  label: '滴水湖',
+                  signal: p.explore,
+                  onTap: () => _probe(context, '滴水湖', origin: '滴水湖'),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: Gap.x2),
           Row(
             children: [
-              Expanded(child: _Probe(glyph: G.train, label: '虹桥火车站', signal: p.bayes, onTap: () => _probe(context, '虹桥火车站', origin: '虹桥火车站'))),
+              Expanded(
+                child: _Probe(
+                  glyph: G.train,
+                  label: '虹桥火车站',
+                  signal: p.bayes,
+                  onTap: () => _probe(context, '虹桥火车站', origin: '虹桥火车站'),
+                ),
+              ),
               const SizedBox(width: Gap.x2),
-              Expanded(child: _Probe(glyph: G.flag, label: '出发站', signal: p.memory, onTap: () => _probe(context, '出发站', originTask: true))),
+              Expanded(
+                child: _Probe(glyph: G.flag, label: '出发站', signal: p.memory, onTap: () => _probe(context, '出发站', originTask: true)),
+              ),
             ],
           ),
           const SizedBox(height: Gap.x4),
@@ -248,12 +316,7 @@ class _ControlPanel extends StatelessWidget {
             glyph: G.trash,
             tone: ButtonTone.danger,
             onPressed: () async {
-              if (!await confirmRemoval(
-                    context,
-                    '清除学习数据并关闭',
-                    confirmLabel: '滑动清除并关闭',
-                    message: '清空个人权重、遥测、会话与最近查询并关闭个性化；账本与固定路线不受影响。',
-                  ) ||
+              if (!await confirmRemoval(context, '清除学习数据并关闭', confirmLabel: '滑动清除并关闭', message: '清空个人权重、遥测、会话与最近查询并关闭个性化；账本与固定路线不受影响。') ||
                   !context.mounted) {
                 return false;
               }
@@ -299,7 +362,12 @@ class _Probe extends StatelessWidget {
               GlyphIcon(glyph, size: 15, color: signal.line),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(label, style: AppText.subhead.copyWith(color: p.ink, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
+                child: Text(
+                  label,
+                  style: AppText.subhead.copyWith(color: p.ink, fontWeight: FontWeight.w600),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
               GlyphIcon(NG.play, size: 10, color: signal.line),
             ],
