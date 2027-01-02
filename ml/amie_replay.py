@@ -5,6 +5,7 @@ import subprocess as sp
 import json
 import argparse
 
+from shift import shift_users
 from data_gen import build_split_sequences
 from graph_features import load_metro_graph
 
@@ -12,6 +13,10 @@ BASE = "0835f92a849c148459a6da7ff98b6a4322744f3b"
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build/amie"
 SPLITS = {
+    "shift": (93000, 120),
+    "shift2": (131000, 120),
+    "final": (127000,120,100),
+    "blind": (89000, 120, 100),
     "train": (14000, 480, 64),
     "val": (22000, 80, 64),
     "dev": (30000, 80, 100),
@@ -29,10 +34,11 @@ def prepare(version):
     def source(path):
         if version == "current":
             return (ROOT / path).read_bytes()
-        return sp.check_output(["git", "show", f"{BASE}:{path}"], cwd=ROOT)
+        ref = "a90c7d9c8d89983f4c4176c984260e9270f5727c" if version == "phase" else BASE
+        return sp.check_output(["git", "show", f"{ref}:{path}"], cwd=ROOT)
 
     for f in (ROOT / "lib/data/engine").glob("*.dart"):
-        if version != "current" and f.name == "amie_residual.dart":
+        if version != "current" and (f.name == "transit.dart" or (version != "phase" and f.name == "amie_residual.dart")):
             continue
         (dst / f.name).write_bytes(source(f.relative_to(ROOT)))
     (tmp / "model.bin").write_bytes(source("assets/models/amie_foundation.bin"))
@@ -64,7 +70,7 @@ def prepare(version):
 
 def corpus(split, graph):
     path = OUT / (split + ".json")
-    users = build_split_sequences(graph, *SPLITS[split])
+    users = shift_users(graph, *SPLITS[split]) if split.startswith("shift") else build_split_sequences(graph, *SPLITS[split])
     assert all(all(a[2] < b[2] for a, b in zip(seq, seq[1:])) for _, _, seq in users)
     path.write_text(
         json.dumps(dict(names=graph["station_names"], masks=graph["line_masks"].tolist(), users=users))
@@ -74,7 +80,7 @@ def corpus(split, graph):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("version", choices=["base", "fixed", "current"])
+    p.add_argument("version", choices=["base", "fixed", "phase", "current"])
     p.add_argument("splits", nargs="+", choices=SPLITS)
     a = p.parse_args()
     tmp = prepare(a.version)

@@ -81,11 +81,12 @@ class AmieResidual {
     Map<String, int> index,
     Int64List masks, {
     List<double>? phaseTrace,
+    Float32List? buffer,
   }) {
     final direct = <(int, int)>[];
     final n = raw.length;
     final dt = shanghaiClock(now);
-    final stats = Float32List(n * 7);
+    final stats = buffer ?? Float32List(n * 7);
     final touched = <int>{};
     int day(int t) => (t + 28800000) ~/ 86400000;
     for (final (i, trip) in recent.indexed) {

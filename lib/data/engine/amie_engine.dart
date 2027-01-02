@@ -14,6 +14,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'amie_residual.dart';
+import 'transit.dart';
 import 'local_destination_ranker.dart' show Trip, shanghaiClock, workingDay;
 import 'neural_telemetry.dart';
 import 'trip_transformer_v3.dart' show decodeFloat16;
@@ -22,6 +23,7 @@ class AmieFoundationWeights {
   AmieFoundationWeights._({
     required this.modelName,
     required this.residual,
+    required this.transit,
     required this.version,
     required this.dtype,
     required this.nStations,
@@ -81,6 +83,7 @@ class AmieFoundationWeights {
   static const int maxMemWindow = 32;
 
   final String modelName;
+  final Transit? transit;
   final AmieResidual? residual;
   final int version;
   final String dtype;
@@ -187,6 +190,16 @@ class AmieFoundationWeights {
       throw const FormatException('Invalid AMIE tensor manifest');
     }
     return AmieFoundationWeights._(
+      transit: tensors.containsKey('transit.memory')
+          ? Transit(
+              req('transit.nodes', 415 * 6),
+              req('transit.landmarks', 415 * 8),
+              req('transit.query', 17 * 16),
+              req('transit.key', 16 * 8),
+              req('transit.memory', 45 * 48),
+              req('transit.score', 48),
+            )
+          : null,
       residual: width == 0
           ? null
           : AmieResidual(
@@ -397,7 +410,13 @@ class AmieFoundationWeights {
       ),
     );
     final r = residual;
+    final t = transit;
     return [
+      if (t != null) ...[
+        group('路网与地标', '415 × (6 + 8)', [t.nodes, t.landmarks]),
+        group('新站解码', '17 → 16 → 8', [t.query, t.key]),
+        group('端点记忆', '45 → 48 → 1', [t.memory, t.score]),
+      ],
       group('站嵌入与先验', '${nStations + 1}×$dModel + $nStations', [stationTable, stationPrior]),
       group('时空事件编码', 'Q(20) + M(18) + 4×$dModel²', [qFeatW, qFeatB, qOriginW, qLastW, mFeatW, mFeatB, mLabelW, mOtherW]),
       group('DeepSets · 个人潜状态', '2×$dModel² + 2×$dModel', [userProjW, userProjB, userNormW, userToQW]),

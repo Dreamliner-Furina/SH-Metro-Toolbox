@@ -94,10 +94,22 @@ class AmieHybridRanker {
         prefix._past.indexed.every((e) => e.$2 == history[e.$1 + 1]);
   }
 
-  Float32List _context(Float32List raw, List<Trip> history, String? origin, int now, {List<double>? phaseTrace}) {
+  Float32List _context(
+    Float32List raw,
+    List<Trip> history,
+    String? origin,
+    int now, {
+    List<double>? phaseTrace,
+    List<double>? transitTrace,
+  }) {
     final id = neural.nameToId[origin];
     if (id == null) return raw;
-    return neural.weights.residual?.predict(raw, history, id, now, neural.nameToId, neural.lineMasks, phaseTrace: phaseTrace) ?? raw;
+    final decoder = neural.weights.transit;
+    final stats = decoder == null ? null : Float32List(7 * raw.length);
+    final phase =
+        neural.weights.residual?.predict(raw, history, id, now, neural.nameToId, neural.lineMasks, phaseTrace: phaseTrace, buffer: stats) ??
+        raw;
+    return decoder?.mix(phase, stats!, history, id, now, neural.nameToId, neural.lineMasks, transitTrace) ?? phase;
   }
 
   /// Strictly causal gradient-free incremental replay (Bayesian conjugate + Fixed-Share + z_user tracking).
@@ -409,8 +421,9 @@ class AmieHybridRanker {
     // Stage 3: Expected-Utility Selective Decision (Active Abstention!)
     final raw = fused;
     final contextTimer = Stopwatch()..start();
+    final transit = captureTrace ? <double>[] : null;
     final phase = captureTrace ? <double>[] : null;
-    fused = _context(raw, recent, originName, nowMs, phaseTrace: phase);
+    fused = _context(raw, recent, originName, nowMs, phaseTrace: phase, transitTrace: transit);
     final contextUs = contextTimer.elapsedMicroseconds;
     final topNames = _topNames(fused, limit: 6);
     final topProb = topNames.isEmpty ? 0.0 : fused[neural.nameToId[topNames.first]!].toDouble();
@@ -498,6 +511,7 @@ class AmieHybridRanker {
               phase ?? const [],
               historyStale ? 0 : bayes.driftCooldown,
               contextUs,
+              transit ?? const [],
             )
           : null,
       sourceLabel: routePath.code,

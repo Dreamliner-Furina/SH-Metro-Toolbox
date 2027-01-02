@@ -144,12 +144,13 @@ class AmieTrace {
     this.states,
     this.phase,
     this.cooldown,
-    this.contextMicros,
-  );
+    this.contextMicros, [
+    this.transit = const [],
+  ]);
   final Float32List raw, probabilities, fast, bayes, episodic, prior;
   final Float32List? neural, explore, repeat, z;
   final List<Float32List> states;
-  final List<double> phase;
+  final List<double> phase, transit;
   final int cooldown, contextMicros;
 }
 
