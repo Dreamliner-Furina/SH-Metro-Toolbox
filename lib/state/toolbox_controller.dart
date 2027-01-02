@@ -718,7 +718,8 @@ class ToolboxController extends ChangeNotifier {
   PriceHikeComparison? priceHikeComparison() => engine.priceHikeComparison(_state);
   PurchasedPassUsageSummary purchasedPassSummary() => engine.purchasedPassSummary(_state);
   RideMilestoneSummary rideMilestoneSummary() => engine.rideMilestoneSummary(multiCity ? _state : _state.copyWith(rideLogs: visibleRides));
-  MetroFootprintSummary footprintSummary() => engine.footprintSummary(_state.checkedInSegments.toSet());
+  MetroFootprintSummary footprintSummary() =>
+      engine.footprintSummary(_state.checkedInSegments.toSet(), checkedStations: _state.checkedInStations.toSet());
   (List<String>, List<String>) currentPassFootprint() =>
       engine.footprintFromRides(_state.rideLogs.where((r) => engine.belongsToPass(r, _state.purchasedPass)).toList());
 
@@ -1522,7 +1523,26 @@ class ToolboxController extends ChangeNotifier {
     });
   }
 
-  void clearAllMapCheckIns() => _commit((d) => d.copyWith(checkedInSegments: const []));
+  bool isStationCheckedIn(String stationName) => _state.checkedInStations.contains(stationName);
+
+  void toggleStationCheckIn(String stationName) {
+    final clean = stationName.trim();
+    if (fullMap.stationID(clean) == null) return;
+    _commit((d) {
+      final next = {...d.checkedInStations};
+      if (!next.remove(clean)) next.add(clean);
+      return d.copyWith(checkedInStations: next.toList()..sort());
+    });
+  }
+
+  void setStationCheckIns(Iterable<String> stationNames, bool checked) {
+    final valid = stationNames.map((e) => e.trim()).where((n) => fullMap.stationID(n) != null);
+    final next = {..._state.checkedInStations};
+    checked ? next.addAll(valid) : next.removeAll(valid);
+    _commit((d) => d.copyWith(checkedInStations: next.toList()..sort()));
+  }
+
+  void clearAllMapCheckIns() => _commit((d) => d.copyWith(checkedInSegments: const [], checkedInStations: const []));
 
   int syncAllPassRidesToFullMap() {
     final (updated, added) = engine.syncAllPassRidesToFullMap(_state);
@@ -1582,10 +1602,116 @@ class ToolboxController extends ChangeNotifier {
     );
   }
 
-  // MARK: - 备份
+  // MARK: - 备份与模型优化数据集导出
 
   (String, MetroBackupSummary) encodeBackup() => engine.encodeBackup(_state);
   (MetroBackup, MetroBackupSummary) inspectBackup(String raw) => engine.decodeBackup(raw);
+
+  /// 导出纯脱敏的行程序列 JSON（Schema: `amie_trip_dataset_v1`），不含金额、备注、次卡、通知原文或设备标识，
+  /// 供用户自愿发给开发者用于 AMIE 离线模型优化与真实分布评测。
+  ({String json, int tripCount, int shanghaiTripCount, int uniqueStations, String suggestedFileName}) encodeModelTrainingDataset({
+    bool includeArchivedPasses = true,
+    bool anonymizeDates = false,
+  }) {
+    final seen = <String>{};
+    final all = <PassRideRecord>[];
+    void collect(Iterable<PassRideRecord> list) {
+      for (final r in list) {
+        if (r.originName.trim().isEmpty || r.destName.trim().isEmpty || r.originName == r.destName) continue;
+        final dedupKey = '${r.cityId}|${r.date}|${r.originName}|${r.destName}';
+        if (seen.add(dedupKey)) all.add(r);
+      }
+    }
+
+    collect(_state.rideLogs);
+    if (includeArchivedPasses) {
+      for (final p in _state.archivedPasses) {
+        collect(p.rideLogs);
+      }
+    }
+    all.sort((a, b) => a.date.compareTo(b.date));
+
+    // 若开启日期匿名化，按整周平移（对齐到 2026-01-05 周一），严格保留星期、时刻、间隔与停留时长特征。
+    var shiftMs = 0;
+    if (anonymizeDates && all.isNotEmpty) {
+      final firstClock = shanghaiClock(all.first.date);
+      final firstMondayUtc = DateTime.utc(firstClock.year, firstClock.month, firstClock.day).subtract(Duration(days: firstClock.weekday - 1));
+      final anchorMondayUtc = DateTime.utc(2026, 1, 5);
+      shiftMs = anchorMondayUtc.difference(firstMondayUtc).inMilliseconds;
+    }
+
+    final stations = <String>{};
+    var shCount = 0;
+    final rows = <Map<String, Object?>>[];
+    int? prevTime;
+    for (final r in all) {
+      final tMs = r.date + shiftMs;
+      final dt = shanghaiClock(tMs);
+      final isSh = r.cityId == 'SH';
+      if (isSh) shCount++;
+      stations
+        ..add(r.originName)
+        ..add(r.destName);
+      final dwellMin = prevTime == null ? null : ((tMs - prevTime) / 60000.0).round();
+      prevTime = tMs;
+      rows.add({
+        't': tMs,
+        'cityId': r.cityId,
+        'from': r.originName,
+        'to': r.destName,
+        if (isSh) 'fromId': network.stationID(r.originName),
+        if (isSh) 'toId': network.stationID(r.destName),
+        'weekday': dt.weekday,
+        'workday': workingDay(dt),
+        'hour': dt.hour,
+        'minute': dt.minute,
+        if (r.actualLineNames.isNotEmpty) 'lines': r.actualLineNames,
+        if (r.viaStationNames.isNotEmpty) 'via': r.viaStationNames,
+        if (dwellMin != null && dwellMin >= 0 && dwellMin <= 43200) 'gapMin': dwellMin,
+      });
+    }
+
+    final amie = amieRanker;
+    final nowDt = shanghaiClock(nowMillis());
+    final ymd = '${nowDt.year}${nowDt.month.toString().padLeft(2, '0')}${nowDt.day.toString().padLeft(2, '0')}';
+    final payload = <String, Object?>{
+      'schema': 'amie_trip_dataset_v1',
+      'appVersion': '2.8.0',
+      'exportedAt': DateTime.now().toUtc().toIso8601String(),
+      'privacy': {
+        'anonymizedDates': anonymizeDates,
+        'includesArchivedPasses': includeArchivedPasses,
+        'containsPii': false,
+        'excludedFields': const ['fare', 'notes', 'passInfo', 'deviceId', 'gps', 'rawNotifications'],
+      },
+      'summary': {
+        'tripCount': rows.length,
+        'shanghaiTripCount': shCount,
+        'uniqueStations': stations.length,
+        'checkedSegmentCount': _state.checkedInSegments.length,
+        'checkedStationCount': _state.checkedInStations.length,
+      },
+      if (amie != null)
+        'localModelReplay': {
+          'modelName': amie.neural.weights.modelName,
+          'modelSha256Prefix': amie.neural.weights.blobSha256.substring(0, 12),
+          'historySize': amie.historySize,
+          'bayesUpdates': amie.bayes.bayesUpdates,
+          'driftEvents': amie.bayes.driftEvents,
+          'destHitRate': amie.amieEndVsRule.updates == 0 ? null : double.parse((amie.amieEndVsRule.modelHits / amie.amieEndVsRule.updates).toStringAsFixed(4)),
+          'ruleHitRate': amie.amieEndVsRule.updates == 0 ? null : double.parse((amie.amieEndVsRule.ruleHits / amie.amieEndVsRule.updates).toStringAsFixed(4)),
+        },
+      'trips': rows,
+    };
+
+    return (
+      json: const JsonEncoder.withIndent('  ').convert(payload),
+      tripCount: rows.length,
+      shanghaiTripCount: shCount,
+      uniqueStations: stations.length,
+      suggestedFileName: 'amie_trips_$ymd.json',
+    );
+  }
 
   void restoreBackup(MetroBackup backup) {
     clearSession();

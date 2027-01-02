@@ -29,9 +29,12 @@ class MapPage extends StatefulWidget {
 
 enum _MapMode { line, networkMap, overview }
 
+enum _CheckInMode { segment, station }
+
 class _MapPageState extends State<MapPage> {
   int _line = 1; // 默认 2 号线
   _MapMode _mode = _MapMode.line;
+  _CheckInMode _checkMode = _CheckInMode.segment;
   int? _rangeStart;
   String _q = '';
   final _search = TextEditingController();
@@ -210,10 +213,29 @@ class _MapPageState extends State<MapPage> {
     final fm = ctl.fullMap;
     final c = context.c;
     final checked = ctl.state.checkedInSegments.toSet();
+    final checkedStations = ctl.state.checkedInStations.toSet();
     final fp = ctl.footprintSummary();
     final line = fm.line(_line)!;
     final pct = fm.explorationPercentage(_line, checked);
     final lineColor = Color(line.colorArgb);
+    final lineStationNames = [
+      for (final sid in line.stationIDs)
+        if (fm.station(sid) case final st?) st.name,
+    ];
+    final lineStationsAllChecked = lineStationNames.isNotEmpty && lineStationNames.every(checkedStations.contains);
+
+    void toggleSingleStation(FullMapStation st) {
+      final wasChecked = checkedStations.contains(st.name);
+      ctl.toggleStationCheckIn(st.name);
+      context.toast(
+        wasChecked ? '已取消「${st.name}」单站打卡' : '已打卡车站「${st.name}」',
+        kind: wasChecked ? ToastKind.info : ToastKind.success,
+        action: ToastAction(
+          label: '撤销',
+          onTap: () => ctl.setStationCheckIns([st.name], wasChecked),
+        ),
+      );
+    }
 
     final q = _q.trim().toLowerCase().replaceAll(' ', '');
     final searchHits = q.isEmpty
@@ -264,6 +286,16 @@ class _MapPageState extends State<MapPage> {
                         style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w600),
                       ),
                     ),
+                    PillButton(
+                      label: checkedStations.contains(fm.station(_rangeStart!)!.name) ? '取消单站' : '只打卡此站',
+                      tone: ButtonTone.primary,
+                      onTap: () {
+                        final st = fm.station(_rangeStart!)!;
+                        setState(() => _rangeStart = null);
+                        toggleSingleStation(st);
+                      },
+                    ),
+                    const SizedBox(width: 6),
                     PillButton(label: '取消', onTap: () => setState(() => _rangeStart = null)),
                   ],
                 ),
@@ -279,6 +311,13 @@ class _MapPageState extends State<MapPage> {
                 children: [
                   Text('轨交足迹', style: AppText.headline.copyWith(color: c.label)),
                   const Spacer(),
+                  PillButton(
+                    label: '选站打卡',
+                    glyph: G.plus,
+                    tone: ButtonTone.primary,
+                    onTap: () => _openStationPicker(context),
+                  ),
+                  const SizedBox(width: 6),
                   PillButton(
                     label: '同步次卡',
                     glyph: G.sync,
@@ -322,12 +361,12 @@ class _MapPageState extends State<MapPage> {
                   children: [
                     Expanded(
                       child: Pressable(
-                        onTap: () => _showVisited(context, fp.visitedStationIDs),
+                        onTap: () => _showVisited(context, fp.visitedStationIDs, fp.manualStationIDs),
                         child: Metric(
                           label: '已到达站点 ›',
                           value: '${fp.visitedStationIDs.length}',
                           unit: '/ ${fm.stations.length}',
-                          caption: '点按查看已达清单',
+                          caption: fp.manualStationIDs.isEmpty ? '点按查看或单站打卡' : '含单独打卡 ${fp.manualStationIDs.length} 站',
                         ),
                       ),
                     ),
@@ -378,17 +417,25 @@ class _MapPageState extends State<MapPage> {
                         ),
                       ),
                     ),
-                    for (final lid in s.lineIDs)
+                    for (final lid in s.lineIDs.take(3))
                       Pressable(
                         onTap: () => _showLine(lid, s.id),
                         semanticLabel: '${fm.line(lid)!.name} ${s.name}',
-                        child: SizedBox.square(
-                          dimension: Gap.hit,
+                        child: SizedBox(
+                          width: 34,
+                          height: Gap.hit,
                           child: Center(
-                            child: LineBadge(label: fm.line(lid)!.shortName, color: Color(fm.line(lid)!.colorArgb)),
+                            child: LineBadge(label: fm.line(lid)!.shortName, color: Color(fm.line(lid)!.colorArgb), size: LineBadgeSize.small),
                           ),
                         ),
                       ),
+                    const SizedBox(width: 4),
+                    PillButton(
+                      label: checkedStations.contains(s.name) ? '已打卡' : '打卡',
+                      glyph: checkedStations.contains(s.name) ? G.check : G.plus,
+                      tone: checkedStations.contains(s.name) ? ButtonTone.secondary : ButtonTone.primary,
+                      onTap: () => toggleSingleStation(s),
+                    ),
                   ],
                 ),
             ],
@@ -408,7 +455,14 @@ class _MapPageState extends State<MapPage> {
         if (_mode == _MapMode.networkMap)
           Entrance(
             index: 0,
-            child: MetroMapCanvas(key: _mapKey, checked: checked, memory: _view, onJumpToStation: _showLine, onOpenFare: widget.onOpenFare),
+            child: MetroMapCanvas(
+              key: _mapKey,
+              checked: checked,
+              checkedStations: checkedStations,
+              memory: _view,
+              onJumpToStation: _showLine,
+              onOpenFare: widget.onOpenFare,
+            ),
           )
         else if (_mode == _MapMode.overview)
           Entrance(
@@ -468,9 +522,31 @@ class _MapPageState extends State<MapPage> {
                           ),
                         ),
                         PillButton(
-                          label: pct == 100 ? '清空本线' : '全选本线',
-                          tone: pct == 100 ? ButtonTone.danger : ButtonTone.secondary,
+                          label: _checkMode == _CheckInMode.station
+                              ? (lineStationsAllChecked ? '清本线单站' : '全选本线站')
+                              : (pct == 100 ? '清空本线' : '全选本线'),
+                          tone: (_checkMode == _CheckInMode.station ? lineStationsAllChecked : pct == 100)
+                              ? ButtonTone.danger
+                              : ButtonTone.secondary,
                           onTap: () async {
+                            if (_checkMode == _CheckInMode.station) {
+                              final add = !lineStationsAllChecked;
+                              if (!add &&
+                                  !await confirmRemoval(context, '清空${line.name}单站打卡', message: '将取消 ${line.name} 全部车站的单独打卡状态，保留已点亮区间。')) {
+                                return;
+                              }
+                              if (!context.mounted || _line != line.id) return;
+                              final before = checkedStations;
+                              final changed = lineStationNames.where((n) => before.contains(n) != add).toList();
+                              if (changed.isEmpty) return;
+                              ctl.setStationCheckIns(changed, add);
+                              context.toast(
+                                add ? '已单站打卡 ${line.name} ${changed.length} 站' : '已取消 ${line.name} ${changed.length} 个单站打卡',
+                                kind: add ? ToastKind.success : ToastKind.info,
+                                action: ToastAction(label: '撤销', onTap: () => ctl.setStationCheckIns(changed, !add)),
+                              );
+                              return;
+                            }
                             if (pct == 100 &&
                                 !await confirmRemoval(context, '清空${line.name}打卡', message: '将取消 ${line.name} 全部区间的点亮状态，不影响已登记的乘车日志。')) {
                               return;
@@ -500,14 +576,56 @@ class _MapPageState extends State<MapPage> {
                         ],
                       ),
                     ],
-                    const SizedBox(height: Gap.x2),
-                    AnimatedSwitcher(
-                      duration: context.reduceMotion ? Duration.zero : Motion.base,
-                      child: Text(
-                        _rangeStart == null ? '选两站批量打卡，点里程单独打卡' : '${fm.station(_rangeStart!)!.name} → 选择终点',
-                        key: ValueKey(_rangeStart),
-                        style: AppText.footnote.copyWith(color: _rangeStart == null ? c.label2 : c.accentText),
-                      ),
+                    const SizedBox(height: Gap.x3),
+                    Row(
+                      children: [
+                        for (final (i, item) in const [
+                          (_CheckInMode.segment, '区间打卡'),
+                          (_CheckInMode.station, '单站打卡'),
+                        ].indexed) ...[
+                          if (i > 0) const SizedBox(width: Gap.x2),
+                          Pressable(
+                            onTap: () => setState(() {
+                              _checkMode = item.$1;
+                              _rangeStart = null;
+                            }),
+                            child: Container(
+                              height: 30,
+                              padding: const EdgeInsets.symmetric(horizontal: 12),
+                              alignment: Alignment.center,
+                              decoration: ShapeDecoration(
+                                color: _checkMode == item.$1 ? lineColor : c.elev2,
+                                shape: squircle(15) as OutlinedBorder,
+                              ),
+                              child: Text(
+                                item.$2,
+                                style: AppText.caption.copyWith(
+                                  color: _checkMode == item.$1 ? onLineColor(lineColor) : c.label2,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(width: Gap.x2),
+                        Expanded(
+                          child: AnimatedSwitcher(
+                            duration: context.reduceMotion ? Duration.zero : Motion.base,
+                            child: Align(
+                              key: ValueKey((_checkMode, _rangeStart)),
+                              alignment: Alignment.centerRight,
+                              child: Text(
+                                _checkMode == _CheckInMode.station
+                                    ? '点任意站直接打卡/取消'
+                                    : (_rangeStart == null ? '选两站打区间 · 点里程单段' : '${fm.station(_rangeStart!)!.name} → 选终点'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppText.footnote.copyWith(color: _rangeStart == null ? c.label2 : c.accentText),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -524,8 +642,14 @@ class _MapPageState extends State<MapPage> {
                     section: sec,
                     lineColor: lineColor,
                     checked: checked,
+                    checkedStations: checkedStations,
+                    stationMode: _checkMode == _CheckInMode.station,
                     rangeStart: _rangeStart,
                     onStation: (sid) {
+                      if (_checkMode == _CheckInMode.station) {
+                        toggleSingleStation(fm.station(sid)!);
+                        return;
+                      }
                       if (_rangeStart == null) {
                         setState(() => _rangeStart = sid);
                       } else if (_rangeStart == sid) {
@@ -534,6 +658,7 @@ class _MapPageState extends State<MapPage> {
                         _checkRange(_rangeStart!, sid);
                       }
                     },
+                    onToggleSingleStation: (sid) => toggleSingleStation(fm.station(sid)!),
                     onSegment: (key) => ctl.toggleSegmentCheckIn(key),
                   ),
                 ),
@@ -543,10 +668,14 @@ class _MapPageState extends State<MapPage> {
               MorphButton(
                 label: '清空全部路网打卡',
                 tone: ButtonTone.danger,
-                onPressed: checked.isEmpty
+                onPressed: checked.isEmpty && checkedStations.isEmpty
                     ? null
                     : () async {
-                        if (!await confirmRemoval(context, '清空全部路网打卡', message: '将重置全部 24 条线路的 ${checked.length} 个已点亮区间，已登记的行程不会删除。') ||
+                        if (!await confirmRemoval(
+                              context,
+                              '清空全部路网打卡',
+                              message: '将重置全部 24 条线路的 ${checked.length} 个已点亮区间与 ${checkedStations.length} 个单站打卡，已登记的行程不会删除。',
+                            ) ||
                             !context.mounted) {
                           return false;
                         }
@@ -555,7 +684,13 @@ class _MapPageState extends State<MapPage> {
                         context.toast(
                           '已清空全部路网打卡',
                           kind: ToastKind.info,
-                          action: ToastAction(label: '撤销', onTap: () => ctl.setSegmentCheckIns(checked, true)),
+                          action: ToastAction(
+                            label: '撤销',
+                            onTap: () {
+                              ctl.setSegmentCheckIns(checked, true);
+                              ctl.setStationCheckIns(checkedStations, true);
+                            },
+                          ),
                         );
                         return false;
                       },
@@ -566,43 +701,99 @@ class _MapPageState extends State<MapPage> {
     );
   }
 
-  void _showVisited(BuildContext context, Set<int> ids) {
-    final fm = ToolboxScope.read(context).fullMap;
+  void _openStationPicker(BuildContext context) {
+    openSheet<void>(
+      context,
+      (_) => const _SingleStationPickerSheet(),
+    );
+  }
+
+  void _showVisited(BuildContext context, Set<int> ids, Set<int> manualIds) {
+    final ctl = ToolboxScope.read(context);
+    final fm = ctl.fullMap;
     final list = ids.toList()..sort();
     openSheet<void>(
       context,
       (ctx) => SheetBody(
         title: '已到达站点（${list.length} 站）',
         child: SizedBox(
-          height: MediaQuery.sizeOf(ctx).height * 0.66,
-          child: list.isEmpty
-              ? const EmptyHint(glyph: G.flag, title: '还没有到达过的站点', message: '打卡任意区间后，两端站点会出现在这里')
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(Gap.page, 0, Gap.page, Gap.x6),
-                  itemCount: list.length,
-                  itemBuilder: (ctx, i) {
-                    final s = fm.station(list[i])!;
-                    return SizedBox(
-                      height: 48,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(s.name, style: AppText.body.copyWith(color: ctx.c.label)),
-                          ),
-                          for (final lid in s.lineIDs)
-                            Padding(
-                              padding: const EdgeInsets.only(left: 4),
-                              child: LineBadge(
-                                label: fm.line(lid)!.shortName,
-                                color: Color(fm.line(lid)!.colorArgb),
-                                size: LineBadgeSize.small,
-                              ),
-                            ),
-                        ],
+          height: MediaQuery.sizeOf(ctx).height * 0.68,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(Gap.page, 0, Gap.page, Gap.x2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        manualIds.isEmpty ? '由已点亮区段自动汇聚，也可随时单独选站打卡' : '含单独打卡 ${manualIds.length} 站 · 可随时添加或取消',
+                        style: AppText.footnote.copyWith(color: ctx.c.label2),
                       ),
-                    );
-                  },
+                    ),
+                    PillButton(
+                      label: '选站打卡',
+                      glyph: G.plus,
+                      tone: ButtonTone.primary,
+                      onTap: () {
+                        Navigator.of(ctx).pop();
+                        _openStationPicker(context);
+                      },
+                    ),
+                  ],
                 ),
+              ),
+              Expanded(
+                child: list.isEmpty
+                    ? const EmptyHint(glyph: G.flag, title: '还没有到达过的站点', message: '点上方「选站打卡」单独点亮车站，或打卡任意区间')
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(Gap.page, 0, Gap.page, Gap.x6),
+                        itemCount: list.length,
+                        itemBuilder: (ctx, i) {
+                          final s = fm.station(list[i])!;
+                          final isManual = manualIds.contains(s.id);
+                          return SizedBox(
+                            height: 48,
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          s.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppText.body.copyWith(color: ctx.c.label),
+                                        ),
+                                      ),
+                                      if (isManual) ...[
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: ShapeDecoration(color: ctx.c.accentSoft, shape: squircle(6) as OutlinedBorder),
+                                          child: Text('单站', style: AppText.caption.copyWith(color: ctx.c.accentText)),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                for (final lid in s.lineIDs.take(4))
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 4),
+                                    child: LineBadge(
+                                      label: fm.line(lid)!.shortName,
+                                      color: Color(fm.line(lid)!.colorArgb),
+                                      size: LineBadgeSize.small,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -700,15 +891,21 @@ class _StationRail extends StatelessWidget {
     required this.section,
     required this.lineColor,
     required this.checked,
+    required this.checkedStations,
+    required this.stationMode,
     required this.rangeStart,
     required this.onStation,
+    required this.onToggleSingleStation,
     required this.onSegment,
   });
   final MetroLineTrackSection section;
   final Color lineColor;
   final Set<String> checked;
+  final Set<String> checkedStations;
+  final bool stationMode;
   final int? rangeStart;
   final ValueChanged<int> onStation;
+  final ValueChanged<int> onToggleSingleStation;
   final ValueChanged<String> onSegment;
 
   @override
@@ -726,11 +923,14 @@ class _StationRail extends StatelessWidget {
       final nextSeg = i < section.segments.length ? section.segments[i] : null;
       final litAbove = prevSeg != null && checked.contains(prevSeg.key);
       final litBelow = nextSeg != null && checked.contains(nextSeg.key);
+      final manualLit = checkedStations.contains(st.name);
       final isTarget = target != null && ids.indexOf(located!) == i;
       final node = _StationNode(
         station: st,
         lineColor: lineColor,
-        lit: litAbove || litBelow,
+        lit: litAbove || litBelow || manualLit,
+        manualLit: manualLit,
+        stationMode: stationMode,
         topRail: i == 0 && !section.isLoop ? null : litAbove,
         bottomRail: nextSeg == null ? null : litBelow,
         selected: rangeStart == st.id,
@@ -739,6 +939,7 @@ class _StationRail extends StatelessWidget {
             if (fm.line(lid) case final l? when l.id != nextSeg?.lineID && l.id != prevSeg?.lineID) l,
         ],
         onTap: () => onStation(st.id),
+        onStampTap: () => onToggleSingleStation(st.id),
       );
       rows.add(
         !isTarget
@@ -783,20 +984,26 @@ class _StationNode extends StatelessWidget {
     required this.station,
     required this.lineColor,
     required this.lit,
+    required this.manualLit,
+    required this.stationMode,
     required this.topRail,
     required this.bottomRail,
     required this.selected,
     required this.otherLines,
     required this.onTap,
+    required this.onStampTap,
   });
   final FullMapStation station;
   final Color lineColor;
   final bool lit;
+  final bool manualLit;
+  final bool stationMode;
   final bool? topRail;
   final bool? bottomRail;
   final bool selected;
   final List<FullMapLineInfo> otherLines;
   final VoidCallback onTap;
+  final VoidCallback onStampTap;
 
   @override
   Widget build(BuildContext context) {
@@ -805,7 +1012,7 @@ class _StationNode extends StatelessWidget {
     return Pressable(
       onTap: onTap,
       scale: 0.985,
-      semanticLabel: '${station.name}${lit ? '，已到达' : ''}',
+      semanticLabel: '${station.name}${manualLit ? '，已单站打卡' : (lit ? '，已到达' : '')}',
       child: SizedBox(
         height: 48,
         child: Stack(
@@ -841,15 +1048,17 @@ class _StationNode extends StatelessWidget {
                   border: Border.all(color: selected ? c.accentText : (lit ? lineColor : c.label3), width: selected ? 3 : 2.5),
                   boxShadow: selected ? [BoxShadow(color: c.accentText.withValues(alpha: 0.35), blurRadius: 10)] : null,
                 ),
-                child: station.isTransfer
-                    ? Center(
-                        child: Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(color: lit ? onLineColor(lineColor) : c.label3, shape: BoxShape.circle),
-                        ),
-                      )
-                    : null,
+                child: manualLit
+                    ? Center(child: GlyphIcon(G.check, size: 12, color: onLineColor(lineColor)))
+                    : (station.isTransfer
+                        ? Center(
+                            child: Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(color: lit ? onLineColor(lineColor) : c.label3, shape: BoxShape.circle),
+                            ),
+                          )
+                        : null),
               ),
             ),
             Positioned.fill(
@@ -867,11 +1076,42 @@ class _StationNode extends StatelessWidget {
                       ),
                     ),
                   ),
-                  for (final l in otherLines.take(4))
+                  for (final l in otherLines.take(3))
                     Padding(
                       padding: const EdgeInsets.only(left: 3),
                       child: LineBadge(label: l.shortName, color: Color(l.colorArgb), size: LineBadgeSize.small),
                     ),
+                  if (stationMode || manualLit) ...[
+                    const SizedBox(width: 6),
+                    Pressable(
+                      onTap: onStampTap,
+                      scale: 0.92,
+                      semanticLabel: manualLit ? '取消${station.name}单站打卡' : '单独打卡${station.name}',
+                      child: Container(
+                        height: 26,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        alignment: Alignment.center,
+                        decoration: ShapeDecoration(
+                          color: manualLit ? lineColor.withValues(alpha: c.isDark ? 0.24 : 0.14) : c.elev2,
+                          shape: squircle(13) as OutlinedBorder,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            GlyphIcon(manualLit ? G.check : G.plus, size: 11, color: manualLit ? lineTextTone(lineColor, c) : c.label2),
+                            const SizedBox(width: 3),
+                            Text(
+                              manualLit ? '已打卡' : '打卡',
+                              style: AppText.caption.copyWith(
+                                color: manualLit ? lineTextTone(lineColor, c) : c.label2,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -996,6 +1236,185 @@ class _SegmentCapsuleState extends State<_SegmentCapsule> with SingleTickerProvi
                   ),
                 ),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 单独选站打卡弹窗：支持按线路筛选、站名/拼音实时搜索、点按即完成单站打卡/取消。
+class _SingleStationPickerSheet extends StatefulWidget {
+  const _SingleStationPickerSheet();
+
+  @override
+  State<_SingleStationPickerSheet> createState() => _SingleStationPickerSheetState();
+}
+
+class _SingleStationPickerSheetState extends State<_SingleStationPickerSheet> {
+  final _search = TextEditingController();
+  String _q = '';
+  int? _lineFilter;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ctl = ToolboxScope.of(context);
+    final fm = ctl.fullMap;
+    final c = context.c;
+    final checkedStations = ctl.state.checkedInStations.toSet();
+    final fp = ctl.footprintSummary();
+
+    final q = _q.trim().toLowerCase().replaceAll(' ', '');
+    final baseList = _lineFilter == null
+        ? fm.stations
+        : [
+            for (final sid in fm.line(_lineFilter!)?.stationIDs ?? const <int>[])
+              if (fm.station(sid) case final st?) st,
+          ];
+    final hits = q.isEmpty
+        ? baseList
+        : baseList.where((s) => s.name.toLowerCase().contains(q) || s.initials.contains(q) || s.fullPinyin.contains(q)).toList();
+
+    return SheetBody(
+      title: '单独选站打卡（已单站 ${checkedStations.length} 站）',
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.76,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Gap.page),
+              child: prism.SearchField(
+                controller: _search,
+                hintText: '搜站名或拼音，点按直接打卡',
+                autocorrect: false,
+                onChanged: (v) => setState(() => _q = v),
+              ),
+            ),
+            const SizedBox(height: Gap.x2),
+            SizedBox(
+              height: 36,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: Gap.page),
+                children: [
+                  Pressable(
+                    onTap: () => setState(() => _lineFilter = null),
+                    child: Container(
+                      height: 32,
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      alignment: Alignment.center,
+                      decoration: ShapeDecoration(
+                        color: _lineFilter == null ? c.accent : c.elev2,
+                        shape: squircle(16) as OutlinedBorder,
+                      ),
+                      child: Text(
+                        '全部 (${fm.stations.length})',
+                        style: AppText.caption.copyWith(
+                          color: _lineFilter == null ? c.onAccent : c.label2,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  for (final l in fm.lines) ...[
+                    const SizedBox(width: 6),
+                    Pressable(
+                      onTap: () => setState(() => _lineFilter = _lineFilter == l.id ? null : l.id),
+                      child: Container(
+                        height: 32,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        alignment: Alignment.center,
+                        decoration: ShapeDecoration(
+                          color: _lineFilter == l.id ? Color(l.colorArgb) : c.elev2,
+                          shape: squircle(16) as OutlinedBorder,
+                        ),
+                        child: Text(
+                          l.shortName,
+                          style: AppText.caption.copyWith(
+                            color: _lineFilter == l.id ? onLineColor(Color(l.colorArgb)) : c.label2,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: Gap.x2),
+            Expanded(
+              child: hits.isEmpty
+                  ? const EmptyHint(glyph: G.search, title: '没有匹配的车站')
+                  : ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(Gap.page, 0, Gap.page, Gap.x6),
+                      itemCount: hits.length,
+                      itemBuilder: (ctx, i) {
+                        final st = hits[i];
+                        final isManual = checkedStations.contains(st.name);
+                        final isVisited = fp.visitedStationIDs.contains(st.id);
+                        return Pressable(
+                          onTap: () => ctl.toggleStationCheckIn(st.name),
+                          scale: 0.985,
+                          child: SizedBox(
+                            height: 50,
+                            child: Row(
+                              children: [
+                                AnimatedContainer(
+                                  duration: ctx.reduceMotion ? Duration.zero : Motion.base,
+                                  width: 24,
+                                  height: 24,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: isManual ? c.success : (isVisited ? c.accentSoft : c.elev2),
+                                    border: Border.all(
+                                      color: isManual ? c.success : (isVisited ? c.accent : c.label3),
+                                      width: 1.8,
+                                    ),
+                                  ),
+                                  child: isManual
+                                      ? Center(child: GlyphIcon(G.check, size: 13, color: c.onAccent))
+                                      : null,
+                                ),
+                                const SizedBox(width: Gap.x3),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        st.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppText.bodyStrong.copyWith(color: isManual ? c.label : c.label2),
+                                      ),
+                                      if (!isManual && isVisited)
+                                        Text('已由区段点亮', style: AppText.caption.copyWith(color: c.label3)),
+                                    ],
+                                  ),
+                                ),
+                                for (final lid in st.lineIDs.take(4))
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 4),
+                                    child: LineBadge(
+                                      label: fm.line(lid)!.shortName,
+                                      color: Color(fm.line(lid)!.colorArgb),
+                                      size: LineBadgeSize.small,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
             ),
           ],
         ),

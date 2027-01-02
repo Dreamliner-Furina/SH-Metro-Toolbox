@@ -251,7 +251,7 @@ void main() {
     await tester.tap(find.text('自动记录行程（实验性）'));
     await tester.pumpAndSettle();
 
-    expect(find.text('实验性引擎'), findsOneWidget);
+    expect(find.text('开启自动统计记录'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('沪：人民广场→世纪大道'), 300, scrollable: find.byType(Scrollable).last);
     await tester.tap(find.text('沪：人民广场→世纪大道'));
     await tester.pumpAndSettle();

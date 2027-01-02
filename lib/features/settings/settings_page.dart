@@ -289,6 +289,50 @@ class BackupPage extends StatefulWidget {
 
 class _BackupPageState extends State<BackupPage> {
   (MetroBackup, MetroBackupSummary)? _pending;
+  bool _datasetIncludeArchived = true;
+  bool _datasetAnonymizeDates = false;
+
+  Future<bool> _exportTrainingDataset() async {
+    final ctl = ToolboxScope.read(context);
+    final ds = ctl.encodeModelTrainingDataset(
+      includeArchivedPasses: _datasetIncludeArchived,
+      anonymizeDates: _datasetAnonymizeDates,
+    );
+    if (ds.tripCount == 0) {
+      if (mounted) context.toast('当前还没有可导出的行程记录', kind: ToastKind.info);
+      return false;
+    }
+    try {
+      final path = await FilePicker.platform.saveFile(
+        dialogTitle: '导出模型优化行程数据集',
+        fileName: ds.suggestedFileName,
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+        bytes: Uint8List.fromList(utf8.encode(ds.json)),
+      );
+      if (path == null) return false;
+      if (mounted) context.toast('已导出 ${ds.tripCount} 笔脱敏行程（${ds.uniqueStations} 站）');
+      return true;
+    } catch (e) {
+      if (mounted) context.toast('导出失败：$e', kind: ToastKind.error);
+      return false;
+    }
+  }
+
+  Future<bool> _copyTrainingDataset() async {
+    final ctl = ToolboxScope.read(context);
+    final ds = ctl.encodeModelTrainingDataset(
+      includeArchivedPasses: _datasetIncludeArchived,
+      anonymizeDates: _datasetAnonymizeDates,
+    );
+    if (ds.tripCount == 0) {
+      if (mounted) context.toast('当前还没有可导出的行程记录', kind: ToastKind.info);
+      return false;
+    }
+    await Clipboard.setData(ClipboardData(text: ds.json));
+    if (mounted) context.toast('已复制 ${ds.tripCount} 笔脱敏行程数据集 JSON');
+    return true;
+  }
 
   Future<bool> _export() async {
     final ctl = ToolboxScope.read(context);
@@ -387,7 +431,11 @@ class _BackupPageState extends State<BackupPage> {
                   ),
                   const SizedBox(width: Gap.x2),
                   Expanded(
-                    child: Metric(label: '路网 / 车辆打卡', value: '${fp.checkedSegmentCount}', unit: '段 · ${d.trainCheckIns.length} 列'),
+                    child: Metric(
+                      label: '路网 / 单站 / 车辆',
+                      value: '${fp.checkedSegmentCount}',
+                      unit: '段 · ${fp.manualStationIDs.length} 站 · ${d.trainCheckIns.length} 列',
+                    ),
                   ),
                 ],
               ),
@@ -444,6 +492,47 @@ class _BackupPageState extends State<BackupPage> {
                     ),
                   ),
                 ],
+              ),
+            ],
+          ),
+        ),
+        const SectionLabel('助力 AMIE 模型优化（脱敏行程导出）'),
+        SettingsSurface(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '自愿导出您的脱敏行程起讫站与时刻序列文件（不含金额、备注、次卡信息、通知原文或任何设备隐私），方便发给开发者用于真实分布评测与下一代 AMIE 离线模型优化。',
+                style: AppText.footnote.copyWith(color: c.label2, height: 1.45),
+              ),
+              const SizedBox(height: Gap.x2),
+              ToggleRow(
+                title: '包含留存卡历史行程',
+                subtitle: '合并过往已归档次卡中的全部历史乘车记录',
+                value: _datasetIncludeArchived,
+                onChanged: (v) => setState(() => _datasetIncludeArchived = v),
+              ),
+              Container(height: 0.5, color: c.separator),
+              ToggleRow(
+                title: '匿名化具体日期',
+                subtitle: '按整周平移年份与日期，完整保留星期、时刻与间隔规律',
+                value: _datasetAnonymizeDates,
+                onChanged: (v) => setState(() => _datasetAnonymizeDates = v),
+              ),
+              const SizedBox(height: Gap.x3),
+              MorphButton(
+                label: '导出模型优化行程文件 (.json)',
+                glyph: G.export,
+                successLabel: '已导出数据集',
+                onPressed: _exportTrainingDataset,
+              ),
+              const SizedBox(height: Gap.x2),
+              MorphButton(
+                label: '复制脱敏行程数据集 JSON',
+                glyph: G.copy,
+                tone: ButtonTone.secondary,
+                successLabel: '已复制',
+                onPressed: _copyTrainingDataset,
               ),
             ],
           ),

@@ -1002,6 +1002,7 @@ class MetroPersistedData {
     this.rideLogs = const [],
     this.needsFootprintMigration = false,
     this.checkedInSegments = const [],
+    this.checkedInStations = const [],
     this.currentPassCheckedSegments = const [],
     this.archivedPasses = const [],
     this.trainCheckIns = const [],
@@ -1033,6 +1034,7 @@ class MetroPersistedData {
   final List<PassRideRecord> rideLogs;
   final bool needsFootprintMigration;
   final List<String> checkedInSegments;
+  final List<String> checkedInStations;
   final List<String> currentPassCheckedSegments;
   final List<ArchivedMetroPass> archivedPasses;
   final List<TrainCheckInRecord> trainCheckIns;
@@ -1063,6 +1065,7 @@ class MetroPersistedData {
     PurchasedMetroPass? purchasedPass,
     List<PassRideRecord>? rideLogs,
     List<String>? checkedInSegments,
+    List<String>? checkedInStations,
     List<String>? currentPassCheckedSegments,
     List<ArchivedMetroPass>? archivedPasses,
     List<TrainCheckInRecord>? trainCheckIns,
@@ -1092,6 +1095,7 @@ class MetroPersistedData {
     purchasedPass: purchasedPass ?? this.purchasedPass,
     rideLogs: rideLogs ?? this.rideLogs,
     checkedInSegments: checkedInSegments ?? this.checkedInSegments,
+    checkedInStations: checkedInStations ?? this.checkedInStations,
     currentPassCheckedSegments: currentPassCheckedSegments ?? this.currentPassCheckedSegments,
     archivedPasses: archivedPasses ?? this.archivedPasses,
     trainCheckIns: trainCheckIns ?? this.trainCheckIns,
@@ -1123,6 +1127,7 @@ class MetroPersistedData {
     'purchasedPass': purchasedPass.toJson(),
     'rideLogs': rideLogs.map((e) => e.toJson()).toList(),
     'checkedInSegments': checkedInSegments,
+    'checkedInStations': checkedInStations,
     'currentPassCheckedSegments': currentPassCheckedSegments,
     'archivedPasses': archivedPasses.map((e) => e.toJson()).toList(),
     'trainCheckIns': trainCheckIns.map((e) => e.toJson()).toList(),
@@ -1158,6 +1163,7 @@ class MetroPersistedData {
       rideLogs: list('rideLogs', PassRideRecord.fromJson),
       needsFootprintMigration: !j.containsKey('checkedInSegments'),
       checkedInSegments: _strList(j['checkedInSegments']),
+      checkedInStations: _strList(j['checkedInStations']),
       currentPassCheckedSegments: _strList(j['currentPassCheckedSegments']),
       archivedPasses: list('archivedPasses', ArchivedMetroPass.fromJson),
       trainCheckIns: list('trainCheckIns', TrainCheckInRecord.fromJson),
@@ -1205,6 +1211,7 @@ class MetroBackupSummary {
     required this.recentQueryCount,
     required this.passSnapshotCount,
     required this.checkedSegmentCount,
+    this.checkedStationCount = 0,
     required this.archivedPassCount,
     required this.trainCheckInCount,
     this.fileSizeBytes,
@@ -1220,11 +1227,13 @@ class MetroBackupSummary {
   final int recentQueryCount;
   final int passSnapshotCount;
   final int checkedSegmentCount;
+  final int checkedStationCount;
   final int archivedPassCount;
   final int trainCheckInCount;
   final int? fileSizeBytes;
 
-  String get overviewText => '乘车 $rideLogCount 次 · 线路打卡 $checkedSegmentCount 段 · 车辆打卡 $trainCheckInCount 列 · 留存卡 $archivedPassCount 张';
+  String get overviewText =>
+      '乘车 $rideLogCount 次 · 线路打卡 $checkedSegmentCount 段${checkedStationCount > 0 ? ' / 单站 $checkedStationCount 站' : ''} · 车辆打卡 $trainCheckInCount 列 · 留存卡 $archivedPassCount 张';
 
   factory MetroBackupSummary.from(MetroBackup backup, [int? fileSizeBytes]) {
     final d = backup.data;
@@ -1247,6 +1256,7 @@ class MetroBackupSummary {
       recentQueryCount: d.recentQueries.length,
       passSnapshotCount: d.passSnapshots.length,
       checkedSegmentCount: d.checkedInSegments.length,
+      checkedStationCount: d.checkedInStations.length,
       archivedPassCount: d.archivedPasses.length,
       trainCheckInCount: d.trainCheckIns.length,
       fileSizeBytes: fileSizeBytes,
@@ -1413,6 +1423,7 @@ class MetroFootprintSummary {
     required this.checkedDistanceKm,
     required this.totalDistanceKm,
     required this.visitedStationIDs,
+    this.manualStationIDs = const {},
     required this.riddenLineIDs,
     required this.completedLineIDs,
   });
@@ -1422,6 +1433,7 @@ class MetroFootprintSummary {
   final double checkedDistanceKm;
   final double totalDistanceKm;
   final Set<int> visitedStationIDs;
+  final Set<int> manualStationIDs;
   final Set<int> riddenLineIDs;
   final Set<int> completedLineIDs;
 

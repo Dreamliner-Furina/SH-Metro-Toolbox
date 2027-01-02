@@ -6,6 +6,7 @@ import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../data/fleet/city_fleets.dart';
 import '../../data/fleet/fleet_database.dart';
+import '../../data/fleet/fleet_encyclopedia.dart';
 import '../../data/trivia/metro_trivia.dart';
 import '../../design/glyphs.dart';
 import '../../design/tokens.dart';
@@ -180,7 +181,12 @@ class _FleetPageState extends State<FleetPage> {
             ],
           ),
         const SizedBox(height: Gap.x3),
-        prism.SearchField(controller: _search, hintText: '车号、车厢号或车型', autocorrect: false, onChanged: (v) => setState(() => _q = v)),
+        prism.SearchField(
+          controller: _search,
+          hintText: '车号、车型，或搜「鼓型」「第三轨」「无线充电」',
+          autocorrect: false,
+          onChanged: (v) => setState(() => _q = v),
+        ),
         if (!searching && hasFleet)
           SizedBox(
             height: 48,
@@ -588,7 +594,7 @@ class _SeriesCard extends StatelessWidget {
               const SizedBox(height: 12),
               Text(series.features, style: AppText.body.copyWith(color: c.label)),
               const SizedBox(height: 10),
-              _ModelDetailAccordion(series: series, lineColor: col),
+              _ModelDetailAccordion(series: series, lineColor: col, initiallyOpen: true),
               const SizedBox(height: 12),
               ProgressTrack(value: done / series.trainNumbers.length, color: col),
             ] else
@@ -724,28 +730,32 @@ class _SeriesCard extends StatelessWidget {
 }
 
 class _ModelDetailAccordion extends StatefulWidget {
-  const _ModelDetailAccordion({required this.series, required this.lineColor});
+  const _ModelDetailAccordion({required this.series, required this.lineColor, this.initiallyOpen = false});
   final MetroTrainSeries series;
   final Color lineColor;
+  final bool initiallyOpen;
 
   @override
   State<_ModelDetailAccordion> createState() => _ModelDetailAccordionState();
 }
 
 class _ModelDetailAccordionState extends State<_ModelDetailAccordion> {
-  bool _open = false;
+  late bool _open = widget.initiallyOpen;
 
   @override
   Widget build(BuildContext context) {
     final c = context.c;
     final s = widget.series;
-    final tech = MetroTrivia.modelTechProfile(
+    final enc = FleetEncyclopedia.resolve(
+      seriesId: s.id,
       modelCode: s.modelCode,
       lineName: s.lineName,
       formation: s.formation,
       maxSpeedKmh: s.maxSpeedKmh,
       introYear: s.introYear,
+      manufacturer: s.manufacturer,
     );
+    final tone = lineTextTone(widget.lineColor, c);
     final dur = context.reduceMotion ? Duration.zero : Motion.slow;
 
     return Container(
@@ -763,11 +773,11 @@ class _ModelDetailAccordionState extends State<_ModelDetailAccordion> {
                 padding: const EdgeInsets.symmetric(horizontal: Gap.x3, vertical: 11),
                 child: Row(
                   children: [
-                    GlyphIcon(G.sparkle, size: 15, color: lineTextTone(widget.lineColor, c)),
+                    GlyphIcon(G.sparkle, size: 15, color: tone),
                     const SizedBox(width: Gap.x2),
                     Expanded(
                       child: Text(
-                        '车型技术档案 · ${_open ? '收起' : '点按展开更多细节'}',
+                        '车型深度百科 · ${_open ? '收起' : '点按展开牵引/内饰/电音/故事'}',
                         style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w600),
                       ),
                     ),
@@ -795,33 +805,71 @@ class _ModelDetailAccordionState extends State<_ModelDetailAccordion> {
                       children: [
                         Container(height: 0.5, color: c.separator),
                         const SizedBox(height: Gap.x2),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final tag in enc.tags)
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: ShapeDecoration(
+                                  color: widget.lineColor.withValues(alpha: c.isDark ? 0.22 : 0.12),
+                                  shape: squircle(8) as OutlinedBorder,
+                                ),
+                                child: Text(tag, style: AppText.caption.copyWith(color: tone, fontWeight: FontWeight.w600)),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: Gap.x2),
                         _SpecRow('制造厂商', s.manufacturer),
                         if (s.legacyCode != null) _SpecRow('旧代号 / 平台', s.legacyCode!),
                         _SpecRow('投运年份', s.introYear),
                         _SpecRow('车号区间', '${s.rangeLabel}（共 ${s.trainNumbers.length} 列）'),
-                        _SpecRow('供电方式', tech.power),
-                        _SpecRow('车体规格', tech.body),
-                        _SpecRow('信号与驾驶', tech.driving),
+                        _SpecRow('供电受流', enc.power),
+                        _SpecRow('牵引系统', enc.traction),
+                        _SpecRow('车体与定员', enc.bodyAndDimensions),
+                        _SpecRow('信号与驾驶', enc.drivingAndSignal),
                         const SizedBox(height: Gap.x2),
-                        Container(
-                          padding: const EdgeInsets.all(Gap.x2 + 2),
-                          decoration: ShapeDecoration(color: c.elev1, shape: squircle(10) as OutlinedBorder),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                MetroTrivia.decodeModelTip(s.modelCode, s.formation),
-                                style: AppText.footnote.copyWith(color: c.label, height: 1.45),
-                              ),
-                              const SizedBox(height: 4),
-                              Text('车迷看点：${tech.spotting}', style: AppText.footnote.copyWith(color: c.label2, height: 1.45)),
-                            ],
-                          ),
+                        _EncyclopediaBlock(title: '车门与内饰配置', body: enc.doorsAndInterior, accent: tone),
+                        const SizedBox(height: Gap.x2),
+                        _EncyclopediaBlock(title: '牵引电音与乘车声学', body: enc.acoustics, accent: tone),
+                        const SizedBox(height: Gap.x2),
+                        _EncyclopediaBlock(title: '研发背景与线路故事', body: enc.history, accent: tone),
+                        const SizedBox(height: Gap.x2),
+                        _EncyclopediaBlock(
+                          title: '编号解码与车迷看点',
+                          body: '${MetroTrivia.decodeModelTip(s.modelCode, s.formation)}\n${enc.spotting}',
+                          accent: tone,
                         ),
                       ],
                     ),
                   ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EncyclopediaBlock extends StatelessWidget {
+  const _EncyclopediaBlock({required this.title, required this.body, required this.accent});
+  final String title;
+  final String body;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(Gap.x2 + 2),
+      decoration: ShapeDecoration(color: c.elev1, shape: squircle(10) as OutlinedBorder),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, style: AppText.caption.copyWith(color: accent, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(body, style: AppText.footnote.copyWith(color: c.label, height: 1.5)),
         ],
       ),
     );
@@ -1157,7 +1205,47 @@ class _TrainDetailState extends State<_TrainDetail> {
             ),
             if (s != null) ...[
               const SizedBox(height: Gap.x3),
-              Text('${s.manufacturer}。${s.features}', style: AppText.footnote.copyWith(color: c.label2)),
+              () {
+                final enc = FleetEncyclopedia.resolve(
+                  seriesId: s.id,
+                  modelCode: s.modelCode,
+                  lineName: s.lineName,
+                  formation: s.formation,
+                  maxSpeedKmh: s.maxSpeedKmh,
+                  introYear: s.introYear,
+                  manufacturer: s.manufacturer,
+                );
+                final col = Color(s.lineColorArgb);
+                final tone = lineTextTone(col, c);
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final tag in enc.tags)
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: ShapeDecoration(
+                              color: col.withValues(alpha: c.isDark ? 0.22 : 0.12),
+                              shape: squircle(8) as OutlinedBorder,
+                            ),
+                            child: Text(tag, style: AppText.caption.copyWith(color: tone, fontWeight: FontWeight.w600)),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: Gap.x2),
+                    Text('${s.manufacturer} · ${s.features}', style: AppText.footnote.copyWith(color: c.label2, height: 1.45)),
+                    const SizedBox(height: Gap.x2),
+                    _EncyclopediaBlock(title: '牵引与电音', body: '${enc.traction}\n${enc.acoustics}', accent: tone),
+                    const SizedBox(height: Gap.x2),
+                    _EncyclopediaBlock(title: '车门内饰与看点', body: '${enc.doorsAndInterior}\n${enc.spotting}', accent: tone),
+                    const SizedBox(height: Gap.x2),
+                    _EncyclopediaBlock(title: '车型故事', body: enc.history, accent: tone),
+                  ],
+                );
+              }(),
             ],
             if (rec != null) ...[
               const SizedBox(height: Gap.x4),

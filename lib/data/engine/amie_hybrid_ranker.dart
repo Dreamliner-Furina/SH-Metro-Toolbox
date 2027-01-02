@@ -32,6 +32,19 @@ class AmieHybridRanker {
   double wBayes = 0.30;
   double wNeural = 0.70;
 
+  // On-device Self-Guarded Online RSI Adaptation (zero neural backprop, strictly prequential u < t):
+  // - onlineBeta: convex online 1D log-loss inverse temperature calibration in [0.78, 1.25]
+  // - surprisalCusum: CUSUM excess-surprisal change-point tracker
+  // - onlineRsiActive: safety gate activates ONLY when adapted EMA NLL strictly beats raw Apex
+  double onlineBeta = 1.0;
+  double surprisalCusum = 0.0;
+  double rawApexEmaNll = 1.5;
+  double adaptedEmaNll = 1.5;
+  double wAdaptFast = 0.0;
+  int onlineRsiSteps = 0;
+  bool get onlineRsiActive => onlineRsiSteps >= 12 && adaptedEmaNll + 0.004 < rawApexEmaNll;
+  double get onlineRsiNllGain => math.max(0.0, rawApexEmaNll - adaptedEmaNll);
+
   // Verifiable runtime telemetry counters (100% real!)
   int totalPredictions = 0;
   int fastExitCount = 0;
@@ -73,6 +86,12 @@ class AmieHybridRanker {
       ..historySize = _past.length
       ..wBayes = wBayes
       ..wNeural = wNeural
+      ..onlineBeta = onlineBeta
+      ..surprisalCusum = surprisalCusum
+      ..rawApexEmaNll = rawApexEmaNll
+      ..adaptedEmaNll = adaptedEmaNll
+      ..wAdaptFast = wAdaptFast
+      ..onlineRsiSteps = onlineRsiSteps
       ..cumulativeUtility = cumulativeUtility
       ..lastZUserNorm = lastZUserNorm
       ..lastZUserHead8 = lastZUserHead8;
@@ -82,6 +101,91 @@ class AmieHybridRanker {
     copy.amieStartVsRule.restore(amieStartVsRule);
     copy.amieEndVsRule.restore(amieEndVsRule);
     return copy;
+  }
+
+  /// Apply strictly convex 1D temperature calibration + bounded fast-episodic residual blend.
+  Float32List _applyOnlineRsi(Float32List rawApex, Float32List fastProbs, int originId) {
+    final n = rawApex.length;
+    final out = Float32List(n);
+    final beta = onlineBeta;
+    var sum = 0.0;
+    if ((beta - 1.0).abs() < 1e-4) {
+      for (var s = 0; s < n; s++) {
+        if (s == originId) continue;
+        final v = rawApex[s].toDouble();
+        out[s] = v;
+        sum += v;
+      }
+    } else {
+      for (var s = 0; s < n; s++) {
+        if (s == originId) continue;
+        final p = rawApex[s].toDouble();
+        if (p > 1e-12) {
+          final v = math.pow(p, beta).toDouble();
+          out[s] = v;
+          sum += v;
+        }
+      }
+    }
+    final inv = sum > 1e-30 ? 1.0 / sum : 0.0;
+    final wf = wAdaptFast.clamp(0.0, 0.25);
+    final wa = 1.0 - wf;
+    for (var s = 0; s < n; s++) {
+      if (s == originId) {
+        out[s] = 0.0;
+      } else {
+        out[s] = wa * (out[s] * inv) + wf * fastProbs[s];
+      }
+    }
+    return out;
+  }
+
+  /// Strictly causal prequential update of online calibration & CUSUM change-point tracker.
+  void _observeOnlineRsi(Float32List rawApex, Float32List fastProbs, int originId, int targetId) {
+    final adapted = _applyOnlineRsi(rawApex, fastProbs, originId);
+    final rawP = math.max(1e-6, rawApex[targetId].toDouble());
+    final adaptP = math.max(1e-6, adapted[targetId].toDouble());
+    final rawLoss = math.min(6.5, -math.log(rawP));
+    final adaptLoss = math.min(6.5, -math.log(adaptP));
+
+    // Expected entropy H(rawApex) vs realized surprisal for CUSUM drift detection
+    var ent = 0.0;
+    var expLogP = 0.0;
+    var zBeta = 0.0;
+    for (var s = 0; s < rawApex.length; s++) {
+      if (s == originId) continue;
+      final p = rawApex[s].toDouble();
+      if (p > 1e-8) {
+        final lp = math.log(p);
+        ent -= p * lp;
+        final pb = math.pow(p, onlineBeta).toDouble();
+        zBeta += pb;
+        expLogP += pb * lp;
+      }
+    }
+    final meanLogP = zBeta > 1e-30 ? expLogP / zBeta : 0.0;
+    final excessSurprisal = rawLoss - ent;
+    surprisalCusum = math.max(0.0, 0.85 * surprisalCusum + excessSurprisal - 0.35);
+
+    if (onlineRsiSteps == 0) {
+      rawApexEmaNll = rawLoss;
+      adaptedEmaNll = adaptLoss;
+    } else {
+      rawApexEmaNll = 0.88 * rawApexEmaNll + 0.12 * rawLoss;
+      adaptedEmaNll = 0.88 * adaptedEmaNll + 0.12 * adaptLoss;
+    }
+    onlineRsiSteps++;
+
+    // Exact 1D convex log-loss gradient w.r.t. inverse temperature beta
+    final gradBeta = (meanLogP - math.log(rawP)).clamp(-2.5, 2.5);
+    onlineBeta = (onlineBeta - 0.035 * gradBeta).clamp(0.78, 1.25);
+
+    // Increase bounded fast-episodic mixing ONLY if fast-episodic beats Apex or CUSUM signals shift
+    final fastLoss = math.min(6.5, -math.log(math.max(1e-6, fastProbs[targetId].toDouble())));
+    final targetWf = surprisalCusum > 2.2
+        ? 0.22
+        : (fastLoss + 0.08 < rawLoss ? math.min(0.20, wAdaptFast + 0.04) : math.max(0.0, wAdaptFast - 0.03));
+    wAdaptFast = (0.75 * wAdaptFast + 0.25 * targetWf).clamp(0.0, 0.25);
   }
 
   bool canCorrectLatest(List<Trip> history) {
@@ -176,12 +280,15 @@ class AmieHybridRanker {
           final aRes = apexEngine.predict(past, fromId, trip.time, neural.nameToId, neural.lineMasks);
           apexTimer.stop();
           latUs += apexTimer.elapsedMicroseconds;
-          finalProbs = aRes.probs;
-          raw = finalProbs;
+          finalProbs = onlineRsiActive ? _applyOnlineRsi(aRes.probs, fast.pFast, fromId) : aRes.probs;
+          raw = aRes.probs;
           repeatGate = aRes.repeatGate;
+          if (past.length >= 6 && tId != null) {
+            _observeOnlineRsi(aRes.probs, fast.pFast, fromId, tId);
+          }
           if (past.length > 3 && tId != null) {
             final lb = (-math.log(math.max(1e-5, fast.pFast[tId].toDouble()))).clamp(0.0, 6.0);
-            final ln = (-math.log(math.max(1e-5, finalProbs[tId].toDouble()))).clamp(0.0, 6.0);
+            final ln = (-math.log(math.max(1e-5, aRes.probs[tId].toDouble()))).clamp(0.0, 6.0);
             var nb = wBayes * math.exp(-0.30 * lb);
             var nn = wNeural * math.exp(-0.30 * ln);
             final sm = nb + nn;
@@ -451,13 +558,14 @@ class AmieHybridRanker {
         phaseTrace: phase,
         transitTrace: transit,
       );
+      final useRsi = !historyStale && onlineRsiActive;
+      fused = useRsi ? _applyOnlineRsi(aRes.probs, fast.pFast, originId) : aRes.probs;
       contextTimer.stop();
       contextUs = contextTimer.elapsedMicroseconds;
-      fused = aRes.probs;
       raw = fast.pFast;
       apexExplore = aRes.pSpatial;
       apexRepeat = aRes.pMem;
-      if (components != null) components.addAll([fast.pFast, aRes.probs]);
+      if (components != null) components.addAll([fast.pFast, fused]);
       repeatGate = aRes.repeatGate;
       if (canFastExit) {
         fastExitCount++;
@@ -467,7 +575,9 @@ class AmieHybridRanker {
         routePath = AmieComputePath.neuralDeep;
         routeReason = recent.isEmpty
             ? '零历史冷启动（N=0），路由至 AMIE-Apex 四路空间元解码器'
-            : 'AMIE-Apex 周期 BMA + 变点检测 + 竞争 Set-Transformer 统一推理';
+            : (useRsi
+                ? 'AMIE-Apex + 端侧自进化校准（β=${onlineBeta.toStringAsFixed(2)}，ΔNLL −${onlineRsiNllGain.toStringAsFixed(3)}）'
+                : 'AMIE-Apex 周期 BMA + 变点检测 + 竞争 Set-Transformer 统一推理');
       }
     } else {
       if (canFastExit) {
@@ -728,7 +838,15 @@ class AmieHybridRanker {
     'version': 'AMIE-v${neural.weights.version}',
     'deployParams': neural.weights.totalParams,
     'gradientBackpropParams': 0,
-    'adaptationMode': 'Zero-Gradient (Hierarchical Bayesian + Episodic + ANP z_user + Fixed-Share)',
+    'adaptationMode': 'Zero-Gradient (Hierarchical Bayesian + Episodic + ANP + Self-Guarded Online RSI)',
+    'onlineRsi': {
+      'active': onlineRsiActive,
+      'steps': onlineRsiSteps,
+      'inverseTemperatureBeta': double.parse(onlineBeta.toStringAsFixed(4)),
+      'fastBlendWeight': double.parse(wAdaptFast.toStringAsFixed(4)),
+      'surprisalCusum': double.parse(surprisalCusum.toStringAsFixed(3)),
+      'nllGain': double.parse(onlineRsiNllGain.toStringAsFixed(4)),
+    },
     'jepaPretrained': neural.weights.jepaPretrained,
     'jepaDiscardedAtDeploy': true,
     'weightBytes': neural.weights.weightBytes,

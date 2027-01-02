@@ -2,6 +2,7 @@
 // 数据表由旧版 Kotlin MetroFleetDatabase.kt 机械转换，保证逐条一致。
 
 import '../network/metro_network.dart' show parseMetroHexColor;
+import 'fleet_encyclopedia.dart';
 
 class MetroTrainSeries {
   const MetroTrainSeries(this.id, this.modelCode, this.legacyCode, this.lineName, this.lineHexColor, this.formation,
@@ -541,7 +542,18 @@ class MetroFleetDatabase {
     if (q.isEmpty) return (exact, const []);
     final matches = <MetroTrainSeries>[];
     for (final s in catalog) {
-      final fields = [s.id, s.modelCode, ?s.legacyCode, s.lineName, s.manufacturer, s.formation, s.features, s.rangeLabel];
+      final enc = FleetEncyclopedia.of(s.id);
+      final fields = [
+        s.id,
+        s.modelCode,
+        ?s.legacyCode,
+        s.lineName,
+        s.manufacturer,
+        s.formation,
+        s.features,
+        s.rangeLabel,
+        if (enc != null) enc.searchableText,
+      ];
       if (exact?.series.id == s.id ||
           fields.any((field) => normalize(field).replaceAll('-', '').contains(q)) ||
           (q.length >= 3 && s.trainNumbers.any((n) => n.replaceAll('-', '').startsWith(q)))) {

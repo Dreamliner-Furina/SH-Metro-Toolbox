@@ -33,6 +33,7 @@ class MetroMapCanvas extends StatefulWidget {
   const MetroMapCanvas({
     super.key,
     required this.checked,
+    this.checkedStations = const {},
     required this.onJumpToStation,
     this.height = 420,
     this.fullScreen = false,
@@ -41,6 +42,7 @@ class MetroMapCanvas extends StatefulWidget {
   });
 
   final Set<String> checked;
+  final Set<String> checkedStations;
   final void Function(int lineID, int stationID) onJumpToStation;
   final double? height;
   final bool fullScreen;
@@ -620,6 +622,10 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
         ..add(seg.fromID)
         ..add(seg.toID);
     }
+    for (final name in widget.checkedStations) {
+      final sid = fm.stationID(name);
+      if (sid != null) ids.add(sid);
+    }
     return ids;
   }
 
@@ -991,7 +997,9 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
                                             shape: squircle(8) as OutlinedBorder,
                                           ),
                                           child: Text(
-                                            visited.contains(selected.id) ? '已到达' : '未到达',
+                                            widget.checkedStations.contains(selected.name)
+                                                ? '已单站打卡'
+                                                : (visited.contains(selected.id) ? '区段已达' : '未到达'),
                                             style: AppText.caption.copyWith(color: visited.contains(selected.id) ? c.success : c.label2),
                                           ),
                                         ),
@@ -1022,13 +1030,33 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
                                         scale: 0.94,
                                         child: LineBadge(label: l.shortName, color: Color(l.colorArgb)),
                                       ),
+                                  () {
+                                    final isManual = widget.checkedStations.contains(selected.name);
+                                    return PillButton(
+                                      label: isManual ? '已打卡本站' : '打卡本站',
+                                      glyph: isManual ? G.check : G.plus,
+                                      tone: isManual ? ButtonTone.secondary : ButtonTone.primary,
+                                      onTap: () {
+                                        final wasChecked = isManual;
+                                        ctl.toggleStationCheckIn(selected.name);
+                                        context.toast(
+                                          wasChecked ? '已取消「${selected.name}」单站打卡' : '已单站打卡「${selected.name}」',
+                                          kind: wasChecked ? ToastKind.info : ToastKind.success,
+                                          action: ToastAction(
+                                            label: '撤销',
+                                            onTap: () => ctl.setStationCheckIns([selected.name], wasChecked),
+                                          ),
+                                        );
+                                      },
+                                    );
+                                  }(),
                                   if (widget.onOpenFare != null && ctl.network.stationID(selected.name) != null) ...[
                                     PillButton(label: '从这出发', onTap: () => useStation(selected.name, true)),
                                     PillButton(label: '到这里', onTap: () => useStation(selected.name, false)),
                                   ],
                                   if (selected.lineIDs.isNotEmpty) ...[
                                     const SizedBox(width: 4),
-                                    PillButton(label: '去打卡 ›', onTap: () => widget.onJumpToStation(selected.lineIDs.first, selected.id)),
+                                    PillButton(label: '去线路 ›', onTap: () => widget.onJumpToStation(selected.lineIDs.first, selected.id)),
                                   ],
                                 ],
                               ),
@@ -1073,6 +1101,7 @@ class FullScreenMetroMapPage extends StatelessWidget {
     final ctl = ToolboxScope.of(context);
     return MetroMapCanvas(
       checked: ctl.state.checkedInSegments.toSet(),
+      checkedStations: ctl.state.checkedInStations.toSet(),
       onJumpToStation: onJumpToStation,
       height: null,
       fullScreen: true,
@@ -1443,6 +1472,7 @@ class _ViewportMetroPainter extends CustomPainter {
   bool shouldRepaint(_ViewportMetroPainter old) =>
       !identical(old.cache, cache) ||
       !setEquals(old.checked, checked) ||
+      !setEquals(old.visitedStations, visitedStations) ||
       old.colors != colors ||
       old.litOnly != litOnly ||
       old.showBasemap != showBasemap ||

@@ -385,9 +385,10 @@ class CommuteEngine {
 
   // MARK: - 全路网足迹与乘车同步
 
-  MetroFootprintSummary footprintSummary(Set<String> checked) {
+  MetroFootprintSummary footprintSummary(Set<String> checked, {Set<String> checkedStations = const {}}) {
     var km = 0.0;
     final stationIDs = <int>{};
+    final manualIDs = <int>{};
     final lineCounts = <int, int>{};
     for (final key in checked) {
       final seg = fullMap.segmentByKey[key];
@@ -397,6 +398,13 @@ class CommuteEngine {
         ..add(seg.fromID)
         ..add(seg.toID);
       lineCounts[seg.lineID] = (lineCounts[seg.lineID] ?? 0) + 1;
+    }
+    for (final name in checkedStations) {
+      final sid = fullMap.stationID(name);
+      if (sid != null) {
+        manualIDs.add(sid);
+        stationIDs.add(sid);
+      }
     }
     final completed = <int>{};
     for (final line in fullMap.lines) {
@@ -409,6 +417,7 @@ class CommuteEngine {
       checkedDistanceKm: km,
       totalDistanceKm: fullMap.totalNetworkDistanceKm,
       visitedStationIDs: stationIDs,
+      manualStationIDs: manualIDs,
       riddenLineIDs: lineCounts.keys.toSet(),
       completedLineIDs: completed,
     );

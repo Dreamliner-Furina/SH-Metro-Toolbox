@@ -126,6 +126,33 @@ class ApexEngine {
   final Float32List _lutRad = Float32List(256);
   final Float32List _lutHopDecay = Float32List(64);
 
+  // Pre-allocated single-isolate scratch workspaces (eliminates per-query heap GC pressure, bit-exact parity).
+  late final Float64List _hG1 = Float64List(dGeo1);
+  late final Float64List _hG2 = Float64List(dGeo2);
+  late final Float64List _cRole = Float64List(gRoleB.length);
+  late final Float64List _cRad = Float64List(gRadB.length);
+  late final Float64List _cTopo = Float64List(gTopoB.length);
+  final Float64List _wSp = Float64List(4);
+  final Float64List _tRaw = Float64List(3);
+  final Float64List _pRole = Float64List(nStations);
+  final Float64List _pRad = Float64List(nStations);
+  final Float64List _pTopo = Float64List(nStations);
+  final Uint8List _seenMask = Uint8List(nStations);
+  late final Float64List _zSetLast = Float64List(dMem);
+  late final Float64List _qProj1 = Float64List(dMem);
+  final Float64List _cx = Float64List(candTotalDim);
+  late final Float64List _cAtt = Float64List(dMem);
+  late final Float64List _hMax = Float64List(dMem);
+  late final Float64List _hMean = Float64List(dMem);
+  late final Float64List _setIn = Float64List(3 * dMem + qBehavDim);
+  late final Float64List _zSet = Float64List(dMem);
+  late final Float64List _biasSet = Float64List(dMem);
+  late final Float64List _u2 = Float64List(dMem);
+  late final Float64List _hOut = Float64List(dMem);
+  late final Float64List _gateIn = Float64List(dMem + qBehavDim + 9);
+  late final Float64List _hGt1 = Float64List(dGate);
+  final Float64List _pi = Float64List(3);
+
   List<Float32List> allWeightTensors() => [
         nodes,
         refs,
@@ -177,6 +204,7 @@ class ApexEngine {
   static void _linBias(Float64List x, Float32List w, Float32List b, Float64List out) {
     final inDim = x.length;
     final outDim = out.length;
+    final out4 = outDim & ~3;
     for (var j = 0; j < outDim; j++) {
       out[j] = b[j];
     }
@@ -184,7 +212,15 @@ class ApexEngine {
       final xi = x[i];
       if (xi == 0.0) continue;
       final off = i * outDim;
-      for (var j = 0; j < outDim; j++) {
+      var j = 0;
+      for (; j < out4; j += 4) {
+        final k = off + j;
+        out[j] += xi * w[k];
+        out[j + 1] += xi * w[k + 1];
+        out[j + 2] += xi * w[k + 2];
+        out[j + 3] += xi * w[k + 3];
+      }
+      for (; j < outDim; j++) {
         out[j] += xi * w[off + j];
       }
     }
@@ -193,11 +229,20 @@ class ApexEngine {
   static void _linAdd(Float64List x, Float32List w, Float64List out, {int rowOffset = 0, double scale = 1.0}) {
     final inDim = x.length;
     final outDim = out.length;
+    final out4 = outDim & ~3;
     for (var i = 0; i < inDim; i++) {
       final xi = x[i] * scale;
       if (xi == 0.0) continue;
       final off = (i + rowOffset) * outDim;
-      for (var j = 0; j < outDim; j++) {
+      var j = 0;
+      for (; j < out4; j += 4) {
+        final k = off + j;
+        out[j] += xi * w[k];
+        out[j + 1] += xi * w[k + 1];
+        out[j + 2] += xi * w[k + 2];
+        out[j + 3] += xi * w[k + 3];
+      }
+      for (; j < outDim; j++) {
         out[j] += xi * w[off + j];
       }
     }
@@ -965,21 +1010,21 @@ class ApexEngine {
     // =========================================================================
     // MODULE B: 4-Expert Specialized Spatial Meta-Decoder (Single Cache-Local Loop!)
     // =========================================================================
-    final hG1 = Float64List(dGeo1);
+    final hG1 = _hG1;
     _linBias(qGeo, gW1, gB1, hG1);
     for (var j = 0; j < dGeo1; j++) {
       hG1[j] = _silu(hG1[j]);
     }
-    final hG2 = Float64List(dGeo2);
+    final hG2 = _hG2;
     _linBias(hG1, gW2, gB2, hG2);
     for (var j = 0; j < dGeo2; j++) {
       hG2[j] = _silu(hG2[j]);
     }
 
-    final cRole = Float64List(gRoleB.length);
-    final cRad = Float64List(gRadB.length);
-    final cTopo = Float64List(gTopoB.length);
-    final wSp = Float64List(4);
+    final cRole = _cRole;
+    final cRad = _cRad;
+    final cTopo = _cTopo;
+    final wSp = _wSp;
     _linBias(hG2, gRoleW, gRoleB, cRole);
     _linBias(hG2, gRadW, gRadB, cRad);
     _linBias(hG2, gTopoW, gTopoB, cTopo);
@@ -992,16 +1037,16 @@ class ApexEngine {
 
     var tauSp0 = 1.0, tauSp1 = 1.0, tauSp2 = 1.0;
     if (gTauW != null && gTauB != null) {
-      final tRaw = Float64List(3);
+      final tRaw = _tRaw;
       _linBias(hG2, gTauW!, gTauB!, tRaw);
       tauSp0 = 0.50 + 1.25 * _sigmoid(tRaw[0]);
       tauSp1 = 0.50 + 1.25 * _sigmoid(tRaw[1]);
       tauSp2 = 0.50 + 1.25 * _sigmoid(tRaw[2]);
     }
 
-    final pRole = Float64List(nStations);
-    final pRad = Float64List(nStations);
-    final pTopo = Float64List(nStations);
+    final pRole = _pRole;
+    final pRad = _pRad;
+    final pTopo = _pTopo;
     final oRow = o * nStations;
     final hasHome = homeId >= 0;
     final hRow = hasHome ? homeId * nStations : 0;
@@ -1137,7 +1182,8 @@ class ApexEngine {
 
     const unifVal = 1.0 / (nStations - 1);
     final pSp = Float32List(nStations);
-    final seenMask = Uint8List(nStations);
+    final seenMask = _seenMask;
+    seenMask.fillRange(0, nStations, 0);
     for (final s in candIds) {
       seenMask[s] = 1;
     }
@@ -1161,7 +1207,8 @@ class ApexEngine {
     // MODULE A: N-Round Pre-Norm RMSNorm Competitive Set-Transformer
     // =========================================================================
     final pMemFull = Float32List(nStations);
-    final zSetLast = Float64List(dMem);
+    final zSetLast = _zSetLast;
+    zSetLast.fillRange(0, dMem, 0.0);
     var memMaxP = 0.0, memEnt = 0.0, memGap = 0.0;
 
     if (nCand > 0) {
@@ -1176,7 +1223,7 @@ class ApexEngine {
       spLpMean /= nCand;
 
       // Hoist q_behav @ m_wq1 + m_b1 outside candidate loop!
-      final qProj1 = Float64List(dMem);
+      final qProj1 = _qProj1;
       _linBias(qBehav, mWq1, mB1, qProj1);
 
       var sRevW = 0.0;
@@ -1190,7 +1237,7 @@ class ApexEngine {
       final invNewOrig = 1.0 / math.max(1.0, totFromNewOrig.toDouble());
 
       final hStates = List<Float64List>.generate(nCand, (_) => Float64List(dMem));
-      final cx = Float64List(candTotalDim);
+      final cx = _cx;
 
       for (var ci = 0; ci < nCand; ci++) {
         final sId = candIds[ci];
@@ -1290,13 +1337,13 @@ class ApexEngine {
       // Pre-Norm RMSNorm Competitive Set-Transformer Rounds
       final hnStates = List<Float64List>.generate(nCand, (_) => Float64List(dMem));
       final attScores = List<Float64List>.generate(nHeads, (_) => Float64List(nCand));
-      final cAtt = Float64List(dMem);
-      final hMax = Float64List(dMem);
-      final hMean = Float64List(dMem);
-      final setIn = Float64List(3 * dMem + qBehavDim);
-      final zSet = Float64List(dMem);
-      final biasSet = Float64List(dMem);
-      final u2 = Float64List(dMem);
+      final cAtt = _cAtt;
+      final hMax = _hMax;
+      final hMean = _hMean;
+      final setIn = _setIn;
+      final zSet = _zSet;
+      final biasSet = _biasSet;
+      final u2 = _u2;
 
       for (final layer in setLayers) {
         hMax.fillRange(0, dMem, double.negativeInfinity);
@@ -1370,7 +1417,7 @@ class ApexEngine {
         }
         tauMem = 0.40 + 1.40 * _sigmoid(rawTm);
       }
-      final hOut = Float64List(dMem);
+      final hOut = _hOut;
       final memLogits = Float64List(nCand);
       for (var ci = 0; ci < nCand; ci++) {
         _rmsNorm(hStates[ci], mOutRn, hOut);
@@ -1404,7 +1451,7 @@ class ApexEngine {
     // =========================================================================
     // MODULE C: 3-Way EPR-Disjoint Gate + Good-Turing Exploration Floor
     // =========================================================================
-    final gateIn = Float64List(dMem + qBehavDim + 9);
+    final gateIn = _gateIn;
     gateIn.setRange(0, dMem, zSetLast);
     gateIn.setRange(dMem, dMem + qBehavDim, qBehav);
     final gOff = dMem + qBehavDim;
@@ -1418,12 +1465,12 @@ class ApexEngine {
     gateIn[gOff + 7] = wSp[2];
     gateIn[gOff + 8] = wSp[3];
 
-    final hGt1 = Float64List(dGate);
+    final hGt1 = _hGt1;
     _linBias(gateIn, gtW1, gtB1, hGt1);
     for (var j = 0; j < dGate; j++) {
       hGt1[j] = _silu(hGt1[j]);
     }
-    final pi = Float64List(3);
+    final pi = _pi;
     _linBias(hGt1, gtW2, gtB2, pi);
     for (var k = 0; k < 3; k++) {
       pi[k] = _softcap(pi[k], 8.0);

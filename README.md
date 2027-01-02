@@ -1,13 +1,13 @@
-# 申通工具箱 · SH Metro Toolbox (`v2.7.0`)
+# 申通工具箱 · SH Metro Toolbox (`v2.8.0`)
 
-[![Release v2.7.0](https://img.shields.io/github/v/release/zy839971925-zyy/SH-Metro-Toolbox?label=Release&color=4F46E5)](https://github.com/zy839971925-zyy/SH-Metro-Toolbox/releases/tag/v2.7.0)
+[![Release v2.8.0](https://img.shields.io/github/v/release/zy839971925-zyy/SH-Metro-Toolbox?label=Release&color=4F46E5)](https://github.com/zy839971925-zyy/SH-Metro-Toolbox/releases/tag/v2.8.0)
 [![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20iOS-0F172A)]()
 [![Offline](https://img.shields.io/badge/Runtime-100%25%20Offline%20Dart%20AOT-059669)]()
-[![Engine](https://img.shields.io/badge/Model-AMIE--Apex%20v4%20(1.19%20MB)-7C3AED)](docs/paper/AMIE-Apex-v4-Technical-Report.md)
+[![Engine](https://img.shields.io/badge/Model-AMIE--Apex%20v4%20%2B%20Online%20RSI-7C3AED)](docs/paper/AMIE-Apex-v4-Technical-Report.md)
 
-**申通工具箱（SH Metro Toolbox）** 是一款专为上海轨道交通通勤者与轨交爱好者打造的 **100% 离线双端工具箱（Flutter Android / iOS）**。它把精确离线票价与路径规划、通勤记账与月度省钱精算、全路网足迹点亮、在役车型库打卡、零打扰自动记账，以及新一代端侧无梯度概率出行智能引擎 **AMIE-Apex v4** 融为一体——不依赖任何云端服务器，不上传任何个人乘车数据。
+**申通工具箱（SH Metro Toolbox）** 是一款专为上海轨道交通通勤者与轨交爱好者打造的 **100% 离线双端工具箱（Flutter Android / iOS）**。它把精确离线票价与路径规划、通勤记账与月度省钱精算、**全路网区间 + 单站独立打卡**、**57 款上海在役地铁深度车辆百科**、零打扰自动记账、**脱敏行程训练数据集导出**，以及端侧无梯度概率出行智能引擎 **AMIE-Apex v4 + 端侧自防护在线自进化（Online RSI）** 融为一体——不依赖任何云端服务器，不上传任何个人乘车数据。
 
-[下载 v2.7.0 正式版](https://github.com/zy839971925-zyy/SH-Metro-Toolbox/releases/tag/v2.7.0) · [arXiv 风格技术白皮书 / 论文](docs/paper/AMIE-Apex-v4-Technical-Report.md) · [AMIE-Apex v4 架构速览](docs/amie-apex.md) · [完整评测数据](docs/experiments/apex/summary.md) · [设计系统](docs/design-system.md) · [v2.7.0 更新日志](docs/releases/v2.7.0.md)
+[下载 v2.8.0 正式版](https://github.com/zy839971925-zyy/SH-Metro-Toolbox/releases/tag/v2.8.0) · [arXiv 风格技术白皮书 / 论文](docs/paper/AMIE-Apex-v4-Technical-Report.md) · [AMIE-Apex v4 架构速览](docs/amie-apex.md) · [完整评测数据](docs/experiments/apex/summary.md) · [设计系统](docs/design-system.md) · [v2.8.0 更新日志](docs/releases/v2.8.0.md)
 
 ---
 
@@ -35,9 +35,13 @@
 - **次卡跟踪与省钱方案比较**：实时记录电子计次卡余量、有效倒计时与单次折算成本，并依据用户真实历史出行分布横向对比「普通累进折扣 / 计次卡 / 联票」月度支出，避免盲目购卡。
 - **全本地 JSON 备份与迁移**：设置页可随时导出完整账本、足迹与车辆打卡数据并跨设备恢复，全程无账号、无云同步。
 
-### 3. 全路网足迹点亮与轨交迷车型库
-- **2D 全路网交互地图**：每次登记乘车自动沿真实停靠区间点亮全路网足迹，实时统计各线路覆盖率与里程碑；平板横屏自动切换左侧导航轨布局。
-- **在役车型档案与「列车再遇」计数**：完整收录上海各线在役主力车型与车厢编号识别规则，支持输入车号打卡、查看技术图鉴与累计同一列车的偶遇次数。
+### 3. 全路网足迹点亮（区间 + 单独选站打卡）与 57 款地铁深度百科
+- **区间打卡 + 单站独立打卡三入口融合（`v2.8.0` 新增）**：
+  - **线路打卡页双模式**：一键切换「区间打卡 / 单站打卡」，或在区间模式下点选任意车站于底部浮栏直接「只打卡此站」，并支持按整线批量单站打卡；
+  - **435 站独立选站快选窗 & 搜索直打**：顶部「选站打卡」弹窗支持按 24 条线筛选与拼音快搜连续点亮单个车站，搜索结果行也可 1 次点击直接打卡；
+  - **2D 全路网交互地图直打**：点击 2D 矢量拓扑图上任意车站，底部浮卡直接提供「打卡本站 / 取消单站打卡」，实时点亮节点并与完整 JSON 备份无缝同步。
+- **57 款上海地铁深度车辆百科（`v2.8.0` 全面扩充）**：完整收录上海 24 条线全部 57 款在役车型与 1,315 列车号库，每款车型均提供**车迷标签、供电受流、牵引逆变系统（西门子/阿尔斯通/庞巴迪/日立/中车时代电气）、车体尺寸与定员、车门与内饰设施、牵引启动电音与声学辨识、发展扩编历程与实拍看点**；支持直接搜索 `鼓型`、`第三轨`、`塞拉门`、`木纹`、`无线充电`、`胶轮`、`复兴号` 等技术关键词直达对应车型。
+- **脱敏行程数据集导出（`v2.8.0` 新增）**：在「设置 → 备份与同步」与「出行智能 → 控制」中支持自愿导出纯脱敏行程序列（`amie_trip_dataset_v1`，剥离金额/备注/次卡/GPS/设备标识，可选按整周匿名化日期），方便提交给开发者用于真实分布评测与下一代 AMIE 模型持续优化。
 - **26 城离线图谱（多城市实验模式，默认关闭）**：内置 26 座城市 WGS-84 离线车站坐标图谱，开启后可切换跨城车型目录与跨城记账；关闭后自动隐藏外地记录但无损保留原始数据，且上海计价与 AMIE 模型始终严格隔离，杜绝跨城污染。
 
 ### 4. 零打扰自动记账（可选授权）

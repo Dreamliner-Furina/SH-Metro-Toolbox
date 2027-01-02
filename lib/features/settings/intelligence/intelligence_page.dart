@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
@@ -288,6 +292,35 @@ class _ControlPanel extends StatelessWidget {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: Gap.x2),
+          MorphButton(
+            label: '导出脱敏行程数据集（助力模型优化）',
+            glyph: G.export,
+            tone: ButtonTone.secondary,
+            successLabel: '已导出',
+            onPressed: () async {
+              final ds = ctl.encodeModelTrainingDataset();
+              if (ds.tripCount == 0) {
+                if (context.mounted) context.toast('还没有可导出的行程记录', kind: ToastKind.info);
+                return false;
+              }
+              try {
+                final path = await FilePicker.platform.saveFile(
+                  dialogTitle: '导出模型优化行程数据集',
+                  fileName: ds.suggestedFileName,
+                  type: FileType.custom,
+                  allowedExtensions: const ['json'],
+                  bytes: Uint8List.fromList(utf8.encode(ds.json)),
+                );
+                if (path == null) return false;
+                if (context.mounted) context.toast('已导出 ${ds.tripCount} 笔脱敏行程（${ds.uniqueStations} 站）');
+                return true;
+              } catch (e) {
+                if (context.mounted) context.toast('导出失败：$e', kind: ToastKind.error);
+                return false;
+              }
+            },
           ),
           const SizedBox(height: Gap.x2),
           MorphButton(
