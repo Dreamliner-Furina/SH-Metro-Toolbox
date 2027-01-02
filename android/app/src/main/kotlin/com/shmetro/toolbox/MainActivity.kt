@@ -31,7 +31,8 @@ class MainActivity : FlutterActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         val data = intent?.data ?: return
-        if (data.scheme != "shmetro" || data.host != "auto-log") return
+        val scheme = if (packageName.endsWith(".transit")) "shmetro-transit" else "shmetro"
+        if (data.scheme != scheme || data.host != "auto-log") return
         val parts = mutableListOf<String>()
         data.getQueryParameter("origin")?.takeIf { it.isNotBlank() }?.let { parts.add("进站：$it") }
         data.getQueryParameter("dest")?.takeIf { it.isNotBlank() }?.let { parts.add("出站：$it") }

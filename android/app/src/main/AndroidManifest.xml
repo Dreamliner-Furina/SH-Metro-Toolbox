@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <application
-        android:label="申通工具箱"
+        android:label="${toolboxLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -31,12 +31,12 @@
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
-                <data android:scheme="shmetro" android:host="auto-log"/>
+                <data android:scheme="${toolboxScheme}" android:host="auto-log"/>
             </intent-filter>
         </activity>
         <service
             android:name=".MetroNotificationListener"
-            android:label="申通工具箱自动记账"
+            android:label="${toolboxLabel}自动记账"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
             android:process=":capture"
             android:stopWithTask="false"

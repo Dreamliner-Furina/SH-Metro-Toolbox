@@ -22,7 +22,11 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // Keep CI previews in a separate app sandbox, including their data and links.
+        val preview = System.getenv("SH_METRO_PREVIEW") == "1"
+        if (preview) applicationIdSuffix = ".transit"
+        manifestPlaceholders["toolboxLabel"] = if (preview) "上海地铁 · 预览" else "申通工具箱"
+        manifestPlaceholders["toolboxScheme"] = if (preview) "shmetro-transit" else "shmetro"
         applicationId = "com.shmetro.toolbox"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
