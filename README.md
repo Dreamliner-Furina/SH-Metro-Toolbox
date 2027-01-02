@@ -1,13 +1,13 @@
-# 申通工具箱 · SH Metro Toolbox (`v2.8.1`)
+# 申通工具箱 · SH Metro Toolbox (`v2.9.0`)
 
-[![Release v2.8.1](https://img.shields.io/github/v/release/zy839971925-zyy/SH-Metro-Toolbox?label=Release&color=4F46E5)](https://github.com/zy839971925-zyy/SH-Metro-Toolbox/releases/tag/v2.8.1)
+[![Release v2.9.0](https://img.shields.io/github/v/release/zy839971925-zyy/SH-Metro-Toolbox?label=Release&color=4F46E5)](https://github.com/zy839971925-zyy/SH-Metro-Toolbox/releases/tag/v2.9.0)
 [![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20iOS-0F172A)]()
 [![Offline](https://img.shields.io/badge/Runtime-100%25%20Offline%20Dart%20AOT-059669)]()
 [![Engine](https://img.shields.io/badge/Model-AMIE--Apex%20v4%20%2B%20Online%20RSI%20v2-7C3AED)](docs/paper/AMIE-Apex-v4-Technical-Report.md)
 
 **申通工具箱（SH Metro Toolbox）** 是一款专为上海轨道交通通勤者与轨交爱好者打造的 **100% 离线双端工具箱（Flutter Android / iOS）**。它把精确离线票价与路径规划、通勤记账与月度省钱精算、**全路网区间 + 单站独立打卡**、**57 款上海在役地铁深度车辆百科**、**统一权限管理中心**、零打扰自动记账、**脱敏行程训练数据集导出**，以及端侧无梯度概率出行智能引擎 **AMIE-Apex v4 + 城市语义先验 + 端侧自防护在线自进化（Online RSI v2）** 融为一体——不依赖任何云端服务器，不上传任何个人乘车数据。
 
-[下载 v2.8.1 正式版](https://github.com/zy839971925-zyy/SH-Metro-Toolbox/releases/tag/v2.8.1) · [arXiv 风格技术白皮书 / 论文](docs/paper/AMIE-Apex-v4-Technical-Report.md) · [AMIE-Apex v4 架构速览](docs/amie-apex.md) · [完整评测数据](docs/experiments/apex/summary.md) · [设计系统](docs/design-system.md) · [v2.8.1 更新日志](docs/releases/v2.8.1.md)
+[下载 v2.9.0 正式版](https://github.com/zy839971925-zyy/SH-Metro-Toolbox/releases/tag/v2.9.0) · [arXiv 风格技术白皮书 / 论文](docs/paper/AMIE-Apex-v4-Technical-Report.md) · [AMIE-Apex v4 架构速览](docs/amie-apex.md) · [完整评测数据](docs/experiments/apex/summary.md) · [设计系统](docs/design-system.md) · [v2.9.0 更新日志](docs/releases/v2.9.0.md)
 
 ---
 
@@ -15,13 +15,23 @@
 
 | 首页 · 通勤入口 | 路线与票价精算 | 全路网地图与足迹 | 在役车型与打卡 |
 |---|---|---|---|
-| ![浅色首页](docs/screens/transit/home_light.png) | ![深色票价](docs/screens/transit/fare_dark.png) | ![浅色线路](docs/screens/transit/map_light.png) | ![深色车辆](docs/screens/transit/fleet_dark.png) |
+| ![浅色首页](docs/screens/v290/home_light.png) | ![深色票价](docs/screens/transit/fare_dark.png) | ![浅色线路](docs/screens/v290/network_light.png) | ![深色车辆](docs/screens/transit/fleet_dark.png) |
 
 | 出行智能 · 推理路径 | 注意力与周期后验 | 权重显微镜（真实张量） | 对照实验与学习曲线 |
 |---|---|---|---|
 | ![推理路径](docs/screens/transit/console_graph_dark.png) | ![细节](docs/screens/transit/console_detail_light.png) | ![权重显微镜](docs/screens/transit/console_tensor_dark.png) | ![实验](docs/screens/transit/console_lab_light.png) |
 
 ---
+
+## v2.9.0 使用提示
+
+- 首页保留查路线与记账入口，家、公司、学校在「设置 → 常去地点」管理。选好出发站后，还可以直接按赶车、逛街、游玩、就医、去高校和看展筛选车站。
+- 「线路 → 路网图」可点击站名或一键放大市中心。底图是离线示意图。
+- AMIE-Apex 沿用原有权重，根据个人历史调整新站概率和近期通勤偏好。详见[新版对照回放与局限](docs/intent-290.md)。下方 v4 基准保留原评测口径。
+
+| 路网细节 | 设置 | 删除确认 |
+|---|---|---|
+| ![市中心](docs/screens/v290/center_dark.png) | ![设置](docs/screens/v290/settings_light.png) | ![滑动删除](docs/screens/v290/confirm_dark.png) |
 
 ## 核心功能深度介绍
 
@@ -41,12 +51,13 @@
   - **435 站独立选站快选窗 & 搜索直打**：顶部「选站打卡」弹窗支持按 24 条线筛选与拼音快搜连续点亮单个车站，搜索结果行也可 1 次点击直接打卡；
   - **2D 全路网交互地图直打**：点击 2D 矢量拓扑图上任意车站，底部浮卡直接提供「打卡本站 / 取消单站打卡」，实时点亮节点并与完整 JSON 备份无缝同步。
 - **57 款上海地铁深度车辆百科（`v2.8.0` 全面扩充）**：完整收录上海 24 条线全部 57 款在役车型与 1,315 列车号库，每款车型均提供**车迷标签、供电受流、牵引逆变系统（西门子/阿尔斯通/庞巴迪/日立/中车时代电气）、车体尺寸与定员、车门与内饰设施、牵引启动电音与声学辨识、发展扩编历程与实拍看点**；支持直接搜索 `鼓型`、`第三轨`、`塞拉门`、`木纹`、`无线充电`、`胶轮`、`复兴号` 等技术关键词直达对应车型。
-- **脱敏行程数据集导出（`v2.8.0` 新增）**：在「设置 → 备份与同步」与「出行智能 → 控制」中支持自愿导出纯脱敏行程序列（`amie_trip_dataset_v1`，剥离金额/备注/次卡/GPS/设备标识，可选按整周匿名化日期），方便提交给开发者用于真实分布评测与下一代 AMIE 模型持续优化。
+- **脱敏行程数据集导出（`v2.8.0` 新增）**：在「设置 → 数据与实验功能 → 本机备份与跨设备同步」与「出行智能 → 控制」中支持自愿导出纯脱敏行程序列（`amie_trip_dataset_v1`，剥离金额/备注/次卡/GPS/设备标识，可选按整周匿名化日期），方便提交给开发者用于真实分布评测与下一代 AMIE 模型持续优化。
 - **26 城离线图谱（多城市实验模式，默认关闭）**：内置 26 座城市 WGS-84 离线车站坐标图谱，开启后可切换跨城车型目录与跨城记账；关闭后自动隐藏外地记录但无损保留原始数据，且上海计价与 AMIE 模型始终严格隔离，杜绝跨城污染。
 
 ### 4. 统一权限管理中心与零打扰自动记账（可选授权）
 - **统一权限管理（`v2.8.1` 新增）**：在 **设置 → 权限管理** 一站式查看与授权前台/后台定位、Android 通知使用权、电池优化与 iOS 快捷指令自动化；初次安装默认直接开启零权限端侧 AI 模型（AMIE-Apex），并在首页提供可一键关闭的轻量引导卡提示用户按需开启自动记账与定位。
-- **通知监听 + 隧道被动定位融合**：通过独立 `:capture` 进程离线解析进出站/乘车码通知，结合地下无信号期间的被动定位推理生成「首页待确认行程横幅」，支持公交换乘双向合并去重、缺失站名按扣费反推候选线路，用户手动确认前绝不写入正式账本。
+- 在「设置 → 自动记账」开启后，Android 通过通知使用权采集支持的交通通知，iOS 通过快捷指令的「交易」自动化调用「记录轨交/公交行程」。回到应用时同步本机队列。识别依赖系统是否提供触发和站名。
+- 全自动模式会直接登记可计价且起讫明确的行程。半自动模式、缺站、定位推测或外部链接需在首页核对。多笔待确认支持前后切换，晚到的完整通知可补全同一笔金额记录。
 
 ### 5. 出行智能观测台（AMIE Observatory）
 - 在 **设置 → 出行智能** 中内置 6 阶段实时前向推理剧场，所有数值 100% 取自当次真实 Dart AOT 推理：
