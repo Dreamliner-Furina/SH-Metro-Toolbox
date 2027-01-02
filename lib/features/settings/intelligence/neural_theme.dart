@@ -157,10 +157,7 @@ abstract final class NMotion {
 // MARK: - 图标（与 prism 同一笔触：24 画板）
 
 abstract final class NG {
-  static const core = Glyph([
-    GlyphPath('M12 3 L19.8 7.5 V16.5 L12 21 L4.2 16.5 V7.5 Z'),
-    GlyphCircle(12, 12, 3, role: GlyphRole.detail),
-  ]);
+  static const core = Glyph([GlyphPath('M12 3 L19.8 7.5 V16.5 L12 21 L4.2 16.5 V7.5 Z'), GlyphCircle(12, 12, 3, role: GlyphRole.detail)]);
   static const embed = Glyph([
     GlyphCircle(6, 7, 2.2),
     GlyphCircle(18, 6, 2.2),
@@ -198,12 +195,15 @@ abstract final class NG {
   ]);
   static const play = Glyph([GlyphPath('M8 5.5 V18.5 L18.5 12 Z')]);
   static const pause = Glyph([GlyphPath('M8.5 5.5 V18.5 M15.5 5.5 V18.5', role: GlyphRole.line)]);
-  static const lock = Glyph([
-    GlyphBox(5, 10.5, 19, 20.5, 2.5),
-    GlyphPath('M8 10.5 V8 a4 4 0 0 1 8 0 V10.5', role: GlyphRole.detail),
+  static const lock = Glyph([GlyphBox(5, 10.5, 19, 20.5, 2.5), GlyphPath('M8 10.5 V8 a4 4 0 0 1 8 0 V10.5', role: GlyphRole.detail)]);
+  static const drift = Glyph([
+    GlyphPath('M3 16 C7 16 8 8 12 8 S17 16 21 16', role: GlyphRole.line),
+    GlyphPath('M17 5 L21 5 L21 9', role: GlyphRole.line),
   ]);
-  static const drift = Glyph([GlyphPath('M3 16 C7 16 8 8 12 8 S17 16 21 16', role: GlyphRole.line), GlyphPath('M17 5 L21 5 L21 9', role: GlyphRole.line)]);
-  static const curve = Glyph([GlyphPath('M4 4 V20 H20', role: GlyphRole.line), GlyphPath('M7 16 C10 15 11 8 14 9 S17 7 19 6', role: GlyphRole.detail)]);
+  static const curve = Glyph([
+    GlyphPath('M4 4 V20 H20', role: GlyphRole.line),
+    GlyphPath('M7 16 C10 15 11 8 14 9 S17 7 19 6', role: GlyphRole.detail),
+  ]);
   static const network = Glyph([
     GlyphCircle(12, 12, 8.5, role: GlyphRole.detail),
     GlyphPath('M12 3.5 V20.5 M3.5 12 H20.5'),
@@ -218,7 +218,10 @@ abstract final class NG {
   ]);
   static const chip = Glyph([
     GlyphBox(6.5, 6.5, 17.5, 17.5, 2),
-    GlyphPath('M9.5 3 V6.5 M14.5 3 V6.5 M9.5 17.5 V21 M14.5 17.5 V21 M3 9.5 H6.5 M3 14.5 H6.5 M17.5 9.5 H21 M17.5 14.5 H21', role: GlyphRole.line),
+    GlyphPath(
+      'M9.5 3 V6.5 M14.5 3 V6.5 M9.5 17.5 V21 M14.5 17.5 V21 M3 9.5 H6.5 M3 14.5 H6.5 M17.5 9.5 H21 M17.5 14.5 H21',
+      role: GlyphRole.line,
+    ),
   ]);
   static const bypass = Glyph([GlyphPath('M4 17 H8 C11 17 11 7 14 7 H20 M17 4 L20 7 L17 10', role: GlyphRole.line)]);
 }
@@ -246,13 +249,7 @@ TextStyle din(double size, Color color, {FontWeight weight = FontWeight.w700, do
 
 /// 瓷面 / 石墨面的仪器面板：连续曲率圆角、发丝描边、顶部受光、可选刻度网格。
 class InstrumentPanel extends StatelessWidget {
-  const InstrumentPanel({
-    super.key,
-    required this.child,
-    this.padding = const EdgeInsets.all(Gap.x4),
-    this.grid = false,
-    this.accent,
-  });
+  const InstrumentPanel({super.key, required this.child, this.padding = const EdgeInsets.all(Gap.x4), this.grid = false, this.accent});
 
   final Widget child;
   final EdgeInsets padding;
@@ -265,17 +262,19 @@ class InstrumentPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.np;
     const r = Radii.card;
-    return PanelEntrance(child: DecoratedBox(
-      decoration: ShapeDecoration(shape: squircle(r), shadows: p.shadow),
-      child: ClipPath(
-        clipper: ShapeBorderClipper(shape: squircle(r)),
-        child: CustomPaint(
-          painter: _PanelPainter(p, grid: grid, accent: accent),
-          foregroundPainter: _PanelEdgePainter(p, accent),
-          child: Padding(padding: padding, child: child),
+    return PanelEntrance(
+      child: DecoratedBox(
+        decoration: ShapeDecoration(shape: squircle(r), shadows: p.shadow),
+        child: ClipPath(
+          clipper: ShapeBorderClipper(shape: squircle(r)),
+          child: CustomPaint(
+            painter: _PanelPainter(p, grid: grid, accent: accent),
+            foregroundPainter: _PanelEdgePainter(p, accent),
+            child: Padding(padding: padding, child: child),
+          ),
         ),
       ),
-    ));
+    );
   }
 }
 
@@ -288,22 +287,17 @@ class _PanelPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = ui.Gradient.linear(rect.topCenter, rect.bottomCenter, [p.stageTop, p.stageBottom]),
-    );
+    canvas.drawRect(rect, Paint()..shader = ui.Gradient.linear(rect.topCenter, rect.bottomCenter, [p.stageTop, p.stageBottom]));
     if (accent != null) {
       // 右上角一缕色温，像仪器指示灯照在面板上。
       canvas.drawCircle(
         Offset(size.width * .92, -size.height * .05),
         size.width * .62,
         Paint()
-          ..shader = ui.Gradient.radial(
-            Offset(size.width * .92, -size.height * .05),
-            size.width * .62,
-            [accent!.glow.withValues(alpha: p.isDark ? .10 : .06), accent!.glow.withValues(alpha: 0)],
-          ),
+          ..shader = ui.Gradient.radial(Offset(size.width * .92, -size.height * .05), size.width * .62, [
+            accent!.glow.withValues(alpha: p.isDark ? .10 : .06),
+            accent!.glow.withValues(alpha: 0),
+          ]),
       );
     }
     if (grid) paintFadedGrid(canvas, size, p, step: 16);
@@ -398,10 +392,7 @@ class PanelHeading extends StatelessWidget {
           width: 28,
           height: 28,
           alignment: Alignment.center,
-          decoration: ShapeDecoration(
-            shape: squircle(9),
-            color: signal.soft(p, 1.1),
-          ),
+          decoration: ShapeDecoration(shape: squircle(9), color: signal.soft(p, 1.1)),
           child: GlyphIcon(glyph, size: 16, color: signal.line),
         ),
         const SizedBox(width: Gap.x2 + 2),
@@ -434,16 +425,15 @@ class ReadoutChip extends StatelessWidget {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: dense ? 7 : 9, vertical: dense ? 3 : 4.5),
       decoration: ShapeDecoration(
-        shape: StadiumBorder(side: BorderSide(color: signal.glow.withValues(alpha: p.isDark ? .30 : .26), width: .6)),
+        shape: StadiumBorder(
+          side: BorderSide(color: signal.glow.withValues(alpha: p.isDark ? .30 : .26), width: .6),
+        ),
         color: signal.soft(p, .8),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (glyph != null) ...[
-            GlyphIcon(glyph!, size: dense ? 11 : 12.5, color: signal.line),
-            SizedBox(width: dense ? 3 : 4),
-          ],
+          if (glyph != null) ...[GlyphIcon(glyph!, size: dense ? 11 : 12.5, color: signal.line), SizedBox(width: dense ? 3 : 4)],
           Text(text, style: din(dense ? 10.5 : 11.5, signal.line, ls: .3)),
         ],
       ),
@@ -544,25 +534,17 @@ class TweenNumber extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SpringValue(
-        value: value,
-        from: 0,
-        spring: spring ?? NSpring.gauge,
-        builder: (_, v, _) => Text(format(v), style: style, textAlign: textAlign, maxLines: 1, overflow: TextOverflow.fade, softWrap: false),
-      );
+    value: value,
+    from: 0,
+    spring: spring ?? NSpring.gauge,
+    builder: (_, v, _) => Text(format(v), style: style, textAlign: textAlign, maxLines: 1, overflow: TextOverflow.fade, softWrap: false),
+  );
 }
 
 // MARK: - 环形量规
 
 class RingGauge extends StatelessWidget {
-  const RingGauge({
-    super.key,
-    required this.value,
-    required this.signal,
-    this.size = 64,
-    this.stroke = 5,
-    this.marker,
-    this.child,
-  });
+  const RingGauge({super.key, required this.value, required this.signal, this.size = 64, this.stroke = 5, this.marker, this.child});
 
   final double value; // 0..1
   final Signal signal;
@@ -627,9 +609,15 @@ class _RingPainter extends CustomPainter {
     );
     if (v > 0.001) {
       final sweep = math.min(_sweep * v, math.pi * 1.98);
-      canvas.drawArc(rect, _start, sweep, false, p.glowPaint(s.glow, stroke * .9, .5)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke);
+      canvas.drawArc(
+        rect,
+        _start,
+        sweep,
+        false,
+        p.glowPaint(s.glow, stroke * .9, .5)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke,
+      );
       canvas.drawArc(
         rect,
         _start,
@@ -701,17 +689,18 @@ class _SparkPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (values.length < 2) {
-      canvas.drawLine(Offset(0, size.height / 2), Offset(size.width, size.height / 2), Paint()
-        ..color = p.gridStrong
-        ..strokeWidth = 1);
+      canvas.drawLine(
+        Offset(0, size.height / 2),
+        Offset(size.width, size.height / 2),
+        Paint()
+          ..color = p.gridStrong
+          ..strokeWidth = 1,
+      );
       return;
     }
     final lo = values.reduce(math.min), hi = values.reduce(math.max);
     final span = math.max(1e-9, hi - lo);
-    Offset at(int i) => Offset(
-          size.width * i / (values.length - 1),
-          size.height - 3 - (size.height - 6) * ((values[i] - lo) / span),
-        );
+    Offset at(int i) => Offset(size.width * i / (values.length - 1), size.height - 3 - (size.height - 6) * ((values[i] - lo) / span));
     final path = Path()..moveTo(at(0).dx, at(0).dy);
     for (var i = 1; i < values.length; i++) {
       final a = at(i - 1), b = at(i);
@@ -727,13 +716,19 @@ class _SparkPainter extends CustomPainter {
     canvas.drawPath(
       fill,
       Paint()
-        ..shader = ui.Gradient.linear(Offset.zero, Offset(0, size.height), [s.glow.withValues(alpha: p.isDark ? .28 : .16), s.glow.withValues(alpha: 0)]),
+        ..shader = ui.Gradient.linear(Offset.zero, Offset(0, size.height), [
+          s.glow.withValues(alpha: p.isDark ? .28 : .16),
+          s.glow.withValues(alpha: 0),
+        ]),
     );
-    canvas.drawPath(path, Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
-      ..strokeJoin = StrokeJoin.round
-      ..color = p.isDark ? s.glow : s.line);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5
+        ..strokeJoin = StrokeJoin.round
+        ..color = p.isDark ? s.glow : s.line,
+    );
     canvas.restore();
     final end = at(((values.length - 1) * t).round());
     canvas.drawCircle(end, 4.5, p.glowPaint(s.glow, 4, .7));
@@ -927,11 +922,8 @@ class _SpringValueState extends State<SpringValue> with SingleTickerProviderStat
   }
 
   @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-        animation: _c,
-        builder: (context, child) => widget.builder(context, _c.value, child),
-        child: widget.child,
-      );
+  Widget build(BuildContext context) =>
+      AnimatedBuilder(animation: _c, builder: (context, child) => widget.builder(context, _c.value, child), child: widget.child);
 }
 
 // MARK: - 面板入场
@@ -972,20 +964,20 @@ class _PanelEntranceState extends State<PanelEntrance> with SingleTickerProvider
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: _c,
-        builder: (_, child) {
-          final v = _c.value;
-          // Keep the wrapper tree stable so descendants retain their controllers.
-          return Opacity(
-            opacity: (v / .6).clamp(0.0, 1.0),
-            child: Transform.translate(
-              offset: Offset(0, 28 * (1 - v)),
-              child: Transform.scale(scale: .96 + .04 * v, alignment: Alignment.topCenter, child: child),
-            ),
-          );
-        },
-        child: widget.child,
+    animation: _c,
+    builder: (_, child) {
+      final v = _c.value;
+      // Keep the wrapper tree stable so descendants retain their controllers.
+      return Opacity(
+        opacity: (v / .6).clamp(0.0, 1.0),
+        child: Transform.translate(
+          offset: Offset(0, 28 * (1 - v)),
+          child: Transform.scale(scale: .96 + .04 * v, alignment: Alignment.topCenter, child: child),
+        ),
       );
+    },
+    child: widget.child,
+  );
 }
 
 // MARK: - HUD 刻度框
@@ -1035,7 +1027,10 @@ class HudFramePainter extends CustomPainter {
     void micro(String s, Offset at, {bool right = false, Color? color}) {
       if (s.isEmpty) return;
       final tp = TextPainter(
-        text: TextSpan(text: s, style: AppText.num(8.2, weight: FontWeight.w600).copyWith(color: color ?? p.ink3, letterSpacing: .9)),
+        text: TextSpan(
+          text: s,
+          style: AppText.num(8.2, weight: FontWeight.w600).copyWith(color: color ?? p.ink3, letterSpacing: .9),
+        ),
         textDirection: TextDirection.ltr,
       )..layout();
       tp.paint(canvas, Offset(right ? at.dx - tp.width : at.dx, at.dy));
@@ -1053,17 +1048,25 @@ class HudFramePainter extends CustomPainter {
         Rect.fromLTWH(0, y - 26, w, 26),
         Paint()
           ..blendMode = p.glowBlend
-          ..shader = ui.Gradient.linear(Offset(0, y - 26), Offset(0, y), [accent.glow.withValues(alpha: 0), accent.glow.withValues(alpha: (p.isDark ? .16 : .10) * fade)]),
+          ..shader = ui.Gradient.linear(Offset(0, y - 26), Offset(0, y), [
+            accent.glow.withValues(alpha: 0),
+            accent.glow.withValues(alpha: (p.isDark ? .16 : .10) * fade),
+          ]),
       );
-      canvas.drawLine(Offset(0, y), Offset(w, y), Paint()
-        ..strokeWidth = 1
-        ..blendMode = p.glowBlend
-        ..color = accent.glow.withValues(alpha: (p.isDark ? .75 : .5) * fade));
+      canvas.drawLine(
+        Offset(0, y),
+        Offset(w, y),
+        Paint()
+          ..strokeWidth = 1
+          ..blendMode = p.glowBlend
+          ..color = accent.glow.withValues(alpha: (p.isDark ? .75 : .5) * fade),
+      );
     }
   }
 
   @override
-  bool shouldRepaint(HudFramePainter o) => o.scan != scan || o.tl != tl || o.tr != tr || o.bl != bl || o.br != br || o.p != p || o.accent != accent;
+  bool shouldRepaint(HudFramePainter o) =>
+      o.scan != scan || o.tl != tl || o.tr != tr || o.bl != bl || o.br != br || o.p != p || o.accent != accent;
 }
 
 // MARK: - 遥测跑马灯
@@ -1147,11 +1150,17 @@ class _TickerPainter extends CustomPainter {
     var total = 0.0;
     for (final it in items) {
       final k = TextPainter(
-        text: TextSpan(text: it.key, style: AppText.num(9, weight: FontWeight.w600).copyWith(color: p.ink3, letterSpacing: 1)),
+        text: TextSpan(
+          text: it.key,
+          style: AppText.num(9, weight: FontWeight.w600).copyWith(color: p.ink3, letterSpacing: 1),
+        ),
         textDirection: TextDirection.ltr,
       )..layout();
       final v = TextPainter(
-        text: TextSpan(text: it.value, style: AppText.num(11.5).copyWith(color: it.signal.line)),
+        text: TextSpan(
+          text: it.value,
+          style: AppText.num(11.5).copyWith(color: it.signal.line),
+        ),
         textDirection: TextDirection.ltr,
       )..layout();
       painters.add((k, v, it.signal));
@@ -1234,12 +1243,12 @@ class _DecodeTextState extends State<DecodeText> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: _c,
-        builder: (_, _) {
-          final t = _c.isAnimating ? _c.value : 1.0;
-          return Text(_frame(t), style: widget.style, maxLines: 1, overflow: TextOverflow.ellipsis);
-        },
-      );
+    animation: _c,
+    builder: (_, _) {
+      final t = _c.isAnimating ? _c.value : 1.0;
+      return Text(_frame(t), style: widget.style, maxLines: 1, overflow: TextOverflow.ellipsis);
+    },
+  );
 }
 
 // MARK: - 权重纹理

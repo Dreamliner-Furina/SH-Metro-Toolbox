@@ -216,19 +216,30 @@ class _StationPickerState extends State<_StationPicker> {
               selected: {?_line},
               onTap: (id) => _change(() => _line = _line == id ? null : id),
             ),
-            if (!widget.isOrigin && widget.origin != null && widget.purpose == PickContext.fare &&
+            if (!widget.isOrigin &&
+                widget.origin != null &&
+                widget.purpose == PickContext.fare &&
                 (_intent != null || (_q.isEmpty && MediaQuery.viewInsetsOf(context).bottom == 0)))
-              SizedBox(height: Gap.hit, child: ListView(
-                scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: Gap.page),
-                children: [
-                  for (final e in _purposes.entries)
-                    Padding(padding: const EdgeInsets.only(right: Gap.x2), child: Center(child: PillButton(
-                      label: _intent == e.key ? '${e.value} ×' : e.value,
-                      tone: _intent == e.key ? ButtonTone.primary : ButtonTone.secondary,
-                      onTap: () => _change(() => _intent = _intent == e.key ? null : e.key),
-                    ))),
-                ],
-              )),
+              SizedBox(
+                height: Gap.hit,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: Gap.page),
+                  children: [
+                    for (final e in _purposes.entries)
+                      Padding(
+                        padding: const EdgeInsets.only(right: Gap.x2),
+                        child: Center(
+                          child: PillButton(
+                            label: _intent == e.key ? '${e.value} ×' : e.value,
+                            tone: _intent == e.key ? ButtonTone.primary : ButtonTone.secondary,
+                            onTap: () => _change(() => _intent = _intent == e.key ? null : e.key),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             Expanded(
               child: results.isEmpty
                   ? Center(

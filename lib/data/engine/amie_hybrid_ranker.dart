@@ -270,16 +270,7 @@ class AmieHybridRanker {
     final decoder = neural.weights.transit;
     final stats = decoder == null ? null : Float32List(7 * raw.length);
     final phase =
-        neural.weights.residual?.predict(
-          raw,
-          history,
-          id,
-          now,
-          neural.nameToId,
-          neural.lineMasks,
-          phaseTrace: phaseTrace,
-          buffer: stats,
-        ) ??
+        neural.weights.residual?.predict(raw, history, id, now, neural.nameToId, neural.lineMasks, phaseTrace: phaseTrace, buffer: stats) ??
         raw;
     if (decoder == null) return phase;
     final standalone = components == null ? null : Float32List(phase.length);
@@ -337,7 +328,9 @@ class AmieHybridRanker {
           final apexTimer = Stopwatch()..start();
           final aRes = apexEngine.predict(past, fromId, trip.time, neural.nameToId, neural.lineMasks);
           finalProbs = onlineRsiActive ? _applyOnlineRsi(aRes.probs, fast.pFast, fromId) : aRes.probs;
-          final visited = <String>{for(final t in past) ...[t.from,t.to]};
+          final visited = <String>{
+            for (final t in past) ...[t.from, t.to],
+          };
           final estimate = _calibrate(finalProbs, past, fromId, trip.time, visited);
           finalProbs = estimate.probabilities;
           apexTimer.stop();
@@ -476,13 +469,34 @@ class AmieHybridRanker {
     return [for (final i in ord) neural.stationNames[ids[i]]];
   }
 
-  IntentEstimate _calibrate(Float32List prior, List<Trip> history, int origin, int now, Set<String> visited,
-      {bool stale = false, Map<String, double> affinity = const {}}) {
+  IntentEstimate _calibrate(
+    Float32List prior,
+    List<Trip> history,
+    int origin,
+    int now,
+    Set<String> visited, {
+    bool stale = false,
+    Map<String, double> affinity = const {},
+  }) {
     final semantic = ShanghaiStationSemantics.modulateExploration(
-      probs: prior, stationNames: neural.stationNames, originId: origin, nowMs: now, visitedStations: visited,
-      isColdStart: history.length < 4, longTermKindAffinity: affinity);
-    return _intent.estimate(prior: semantic, names: neural.stationNames, masks: neural.lineMasks,
-      origin: origin, history: history, visited: visited, now: now, useOffsets: !stale);
+      probs: prior,
+      stationNames: neural.stationNames,
+      originId: origin,
+      nowMs: now,
+      visitedStations: visited,
+      isColdStart: history.length < 4,
+      longTermKindAffinity: affinity,
+    );
+    return _intent.estimate(
+      prior: semantic,
+      names: neural.stationNames,
+      masks: neural.lineMasks,
+      origin: origin,
+      history: history,
+      visited: visited,
+      now: now,
+      useOffsets: !stale,
+    );
   }
 
   /// Dynamic-routed observable prediction for both UI recommendation and AMIE Observatory.
@@ -622,15 +636,7 @@ class AmieHybridRanker {
 
     if (apexEngine != null && originId != null) {
       final contextTimer = Stopwatch()..start();
-      final aRes = apexEngine.predict(
-        recent,
-        originId,
-        nowMs,
-        neural.nameToId,
-        neural.lineMasks,
-        phaseTrace: phase,
-        transitTrace: transit,
-      );
+      final aRes = apexEngine.predict(recent, originId, nowMs, neural.nameToId, neural.lineMasks, phaseTrace: phase, transitTrace: transit);
       final useRsi = !historyStale && onlineRsiActive;
       final baseFused = useRsi ? _applyOnlineRsi(aRes.probs, fast.pFast, originId) : aRes.probs;
       intent = _calibrate(baseFused, recent, originId, nowMs, visited, stale: historyStale, affinity: longTermKindAffinity);
@@ -652,8 +658,8 @@ class AmieHybridRanker {
         routeReason = recent.isEmpty
             ? '零历史冷启动（N=0），AMIE-Apex 空间元解码${ctxTag == null ? '' : ' · $ctxTag'}'
             : (useRsi
-                ? 'AMIE-Apex + 端侧自进化校准（β=${onlineBeta.toStringAsFixed(2)}，ΔNLL −${onlineRsiNllGain.toStringAsFixed(3)}）'
-                : 'AMIE-Apex 周期 BMA + 变点检测 + 竞争 Set-Transformer${ctxTag == null ? '' : ' · $ctxTag'}');
+                  ? 'AMIE-Apex + 端侧自进化校准（β=${onlineBeta.toStringAsFixed(2)}，ΔNLL −${onlineRsiNllGain.toStringAsFixed(3)}）'
+                  : 'AMIE-Apex 周期 BMA + 变点检测 + 竞争 Set-Transformer${ctxTag == null ? '' : ' · $ctxTag'}');
       }
     } else {
       if (canFastExit) {
@@ -726,35 +732,44 @@ class AmieHybridRanker {
     }
 
     if (intent != null) {
-      routeReason += ' · 同时段 ${intent.support} 天 · 新站概率 ${(intent.novelMass*100).toStringAsFixed(1)}%';
+      routeReason += ' · 同时段 ${intent.support} 天 · 新站概率 ${(intent.novelMass * 100).toStringAsFixed(1)}%';
       final shifted = intent.shifted;
-      if (shifted != null && !historyStale && routePath != AmieComputePath.ruleFallback && !utility.abstained &&
-          topNames.firstOrNull == shifted && !base.values.any((e)=>e.priority >= 100)) {
-        final peak = finalScores.values.fold<double>(0, (v,c)=>math.max(v,c.score));
-        finalScores[shifted] = (score: peak + .01, reason:'近期通勤变化',priority:89);
+      if (shifted != null &&
+          !historyStale &&
+          routePath != AmieComputePath.ruleFallback &&
+          !utility.abstained &&
+          topNames.firstOrNull == shifted &&
+          !base.values.any((e) => e.priority >= 100)) {
+        final peak = finalScores.values.fold<double>(0, (v, c) => math.max(v, c.score));
+        finalScores[shifted] = (score: peak + .01, reason: '近期通勤变化', priority: 89);
       }
       // Keep an exploration slot when the binary posterior supports novelty
       // but the mass is split across hundreds of individual stations.
       if (intent.novelMass >= .12 && routePath != AmieComputePath.ruleFallback) {
         final order = stationOrder(finalScores);
-        final freeSlots = math.max(0, 5-order.length);
-        final reserve = intent.novelMass > .55 && !order.take(5).any((s)=>!visited.contains(s));
+        final freeSlots = math.max(0, 5 - order.length);
+        final reserve = intent.novelMass > .55 && !order.take(5).any((s) => !visited.contains(s));
         final slots = math.max(freeSlots, reserve ? 1 : 0);
-        if (slots>0) {
+        if (slots > 0) {
           final pool = <String>[];
-          for (final (id,p) in fused.indexed) {
+          for (final (id, p) in fused.indexed) {
             final name = neural.stationNames[id];
             if (p <= 0 || visited.contains(name) || finalScores.containsKey(name) || id == originId) continue;
             var at = 0;
-            while (at < pool.length && fused[neural.nameToId[pool[at]]!] >= p) { at++; }
+            while (at < pool.length && fused[neural.nameToId[pool[at]]!] >= p) {
+              at++;
+            }
             if (at >= slots) continue;
-            pool.insert(at,name);
-            if (pool.length>slots) pool.removeLast();
+            pool.insert(at, name);
+            if (pool.length > slots) pool.removeLast();
           }
-          var score = order.isEmpty ? 3.5 : freeSlots>0 ? math.min(3.5,finalScores[order.last]!.score*.95)
-            : math.min(finalScores[order[4]]!.score + .001, finalScores[order.first]!.score*.95);
+          var score = order.isEmpty
+              ? 3.5
+              : freeSlots > 0
+              ? math.min(3.5, finalScores[order.last]!.score * .95)
+              : math.min(finalScores[order[4]]!.score + .001, finalScores[order.first]!.score * .95);
           for (final name in pool) {
-            finalScores[name] = (score: score, reason:'新站候选',priority:36);
+            finalScores[name] = (score: score, reason: '新站候选', priority: 36);
             score *= .88;
           }
         }
@@ -976,10 +991,7 @@ class AmieHybridRanker {
     'driftEvents': bayes.driftEvents,
     'fastExitRate': double.parse(fastExitRate.toStringAsFixed(4)),
     'abstainRate': double.parse(abstainRate.toStringAsFixed(4)),
-    'expertWeights': {
-      'bayesEpisodic': double.parse(wBayes.toStringAsFixed(4)),
-      'amieNeural': double.parse(wNeural.toStringAsFixed(4)),
-    },
+    'expertWeights': {'bayesEpisodic': double.parse(wBayes.toStringAsFixed(4)), 'amieNeural': double.parse(wNeural.toStringAsFixed(4))},
     'zUserNorm': double.parse(lastZUserNorm.toStringAsFixed(4)),
     'cumulativeUtility': double.parse(cumulativeUtility.toStringAsFixed(2)),
   };

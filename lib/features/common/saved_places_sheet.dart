@@ -13,10 +13,7 @@ import '../../widgets/core.dart';
 import '../../widgets/page.dart';
 import 'station_picker.dart';
 
-Future<void> openSavedPlacesSheet(BuildContext context) => openSheet<void>(
-  context,
-  (_) => const _SavedPlacesSheet(),
-);
+Future<void> openSavedPlacesSheet(BuildContext context) => openSheet<void>(context, (_) => const _SavedPlacesSheet());
 
 Glyph glyphForSavedPlace(SavedPlaceKind kind) => switch (kind) {
   SavedPlaceKind.home => G.home,
@@ -43,11 +40,7 @@ class _SavedPlacesSheetState extends State<_SavedPlacesSheet> {
 
   Future<void> _pickForKind(BuildContext context, SavedPlaceKind kind, {String? existingStation}) async {
     final ctl = ToolboxScope.read(context);
-    final chosen = await pickStation(
-      context,
-      title: '选择「${kind.defaultLabel}」附近地铁站',
-      current: existingStation,
-    );
+    final chosen = await pickStation(context, title: '选择「${kind.defaultLabel}」附近地铁站', current: existingStation);
     if (chosen == null || !context.mounted) return;
     ctl.setSavedPlace(kind: kind, stationName: chosen);
     context.toast('已将「${kind.defaultLabel}」设为 $chosen');
@@ -79,10 +72,7 @@ class _SavedPlacesSheetState extends State<_SavedPlacesSheet> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              '常去地点只在本机保存。选站时会结合出发站和时段推荐，可随时修改或移除。',
-              style: AppText.footnote.copyWith(color: c.label2, height: 1.45),
-            ),
+            Text('常去地点只在本机保存。选站时会结合出发站和时段推荐，可随时修改或移除。', style: AppText.footnote.copyWith(color: c.label2, height: 1.45)),
             const SizedBox(height: Gap.x3),
             for (final kind in const [SavedPlaceKind.home, SavedPlaceKind.work, SavedPlaceKind.school]) ...[
               () {
@@ -107,9 +97,7 @@ class _SavedPlacesSheetState extends State<_SavedPlacesSheet> {
                               Text(kind.defaultLabel, style: AppText.bodyStrong.copyWith(color: c.label)),
                               const SizedBox(height: 2),
                               Text(
-                                cur == null
-                                    ? '未设置 · 点右侧选站'
-                                    : (sem == null ? cur.stationName : '${cur.stationName} · ${sem.badgeText}'),
+                                cur == null ? '未设置 · 点右侧选站' : (sem == null ? cur.stationName : '${cur.stationName} · ${sem.badgeText}'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: AppText.footnote.copyWith(color: cur == null ? c.label3 : c.accentText),
@@ -118,11 +106,7 @@ class _SavedPlacesSheetState extends State<_SavedPlacesSheet> {
                           ),
                         ),
                         if (cur != null) ...[
-                          PillButton(
-                            label: '清除',
-                            tone: ButtonTone.secondary,
-                            onTap: () => ctl.removeSavedPlace(cur.id),
-                          ),
+                          PillButton(label: '清除', tone: ButtonTone.secondary, onTap: () => ctl.removeSavedPlace(cur.id)),
                           const SizedBox(width: 6),
                         ],
                         PillButton(
@@ -147,12 +131,7 @@ class _SavedPlacesSheetState extends State<_SavedPlacesSheet> {
                         child: InputBox(controller: _customLabel, hint: '标签名，如「父母家」「健身房」「图书馆」'),
                       ),
                       const SizedBox(width: Gap.x2),
-                      PillButton(
-                        label: '选站添加',
-                        glyph: G.plus,
-                        tone: ButtonTone.primary,
-                        onTap: () => _addCustom(context),
-                      ),
+                      PillButton(label: '选站添加', glyph: G.plus, tone: ButtonTone.primary, onTap: () => _addCustom(context)),
                     ],
                   ),
                   if (customs.isNotEmpty) ...[
@@ -170,7 +149,10 @@ class _SavedPlacesSheetState extends State<_SavedPlacesSheet> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(item.label, style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w600)),
+                                  Text(
+                                    item.label,
+                                    style: AppText.subhead.copyWith(color: c.label, fontWeight: FontWeight.w600),
+                                  ),
                                   Text(
                                     () {
                                       final sem = ShanghaiStationSemantics.of(item.stationName);
@@ -183,11 +165,7 @@ class _SavedPlacesSheetState extends State<_SavedPlacesSheet> {
                                 ],
                               ),
                             ),
-                            PillButton(
-                              label: '删除',
-                              tone: ButtonTone.secondary,
-                              onTap: () => ctl.removeSavedPlace(item.id),
-                            ),
+                            PillButton(label: '删除', tone: ButtonTone.secondary, onTap: () => ctl.removeSavedPlace(item.id)),
                           ],
                         ),
                       ),

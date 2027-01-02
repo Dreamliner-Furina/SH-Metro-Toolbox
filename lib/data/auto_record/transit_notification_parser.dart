@@ -118,8 +118,11 @@ class TransitNotificationParser {
   static final _explicitDest = RegExp(r'(?:出站|终点|到达|下车|到|至)[\s:：]*([^\s,，。；;→\-—]{2,14})');
 
   ParsedTransitEvent parse(AutoCaptureRawEvent raw) {
-    final validFix = raw.lat != null && raw.lon != null &&
-        raw.lat!.abs() <= 90 && raw.lon!.abs() <= 180 &&
+    final validFix =
+        raw.lat != null &&
+        raw.lon != null &&
+        raw.lat!.abs() <= 90 &&
+        raw.lon!.abs() <= 180 &&
         (raw.accuracy == null || (raw.accuracy! > 0 && raw.accuracy! <= 550));
     if (raw.isLocationPing && validFix) {
       final near = atlas.nearestStation(raw.lat!, raw.lon!, maxDistanceMeters: 550.0);
@@ -142,7 +145,8 @@ class TransitNotificationParser {
     if (normalized.isEmpty) {
       return ParsedTransitEvent(kind: ParsedTransitKind.ignored, timestamp: raw.timestamp, sourcePackage: raw.packageName);
     }
-    if (RegExp(r'(?:支付|扣款|交易|进站|入站|出站|刷卡)\s*(?:失败|取消|异常|未完成)|退款|退票|撤销|余额不足|未扣款|待支付|待扣款|待付款|未出站|请出站|预计扣款|预计支付|预估车费|预计票价|行程规划|路线推荐').hasMatch(normalized)) {
+    if (RegExp(r'(?:支付|扣款|交易|进站|入站|出站|刷卡)\s*(?:失败|取消|异常|未完成)|退款|退票|撤销|余额不足|未扣款|待支付|待扣款|待付款|未出站|请出站|预计扣款|预计支付|预估车费|预计票价|行程规划|路线推荐')
+        .hasMatch(normalized)) {
       return ParsedTransitEvent(kind: ParsedTransitKind.ignored, timestamp: raw.timestamp, sourcePackage: raw.packageName);
     }
     final summary = normalized.length > 110 ? '${normalized.substring(0, 110)}…' : normalized;
@@ -157,9 +161,7 @@ class TransitNotificationParser {
     final effectiveCity = preferredCity ?? matchedCity ?? 'SH';
 
     // 若附带经纬度但通知缺站名，尝试用瞬时网络定位补出当前站（650m 内）
-    final nearby = validFix
-        ? atlas.nearestStation(raw.lat!, raw.lon!, maxDistanceMeters: 650.0, preferredCityId: preferredCity)
-        : null;
+    final nearby = validFix ? atlas.nearestStation(raw.lat!, raw.lon!, maxDistanceMeters: 650.0, preferredCityId: preferredCity) : null;
 
     final nearFromLoc = nearby?.city.id == effectiveCity ? nearby : null;
     final isBus = _busRouteCue.hasMatch(normalized) && !normalized.contains('地铁') && !normalized.contains('出站');
@@ -171,7 +173,7 @@ class TransitNotificationParser {
       return ParsedTransitEvent(kind: ParsedTransitKind.ignored, timestamp: raw.timestamp);
     }
     // Route alerts, suggested trips and incomplete entry messages are not payments.
-    if (stations.length >= 2 && !isBus && hasExit && (!hasEntry || amount != null || normalized.contains('出站'))) {
+    if (stations.length >= 2 && !isBus && (hasExit || amount != null) && (!hasEntry || amount != null || explicitExit)) {
       var origin = stations[0];
       var dest = stations.last;
       final labeled = _resolveLabeledPair(normalized, matchedCity ?? effectiveCity);
@@ -180,8 +182,14 @@ class TransitNotificationParser {
         dest = labeled.$2;
       }
       if (labeled == null && stations.toSet().length > 2) {
-        return ParsedTransitEvent(kind: ParsedTransitKind.metroExit, timestamp: raw.timestamp,
-          cityId: effectiveCity, deductedAmount: amount, sourcePackage: raw.packageName, rawSummary: summary);
+        return ParsedTransitEvent(
+          kind: ParsedTransitKind.metroExit,
+          timestamp: raw.timestamp,
+          cityId: effectiveCity,
+          deductedAmount: amount,
+          sourcePackage: raw.packageName,
+          rawSummary: summary,
+        );
       }
       if (origin != dest) {
         return ParsedTransitEvent(
@@ -229,8 +237,15 @@ class TransitNotificationParser {
     }
 
     if (hasEntry && !explicitExit && stations.length == 1 && amount != null) {
-      return ParsedTransitEvent(kind: ParsedTransitKind.metroExit, timestamp: raw.timestamp, cityId: effectiveCity,
-        originName: stations.first, deductedAmount: amount, sourcePackage: raw.packageName, rawSummary: summary);
+      return ParsedTransitEvent(
+        kind: ParsedTransitKind.metroExit,
+        timestamp: raw.timestamp,
+        cityId: effectiveCity,
+        originName: stations.first,
+        deductedAmount: amount,
+        sourcePackage: raw.packageName,
+        rawSummary: summary,
+      );
     }
 
     // 4) 出站仅含 1 个地铁站名 + 扣款/出站词

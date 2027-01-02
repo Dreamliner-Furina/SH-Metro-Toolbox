@@ -95,8 +95,10 @@ class _HomePageState extends State<HomePage> {
         final best = choices.firstOrNull;
         // Leave close calls in the picker. Never surface a saved place name,
         // a generic hub, or an exploratory guess on the home screen.
-        if (best != null && !d.savedPlaces.any((p) => p.stationName == best.stationName) &&
-            best.score >= 4 && (choices.length == 1 || best.score > choices[1].score * 1.25)) {
+        if (best != null &&
+            !d.savedPlaces.any((p) => p.stationName == best.stationName) &&
+            best.score >= 4 &&
+            (choices.length == 1 || best.score > choices[1].score * 1.25)) {
           _preview = best;
         }
       }
@@ -161,8 +163,10 @@ class _HomePageState extends State<HomePage> {
         const SizedBox(height: Gap.x3),
         if (pending.isNotEmpty) ...[
           _PendingAutoRidesBanner(
-            key: ValueKey(pending[pendingIndex].id), pending: pending, index: pendingIndex,
-            onStep: (delta) => setState(() => _pendingId = pending[(pendingIndex+delta)%pending.length].id),
+            key: ValueKey(pending[pendingIndex].id),
+            pending: pending,
+            index: pendingIndex,
+            onStep: (delta) => setState(() => _pendingId = pending[(pendingIndex + delta) % pending.length].id),
           ),
           const SizedBox(height: Gap.x3),
         ],
@@ -702,9 +706,13 @@ class _PendingAutoRidesBanner extends StatelessWidget {
               ],
               Expanded(
                 child: Text(
-                  first.isLocationInferred ? '定位推测 · 请核对' :
-                    first.sourcePackage == 'ios.shortcut.url' || first.sourcePackage == 'shmetro.deeplink'
-                    ? '外部链接 · 请核对' : pending.length == 1 ? '自动捕获到 1 笔新行程' : '待确认行程',
+                  first.isLocationInferred
+                      ? '定位推测 · 请核对'
+                      : first.sourcePackage == 'ios.shortcut.url' || first.sourcePackage == 'shmetro.deeplink'
+                      ? '外部链接 · 请核对'
+                      : pending.length == 1
+                      ? '自动捕获到 1 笔新行程'
+                      : '待确认行程',
                   style: AppText.subhead.copyWith(color: c.accentText, fontWeight: FontWeight.w600),
                 ),
               ),
@@ -724,14 +732,34 @@ class _PendingAutoRidesBanner extends StatelessWidget {
                 Text('实扣 ¥${formatYuan(first.deductedAmount!)}', style: AppText.num(15).copyWith(color: c.label2)),
             ],
           ),
-          if (pending.length > 1) Row(children: [
-            Pressable(semanticLabel: '上一笔待确认', onTap: () => onStep(-1),
-              child: SizedBox.square(dimension: Gap.hit, child: Center(child: GlyphIcon(G.back, size: 16, color: c.accentText)))),
-            Expanded(child: Text('第 ${index+1} 笔  /  共 ${pending.length} 笔', textAlign: TextAlign.center,
-              style: AppText.footnote.copyWith(color:c.label2))),
-            Pressable(semanticLabel: '下一笔待确认', onTap: () => onStep(1),
-              child: SizedBox.square(dimension: Gap.hit, child: Center(child: GlyphIcon(G.chevron, size: 16, color: c.accentText)))),
-          ]),
+          if (pending.length > 1)
+            Row(
+              children: [
+                Pressable(
+                  semanticLabel: '上一笔待确认',
+                  onTap: () => onStep(-1),
+                  child: SizedBox.square(
+                    dimension: Gap.hit,
+                    child: Center(child: GlyphIcon(G.back, size: 16, color: c.accentText)),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    '第 ${index + 1} 笔  /  共 ${pending.length} 笔',
+                    textAlign: TextAlign.center,
+                    style: AppText.footnote.copyWith(color: c.label2),
+                  ),
+                ),
+                Pressable(
+                  semanticLabel: '下一笔待确认',
+                  onTap: () => onStep(1),
+                  child: SizedBox.square(
+                    dimension: Gap.hit,
+                    child: Center(child: GlyphIcon(G.chevron, size: 16, color: c.accentText)),
+                  ),
+                ),
+              ],
+            ),
           if (!first.isComplete && suggested != null) ...[
             const SizedBox(height: Gap.x1),
             Text('历史候选  ${suggested.$1} → ${suggested.$2}，请核对后入账', style: AppText.footnote.copyWith(color: c.label2)),
@@ -1210,11 +1238,7 @@ class _PassBreakdownState extends State<_PassBreakdown> {
 
 /// 首次使用轻量引导卡：告知用户端侧 AI 模型已默认开启，同时提示按需自行开启自动记录与定位权限。
 class _FirstUseGuideCard extends StatelessWidget {
-  const _FirstUseGuideCard({
-    required this.aiEnabled,
-    required this.onOpenPermissions,
-    required this.onDismiss,
-  });
+  const _FirstUseGuideCard({required this.aiEnabled, required this.onOpenPermissions, required this.onDismiss});
 
   final bool aiEnabled;
   final VoidCallback onOpenPermissions;
@@ -1247,9 +1271,7 @@ class _FirstUseGuideCard extends StatelessWidget {
           ),
           const SizedBox(height: Gap.x2),
           Text(
-            aiEnabled
-                ? '智能选站已在本机开启，无需授权。想自动记账或查找附近车站时，可分别开启相应权限。'
-                : '如需体验「刷码自动记账」或「自动匹配附近站」，请前往权限管理按需自行开启对应系统权限。',
+            aiEnabled ? '智能选站已在本机开启，无需授权。想自动记账或查找附近车站时，可分别开启相应权限。' : '如需体验「刷码自动记账」或「自动匹配附近站」，请前往权限管理按需自行开启对应系统权限。',
             style: AppText.footnote.copyWith(color: c.label2, height: 1.5),
           ),
           const SizedBox(height: Gap.x3),

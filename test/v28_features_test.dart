@@ -137,10 +137,7 @@ void main() {
     final apex = weights.apex!;
     final nowA = DateTime.utc(2026, 4, 6, 0, 30).millisecondsSinceEpoch;
     final nowB = DateTime.utc(2026, 4, 6, 10, 0).millisecondsSinceEpoch;
-    final histA = <Trip>[
-      (from: '人民广场', to: '张江高科', time: nowA - 86400000),
-      (from: '张江高科', to: '人民广场', time: nowA - 50000000),
-    ];
+    final histA = <Trip>[(from: '人民广场', to: '张江高科', time: nowA - 86400000), (from: '张江高科', to: '人民广场', time: nowA - 50000000)];
 
     final r1 = apex.predict(histA, nameToId['人民广场']!, nowA, nameToId, lineMasks);
     // Interleave a completely different zero-history call from Dishui Lake

@@ -51,9 +51,8 @@ class _AppPageState extends State<AppPage> {
   bool _entering = true;
 
   // Recycled slivers should be visible immediately when scrolling back.
-  Widget _item(int i) => widget.retainPanels
-    ? _RetainedPanel(child: widget.children[i])
-    : Entrance(index: _entering ? i : 5, child: widget.children[i]);
+  Widget _item(int i) =>
+      widget.retainPanels ? _RetainedPanel(child: widget.children[i]) : Entrance(index: _entering ? i : 5, child: widget.children[i]);
 
   @override
   void initState() {
@@ -296,37 +295,55 @@ Future<T?> openSheet<T>(BuildContext context, WidgetBuilder builder) {
 Future<bool> confirmRemoval(BuildContext context, String action, {String? message, String confirmLabel = '滑动确认清除'}) async {
   final toaster = Toaster.maybeOf(context);
   toaster?.pushOverlay(isModal: true);
-  final alert = Builder(builder: (ctx) {
-    final c = ctx.c;
-    void finish(bool confirmed) {
-      if (ModalRoute.of(ctx)?.isCurrent == true) Navigator.of(ctx).pop(confirmed);
-    }
-    return AlertDialog(
-      title: '$action？',
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
-      child: SizedBox(
-        width: 300,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (message != null && message.isNotEmpty)
-            Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 18),
-              child: Text(message, style: AppText.footnote.copyWith(color: c.label2, height: 1.45))),
-          SlideToConfirm(label: confirmLabel, onConfirmed: () => finish(true)),
-          const SizedBox(height: Gap.x2),
-          MorphButton(label: '取消', tone: ButtonTone.secondary, onPressed: () {
-            finish(false);
-            return false;
-          }),
-        ]),
-      ),
-    );
-  });
-  final result = await (context.reduceMotion
-      ? showGeneralDialog<bool>(
-          context: context, barrierDismissible: true, barrierLabel: '取消',
-          barrierColor: const Color(0x66000000), transitionDuration: Duration.zero,
-          pageBuilder: (_, _, _) => SafeArea(child: alert))
-      : showFloatingDialog<bool>(context: context, child: alert)
-    ).whenComplete(() => toaster?.popOverlay(isModal: true));
+  final alert = Builder(
+    builder: (ctx) {
+      final c = ctx.c;
+      void finish(bool confirmed) {
+        if (ModalRoute.of(ctx)?.isCurrent == true) Navigator.of(ctx).pop(confirmed);
+      }
+
+      return AlertDialog(
+        title: '$action？',
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+        child: SizedBox(
+          width: 300,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (message != null && message.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 18),
+                  child: Text(message, style: AppText.footnote.copyWith(color: c.label2, height: 1.45)),
+                ),
+              SlideToConfirm(label: confirmLabel, onConfirmed: () => finish(true)),
+              const SizedBox(height: Gap.x2),
+              MorphButton(
+                label: '取消',
+                tone: ButtonTone.secondary,
+                onPressed: () {
+                  finish(false);
+                  return false;
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+  final result =
+      await (context.reduceMotion
+              ? showGeneralDialog<bool>(
+                  context: context,
+                  barrierDismissible: true,
+                  barrierLabel: '取消',
+                  barrierColor: const Color(0x66000000),
+                  transitionDuration: Duration.zero,
+                  pageBuilder: (_, _, _) => SafeArea(child: alert),
+                )
+              : showFloatingDialog<bool>(context: context, child: alert))
+          .whenComplete(() => toaster?.popOverlay(isModal: true));
   return result ?? false;
 }
 

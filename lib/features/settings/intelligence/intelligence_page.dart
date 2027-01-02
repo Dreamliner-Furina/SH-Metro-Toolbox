@@ -153,8 +153,7 @@ class _IntelligencePageState extends State<IntelligencePage> with WidgetsBinding
               GlyphIcon(NG.lock, size: 12, color: p.ink2),
               const SizedBox(width: 6),
               Text('离线 · 本机', style: AppText.caption.copyWith(color: p.ink2)),
-              if (aw != null)
-                Text('     ${fmtInt(aw.weightBytes)} B     /     ${aw.blobSha256.substring(0, 8)}', style: din(11, p.ink2)),
+              if (aw != null) Text('     ${fmtInt(aw.weightBytes)} B     /     ${aw.blobSha256.substring(0, 8)}', style: din(11, p.ink2)),
             ],
           ),
         ],
@@ -328,12 +327,7 @@ class _ControlPanel extends StatelessWidget {
             glyph: G.trash,
             tone: ButtonTone.danger,
             onPressed: () async {
-              if (!await confirmRemoval(
-                    context,
-                    '清除学习数据并关闭',
-                    confirmLabel: '滑动清除并关闭',
-                    message: '清空个人权重、遥测、会话与最近查询并关闭个性化；账本与固定路线不受影响。',
-                  ) ||
+              if (!await confirmRemoval(context, '清除学习数据并关闭', confirmLabel: '滑动清除并关闭', message: '清空个人权重、遥测、会话与最近查询并关闭个性化；账本与固定路线不受影响。') ||
                   !context.mounted) {
                 return false;
               }

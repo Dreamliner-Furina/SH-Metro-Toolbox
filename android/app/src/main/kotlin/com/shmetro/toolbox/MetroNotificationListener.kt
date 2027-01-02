@@ -157,7 +157,7 @@ class MetroNotificationListener : NotificationListenerService() {
         )
 
         private val DEDICATED_TRANSIT_REGEX = Regex(
-            "(行程进行中|进站|出站|地铁|轨交|轨道交通|申通|大都会|交通卡|公交车|公交|巴士|刷卡|乘车|入站|行程结束|行程完成|一卡通|交通联合)"
+            "(行程进行中|进站|出站|地铁|轨交|轨道交通|申通|大都会|交通卡|公交车|公交|巴士|刷卡|乘车|入站|行程结束|行程完成|一卡通|交通联合|[一-龥]{2,12}[-→至][一-龥]{2,12})"
         )
 
         private val GENERAL_PAY_TRANSIT_REGEX = Regex(

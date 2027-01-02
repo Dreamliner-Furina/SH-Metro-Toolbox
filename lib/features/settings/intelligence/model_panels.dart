@@ -181,11 +181,7 @@ class _AnatomyRow extends StatelessWidget {
                       ],
                     ),
                   ),
-                  TweenNumber(
-                    value: c.pFinal * 100,
-                    format: (v) => '${v.toStringAsFixed(1)}%',
-                    style: din(13, top ? p.ink : p.ink2),
-                  ),
+                  TweenNumber(value: c.pFinal * 100, format: (v) => '${v.toStringAsFixed(1)}%', style: din(13, top ? p.ink : p.ink2)),
                 ],
               ),
               const SizedBox(height: 7),
@@ -291,10 +287,7 @@ class _StackPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final r = Radius.circular(size.height / 2);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(Offset.zero & size, r),
-      Paint()..color = p.gridStrong.withValues(alpha: p.isDark ? .5 : .45),
-    );
+    canvas.drawRRect(RRect.fromRectAndRadius(Offset.zero & size, r), Paint()..color = p.gridStrong.withValues(alpha: p.isDark ? .5 : .45));
     final w = size.width * len.clamp(0.0, 1.04);
     if (w <= 0) return;
     canvas.save();
@@ -316,8 +309,7 @@ class _StackPainter extends CustomPainter {
     // 顶部高光：让色条有「玻璃管」的体积感
     canvas.drawRect(
       Rect.fromLTWH(0, 0, w, size.height / 2),
-      Paint()
-        ..shader = ui.Gradient.linear(Offset.zero, Offset(0, size.height / 2), [const Color(0x40FFFFFF), const Color(0x00FFFFFF)]),
+      Paint()..shader = ui.Gradient.linear(Offset.zero, Offset(0, size.height / 2), [const Color(0x40FFFFFF), const Color(0x00FFFFFF)]),
     );
     canvas.restore();
   }
@@ -444,8 +436,7 @@ class _TapePainter extends CustomPainter {
       _txt(canvas, d == 0 ? '今' : '${d}d', Offset(x, baseY + 12), p.ink3, 8.5, center: true);
     }
     final maxA = att.isEmpty ? 1.0 : math.max(1e-9, att.reduce(math.max));
-    final order = List.generate(labels.length, (i) => i)
-      ..sort((a, b) => (att.isEmpty ? 0 : att[b]).compareTo(att.isEmpty ? 0 : att[a]));
+    final order = List.generate(labels.length, (i) => i)..sort((a, b) => (att.isEmpty ? 0 : att[b]).compareTo(att.isEmpty ? 0 : att[a]));
     final labelled = order.take(3).toSet();
     for (var i = 0; i < labels.length; i++) {
       final age = i < ages.length ? ages[i] : 0.0;
@@ -460,10 +451,7 @@ class _TapePainter extends CustomPainter {
         Paint()
           ..strokeWidth = 3
           ..strokeCap = StrokeCap.round
-          ..shader = ui.Gradient.linear(Offset(x, baseY), Offset(x, top), [
-            s.glow.withValues(alpha: .2),
-            p.isDark ? s.glow : s.line,
-          ]),
+          ..shader = ui.Gradient.linear(Offset(x, baseY), Offset(x, top), [s.glow.withValues(alpha: .2), p.isDark ? s.glow : s.line]),
       );
       canvas.drawCircle(Offset(x, top), 3 + 3 * a, p.glowPaint(s.glow, 3, .6 * k));
       canvas.drawCircle(Offset(x, top), 2.2, Paint()..color = p.isDark ? const Color(0xFFFFFFFF) : s.line);
@@ -737,12 +725,7 @@ class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
                               ),
                             ),
                             const SizedBox(height: 3),
-                            Text(
-                              t.code,
-                              style: din(8, on ? p.explore.line : p.ink3, ls: .3),
-                              maxLines: 1,
-                              overflow: TextOverflow.clip,
-                            ),
+                            Text(t.code, style: din(8, on ? p.explore.line : p.ink3, ls: .3), maxLines: 1, overflow: TextOverflow.clip),
                           ],
                         ),
                       ),
@@ -1195,10 +1178,7 @@ class ReplayCompare extends StatelessWidget {
         ),
         if (s.samples > 0) ...[
           const SizedBox(height: Gap.x2),
-          Text(
-            '冷启动 Top-1  AMIE ${s.learnedFirst} / 规则 ${s.ruleFirst} · n=${s.samples}',
-            style: din(10, p.ink3, weight: FontWeight.w500),
-          ),
+          Text('冷启动 Top-1  AMIE ${s.learnedFirst} / 规则 ${s.ruleFirst} · n=${s.samples}', style: din(10, p.ink3, weight: FontWeight.w500)),
         ],
       ],
     );
@@ -1235,10 +1215,7 @@ class _PairPainter extends CustomPainter {
     final h = size.height / 2 - 1;
     final r = Radius.circular(h / 2);
     for (final (y, v, c) in [(0.0, a, p.isDark ? p.bayes.glow : p.bayes.line), (h + 2, b, p.neutral.line.withValues(alpha: .6))]) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(0, y, size.width, h), r),
-        Paint()..color = p.gridStrong.withValues(alpha: .5),
-      );
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(0, y, size.width, h), r), Paint()..color = p.gridStrong.withValues(alpha: .5));
       canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH(0, y, size.width * v.clamp(0.0, 1.04), h), r), Paint()..color = c);
     }
   }

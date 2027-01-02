@@ -190,7 +190,7 @@ class CommuteMentalModel {
     LocalDestinationRanker? ranker,
     TripTransformerV3Ranker? v3Ranker,
     AmieHybridRanker? amieRanker,
-    bool captureTrace=false,
+    bool captureTrace = false,
     void Function(PredictionObservation)? onV3Observation,
   }) {
     final current = now ?? DateTime.now();
@@ -232,7 +232,9 @@ class CommuteMentalModel {
       historic = ranker?.rank(recent, currentOrigin, nowMs) ?? historyPolicy(recent, currentOrigin, nowMs);
     }
     for (final e in historic.entries) {
-      addScore(e.key, e.value.score, e.value.reason, e.value.priority);
+      // An exploratory slot is evidence of a possible destination, not a
+      // second independent vote on top of the same line and hub priors.
+      if (e.value.reason != '新站候选') addScore(e.key, e.value.score, e.value.reason, e.value.priority);
     }
 
     // 2.5) 用户常去地点先验（家 / 公司 / 学校 / 自定义）× 时段节律 + 持久化长期记忆（突破 96 笔滑动窗口）
@@ -344,6 +346,14 @@ class CommuteMentalModel {
       final name = hubs[i];
       if (cityId != 'SH' && atlas.station(cityId, name) == null) continue;
       addScore(name, 0.9 - i * 0.06, '热门枢纽', 10);
+    }
+
+    final leader = scores.values.fold<double>(0, math.max);
+    for (final e in historic.entries) {
+      if (e.value.reason != '新站候选') continue;
+      final bound = math.min(leader * .90, e.value.score);
+      final gain = bound - (scores[e.key] ?? 0);
+      if (gain > 0) addScore(e.key, gain, e.value.reason, e.value.priority);
     }
 
     int order(MapEntry<String, double> a, MapEntry<String, double> b) {

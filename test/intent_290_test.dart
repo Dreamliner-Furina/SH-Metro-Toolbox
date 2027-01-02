@@ -41,6 +41,15 @@ void main() {
     expect(ctl.state.longTermMemory.odWeights, isEmpty);
   });
 
+  test('amount between explicit entry and exit preserves the pairing across batches', () {
+    final ctl = setup();
+    ctl.ingestAutoCaptureEvents([event(0, '地铁 · 进站：人民广场'), event(25, '地铁 · 扣款 ¥4.00')]);
+    expect(ctl.state.pendingAutoRides.single.originName, '人民广场');
+    final r = ctl.ingestAutoCaptureEvents([event(26, '地铁 · 出站：世纪大道')]);
+    expect(r.autoLogged.single.destName, '世纪大道');
+    expect(ctl.state.pendingAutoRides, isEmpty);
+  });
+
   test('amount first then full route across batches, including semi-auto', () {
     for (final mode in AutoRecordMode.values) {
       final ctl = setup();

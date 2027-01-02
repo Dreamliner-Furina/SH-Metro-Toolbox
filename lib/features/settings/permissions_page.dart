@@ -69,9 +69,8 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
     final isIOS = AutoRecordBridge.isIOS;
     final aiOn = prefs.personalized && prefs.neuralRanking;
 
-    final grantedCount = (_locStatus.foregroundGranted ? 1 : 0) +
-        (_locStatus.backgroundGranted ? 1 : 0) +
-        (isAndroid && _notifGranted ? 1 : 0);
+    final grantedCount =
+        (_locStatus.foregroundGranted ? 1 : 0) + (_locStatus.backgroundGranted ? 1 : 0) + (isAndroid && _notifGranted ? 1 : 0);
     final totalSysPerms = isAndroid ? 3 : 2;
 
     return AppPage(
@@ -98,11 +97,7 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
                       ],
                     ),
                   ),
-                  PillButton(
-                    label: _refreshing ? '刷新中…' : '刷新状态',
-                    glyph: G.sync,
-                    onTap: _refreshing ? null : _refresh,
-                  ),
+                  PillButton(label: _refreshing ? '刷新中…' : '刷新状态', glyph: G.sync, onTap: _refreshing ? null : _refresh),
                 ],
               ),
               const SizedBox(height: Gap.x3),
@@ -155,13 +150,7 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
               ),
               const SizedBox(height: Gap.x2),
               Row(
-                children: [
-                  PillButton(
-                    label: '备份与导出数据',
-                    glyph: G.export,
-                    onTap: () => pushPage(context, (_) => const BackupPage()),
-                  ),
-                ],
+                children: [PillButton(label: '备份与导出数据', glyph: G.export, onTap: () => pushPage(context, (_) => const BackupPage()))],
               ),
             ],
           ),
@@ -193,7 +182,10 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
                       } else {
                         final res = await ctl.refreshCompositeLocation(requestPermissionIfNeeded: false);
                         if (!context.mounted) return;
-                        context.toast(res != null ? '当前匹配：${res.shortLabel}' : '暂未获取到位置', kind: res != null ? ToastKind.success : ToastKind.info);
+                        context.toast(
+                          res != null ? '当前匹配：${res.shortLabel}' : '暂未获取到位置',
+                          kind: res != null ? ToastKind.success : ToastKind.info,
+                        );
                       }
                     },
                   ),
@@ -267,14 +259,8 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
                       tone: _notifGranted ? ButtonTone.secondary : ButtonTone.primary,
                       onTap: () async => AutoRecordBridge.openNotificationAccessSettings(),
                     ),
-                    PillButton(
-                      label: '电池优化 / 应用设置',
-                      onTap: () async => AutoRecordBridge.openAppBatterySettings(),
-                    ),
-                    PillButton(
-                      label: '自动记录详细配置 ›',
-                      onTap: () => pushPage(context, (_) => const AutoRecordPage()),
-                    ),
+                    PillButton(label: '电池优化 / 应用设置', onTap: () async => AutoRecordBridge.openAppBatterySettings()),
+                    PillButton(label: '自动记录详细配置 ›', onTap: () => pushPage(context, (_) => const AutoRecordPage())),
                   ],
                 ),
               ] else ...[
@@ -335,7 +321,10 @@ class _PermHeader extends StatelessWidget {
                 color: badgeColor.withValues(alpha: c.isDark ? 0.22 : 0.13),
                 shape: squircle(8) as OutlinedBorder,
               ),
-              child: Text(badge, style: AppText.caption.copyWith(color: badgeColor, fontWeight: FontWeight.w600)),
+              child: Text(
+                badge,
+                style: AppText.caption.copyWith(color: badgeColor, fontWeight: FontWeight.w600),
+              ),
             ),
           ],
         ),

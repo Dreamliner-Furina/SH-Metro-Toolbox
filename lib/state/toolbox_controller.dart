@@ -612,8 +612,7 @@ class ToolboxController extends ChangeNotifier {
     });
   }
 
-  void removeSavedPlace(String id) =>
-      _commit((d) => d.copyWith(savedPlaces: d.savedPlaces.where((p) => p.id != id).toList()));
+  void removeSavedPlace(String id) => _commit((d) => d.copyWith(savedPlaces: d.savedPlaces.where((p) => p.id != id).toList()));
 
   Map<String, String> predictOrigins({DateTime? travelTime}) {
     final time = travelTime?.millisecondsSinceEpoch ?? nowMillis();
@@ -815,7 +814,12 @@ class ToolboxController extends ChangeNotifier {
   }
 
   void setAutoRecordEnabled(bool v) {
-    _commit((d) => d.copyWith(preferences: d.preferences.copyWith(autoRecordEnabled: v)));
+    _commit(
+      (d) => d.copyWith(
+        preferences: d.preferences.copyWith(autoRecordEnabled: v),
+        autoCaptureContext: v ? d.autoCaptureContext : const AutoCaptureContext(),
+      ),
+    );
     _syncNativeAutoRecordConfig();
   }
 
@@ -903,7 +907,7 @@ class ToolboxController extends ChangeNotifier {
     final autoLogged = <PassRideRecord>[];
     // Count only surviving additions after richer wallet updates replace
     // partial or location-only candidates in the same delivery.
-    final priorPending = before.pendingAutoRides.map((p)=>p.id).toSet();
+    final priorPending = before.pendingAutoRides.map((p) => p.id).toSet();
     var busTransferLinked = 0;
     var entryDetected = false;
 
@@ -961,7 +965,6 @@ class ToolboxController extends ChangeNotifier {
                     isLocationInferred: true,
                   );
                   working = working.copyWith(pendingAutoRides: [pending, ...working.pendingAutoRides].take(20).toList());
-
                 }
               }
             }
@@ -1026,9 +1029,12 @@ class ToolboxController extends ChangeNotifier {
 
         case ParsedTransitKind.metroEntry:
           if (ctx.activeEntryAt != null && ev.timestamp < ctx.activeEntryAt!) continue;
-          if (ctx.activeEntryStation != null && ctx.activeEntryCityId == ev.cityId &&
-              ctx.activeEntryAt != null && ev.timestamp - ctx.activeEntryAt! <= entryWindowMs &&
-              (ev.originName == null || (ev.fromLocation && !ctx.inferredEntry))) continue;
+          if (ctx.activeEntryStation != null &&
+              ctx.activeEntryCityId == ev.cityId &&
+              ctx.activeEntryAt != null &&
+              ev.timestamp - ctx.activeEntryAt! <= entryWindowMs &&
+              (ev.originName == null || (ev.fromLocation && !ctx.inferredEntry)))
+            continue;
           ctx = AutoCaptureContext(
             inferredEntry: ev.fromLocation,
             activeEntryCityId: ev.cityId,
@@ -1048,17 +1054,22 @@ class ToolboxController extends ChangeNotifier {
           final cityId = ev.cityId;
           // An amount-only update often follows a complete journey. Check
           // it before consuming the next entry or bus-transfer window.
-          final alreadyLogged = working.rideLogs.any((r) =>
-            r.cityId == cityId && (r.date-ev.timestamp).abs() <= dedupeWindowMs &&
-            (ev.originName == null || ev.originName == r.originName) &&
-            (ev.destName == null || ev.destName == r.destName) &&
-            (ev.originName != null || ev.destName != null ||
-              (ev.deductedAmount != null && (ev.deductedAmount!-r.singleFare).abs() <= 1.05)));
+          final alreadyLogged = working.rideLogs.any(
+            (r) =>
+                r.cityId == cityId &&
+                (r.date - ev.timestamp).abs() <= dedupeWindowMs &&
+                (ev.originName == null || ev.originName == r.originName) &&
+                (ev.destName == null || ev.destName == r.destName) &&
+                (ev.originName != null ||
+                    ev.destName != null ||
+                    (ev.deductedAmount != null && (ev.deductedAmount! - r.singleFare).abs() <= 1.05)),
+          );
           if (alreadyLogged) continue;
           var origin = ev.originName;
           var usedPassiveOrigin = ev.fromLocation;
           final dest = ev.destName;
-          if (!external && origin == null &&
+          if (!external &&
+              origin == null &&
               ctx.activeEntryStation != null &&
               ctx.activeEntryAt != null &&
               (ctx.activeEntryCityId == null || ctx.activeEntryCityId == cityId) &&
@@ -1070,7 +1081,8 @@ class ToolboxController extends ChangeNotifier {
           }
           // 若进站通知没带站名但被动定位曾记录过上车前所在地铁站（95 分钟内），也可补出出发站（此时走待确认防误判）
 
-          if (!external && origin == null &&
+          if (!external &&
+              origin == null &&
               dest != null &&
               ctx.lastLocStation != null &&
               ctx.lastLocAt != null &&
@@ -1083,19 +1095,24 @@ class ToolboxController extends ChangeNotifier {
           }
 
           final isComplete = origin != null && dest != null && origin != dest;
-          final canLog = !external && autoMode && isComplete && !usedPassiveOrigin &&
-              canPriceRide(cityId, origin, dest, ev.deductedAmount);
+          final canLog = !external && autoMode && isComplete && !usedPassiveOrigin && canPriceRide(cityId, origin, dest, ev.deductedAmount);
           final matches = working.pendingAutoRides.where((p) {
             if (p.cityId != cityId || (p.timestamp - ev.timestamp).abs() > dedupeWindowMs) return false;
             if (p.originName != null && origin != null && p.originName != origin) return false;
             if (p.destName != null && dest != null && p.destName != dest) return false;
             if (p.isComplete && isComplete) return true;
+            if (p.originName == origin && p.destName == dest && p.deductedAmount == ev.deductedAmount) return true;
             if (p.deductedAmount != null && ev.deductedAmount != null) return p.deductedAmount == ev.deductedAmount;
             return (origin != null && p.originName == origin) || (dest != null && p.destName == dest);
           }).toList();
           final previous = matches.length == 1 ? matches.single : null;
           if (previous != null) {
-            final richer = isComplete && (!previous.isComplete || (previous.isLocationInferred && !usedPassiveOrigin));
+            final richer =
+                (isComplete && (!previous.isComplete || (previous.isLocationInferred && !usedPassiveOrigin))) ||
+                (!previous.isComplete &&
+                    (previous.originName == null && origin != null || previous.destName == null && dest != null) &&
+                    (previous.originName == null || origin != null) &&
+                    (previous.destName == null || dest != null));
             if (external || !richer) continue;
             working = working.copyWith(pendingAutoRides: working.pendingAutoRides.where((p) => p.id != previous.id).toList());
           }
@@ -1117,20 +1134,20 @@ class ToolboxController extends ChangeNotifier {
             }
           }
 
-          if (!external && (ctx.activeEntryAt == null ||
-              (ctx.activeEntryCityId == cityId && ctx.activeEntryAt! <= ev.timestamp))) {
-          ctx = AutoCaptureContext(
-            activeEntryCityId: null,
-            activeEntryStation: null,
-            activeEntryAt: null,
-            busCityId: nextBusTapAt == null ? null : ctx.busCityId,
-            lastBusTapAt: nextBusTapAt,
-            lastBusFare: nextBusFare,
-            lastLocCityId: dest != null ? cityId : ctx.lastLocCityId,
-            lastLocStation: dest ?? ctx.lastLocStation,
-            lastLocAt: dest != null ? ev.timestamp : ctx.lastLocAt,
-          );
-
+          if (!external &&
+              dest != null &&
+              (ctx.activeEntryAt == null || (ctx.activeEntryCityId == cityId && ctx.activeEntryAt! <= ev.timestamp))) {
+            ctx = AutoCaptureContext(
+              activeEntryCityId: null,
+              activeEntryStation: null,
+              activeEntryAt: null,
+              busCityId: nextBusTapAt == null ? null : ctx.busCityId,
+              lastBusTapAt: nextBusTapAt,
+              lastBusFare: nextBusFare,
+              lastLocCityId: dest != null ? cityId : ctx.lastLocCityId,
+              lastLocStation: dest ?? ctx.lastLocStation,
+              lastLocAt: dest != null ? ev.timestamp : ctx.lastLocAt,
+            );
           }
 
           if (canLog) {
@@ -1156,7 +1173,7 @@ class ToolboxController extends ChangeNotifier {
               cityId: cityId,
               originName: origin,
               destName: dest,
-              deductedAmount: ev.deductedAmount,
+              deductedAmount: ev.deductedAmount ?? previous?.deductedAmount,
               hasBusBefore: hasBusBefore,
               hasBusAfter: previous?.hasBusAfter ?? false,
               busFare: busFare,
@@ -1183,7 +1200,7 @@ class ToolboxController extends ChangeNotifier {
       addedPending: additions.length,
       busTransferLinked: busTransferLinked,
       entryDetected: entryDetected,
-      locationInferredCount: additions.where((p)=>p.isLocationInferred).length,
+      locationInferredCount: additions.where((p) => p.isLocationInferred).length,
     );
   }
 
@@ -1276,13 +1293,15 @@ class ToolboxController extends ChangeNotifier {
           if (!oldIds.contains(r.id)) lit.removeAll(engine.rideSegmentKeys(r));
         }
       }
-      return _withLongTermMemory(d.copyWith(
-        rideLogs: kept,
-        checkedInSegments: d.checkedInSegments.where((k) => !lit.contains(k)).toList(),
-        pendingAutoRides: restore == null || d.pendingAutoRides.any((p) => p.id == restore.id)
-            ? d.pendingAutoRides
-            : [restore, ...d.pendingAutoRides],
-      ));
+      return _withLongTermMemory(
+        d.copyWith(
+          rideLogs: kept,
+          checkedInSegments: d.checkedInSegments.where((k) => !lit.contains(k)).toList(),
+          pendingAutoRides: restore == null || d.pendingAutoRides.any((p) => p.id == restore.id)
+              ? d.pendingAutoRides
+              : [restore, ...d.pendingAutoRides],
+        ),
+      );
     });
   }
 
@@ -1538,7 +1557,8 @@ class ToolboxController extends ChangeNotifier {
   }
 
   void updateRideRecord(PassRideRecord r) => _commit((d) => _withLongTermMemory(engine.updateRideRecord(d, r)));
-  void deleteRideRecord(String id) => _commit((d) => _withLongTermMemory(d.copyWith(rideLogs: d.rideLogs.where((r) => r.id != id).toList())));
+  void deleteRideRecord(String id) =>
+      _commit((d) => _withLongTermMemory(d.copyWith(rideLogs: d.rideLogs.where((r) => r.id != id).toList())));
   void restoreRideRecord(PassRideRecord r) => _commit((d) {
     final list = [r, ...d.rideLogs.where((x) => x.id != r.id)]..sort((a, b) => b.date.compareTo(a.date));
     return _withLongTermMemory(d.copyWith(rideLogs: list));
@@ -1717,7 +1737,11 @@ class ToolboxController extends ChangeNotifier {
     var shiftMs = 0;
     if (anonymizeDates && all.isNotEmpty) {
       final firstClock = shanghaiClock(all.first.date);
-      final firstMondayUtc = DateTime.utc(firstClock.year, firstClock.month, firstClock.day).subtract(Duration(days: firstClock.weekday - 1));
+      final firstMondayUtc = DateTime.utc(
+        firstClock.year,
+        firstClock.month,
+        firstClock.day,
+      ).subtract(Duration(days: firstClock.weekday - 1));
       final anchorMondayUtc = DateTime.utc(2026, 1, 5);
       shiftMs = anchorMondayUtc.difference(firstMondayUtc).inMilliseconds;
     }
@@ -1780,8 +1804,12 @@ class ToolboxController extends ChangeNotifier {
           'historySize': amie.historySize,
           'bayesUpdates': amie.bayes.bayesUpdates,
           'driftEvents': amie.bayes.driftEvents,
-          'destHitRate': amie.amieEndVsRule.samples == 0 ? null : double.parse((amie.amieEndVsRule.learnedFirst / amie.amieEndVsRule.samples).toStringAsFixed(4)),
-          'ruleHitRate': amie.amieEndVsRule.samples == 0 ? null : double.parse((amie.amieEndVsRule.ruleFirst / amie.amieEndVsRule.samples).toStringAsFixed(4)),
+          'destHitRate': amie.amieEndVsRule.samples == 0
+              ? null
+              : double.parse((amie.amieEndVsRule.learnedFirst / amie.amieEndVsRule.samples).toStringAsFixed(4)),
+          'ruleHitRate': amie.amieEndVsRule.samples == 0
+              ? null
+              : double.parse((amie.amieEndVsRule.ruleFirst / amie.amieEndVsRule.samples).toStringAsFixed(4)),
         },
       'trips': rows,
     };

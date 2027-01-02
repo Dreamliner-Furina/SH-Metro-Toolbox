@@ -206,7 +206,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
                 subtitle: isIOS ? '使用快捷指令传入的坐标，推测车站需确认' : '使用授权定位补充车站，推测结果需确认',
                 value: prefs.autoLocationAssist,
                 onChanged: (v) async {
-                  if (v && !_locStatus.foregroundGranted) {
+                  if (v && !isIOS && !_locStatus.foregroundGranted) {
                     await AutoRecordBridge.requestForegroundLocation();
                     await _refreshNativeState();
                   }
@@ -216,7 +216,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
               Container(height: 0.5, color: c.separator),
               ToggleRow(
                 title: '后台低频定位感知（防隧道失星）',
-                subtitle: isIOS ? '系统显著位置变化，仅生成待确认卡' : '蹭系统被动定位，仅生成待确认卡（需始终允许）',
+                subtitle: isIOS ? '系统显著位置变化，仅生成待确认卡' : '使用系统被动定位，仅生成待确认卡（需始终允许）',
                 value: prefs.passiveLocationSensing,
                 onChanged: (v) async {
                   ctl.setPassiveLocationSensing(v);

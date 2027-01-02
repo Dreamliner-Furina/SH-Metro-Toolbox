@@ -933,7 +933,10 @@ class _SlideToConfirmState extends State<SlideToConfirm> with SingleTickerProvid
 
   void _snapBack() {
     _halfHaptic = false;
-    if (context.reduceMotion) { _pos.value = 0; return; }
+    if (context.reduceMotion) {
+      _pos.value = 0;
+      return;
+    }
     _pos.animateWith(SpringSimulation(Motion.snappy, _pos.value, 0, 0));
   }
 
@@ -941,7 +944,10 @@ class _SlideToConfirmState extends State<SlideToConfirm> with SingleTickerProvid
     if (_confirmed) return;
     _confirmed = true;
     Haptic.confirm();
-    if (context.reduceMotion) { widget.onConfirmed(); return; }
+    if (context.reduceMotion) {
+      widget.onConfirmed();
+      return;
+    }
     _pos.animateWith(SpringSimulation(Motion.snappy, _pos.value, 1, 0));
     Future<void>.delayed(const Duration(milliseconds: 140), () {
       if (mounted) widget.onConfirmed();
@@ -1034,7 +1040,12 @@ class _SlideToConfirmState extends State<SlideToConfirm> with SingleTickerProvid
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(widget.label, style: AppText.bodyStrong.copyWith(color: c.danger)))),
+                                Flexible(
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(widget.label, style: AppText.bodyStrong.copyWith(color: c.danger)),
+                                  ),
+                                ),
                                 const SizedBox(width: 6),
                                 GlyphIcon(G.arrowRight, size: 16, color: c.danger.withValues(alpha: 0.72)),
                               ],
