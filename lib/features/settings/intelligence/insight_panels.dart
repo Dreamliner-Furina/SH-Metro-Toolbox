@@ -106,6 +106,37 @@ class PersonalModelPanel extends StatelessWidget {
               ),
             ],
           ),
+          if (a != null) ...[
+            const SizedBox(height: Gap.x3),
+            Row(
+              children: [
+                Expanded(
+                  child: _Stat(
+                    glyph: G.sparkle,
+                    value: a.onlineRsiActive ? 'ON' : 'READY',
+                    caption: '端侧 RSI',
+                    signal: a.onlineRsiActive ? p.bayes : p.neutral,
+                  ),
+                ),
+                Expanded(
+                  child: _Stat(
+                    glyph: NG.latent,
+                    value: a.onlineBeta.toStringAsFixed(2),
+                    caption: '校准 β',
+                    signal: p.neural,
+                  ),
+                ),
+                Expanded(
+                  child: _Stat(
+                    glyph: NG.drift,
+                    value: a.surprisalCusum.toStringAsFixed(2),
+                    caption: 'CUSUM',
+                    signal: a.surprisalCusum > 2.2 ? p.alert : p.neutral,
+                  ),
+                ),
+              ],
+            ),
+          ],
           if ((a?.zUserNormHistory.length ?? 0) > 1) ...[
             const SizedBox(height: Gap.x3),
             Sparkline(values: a!.zUserNormHistory, signal: p.explore, height: 34),

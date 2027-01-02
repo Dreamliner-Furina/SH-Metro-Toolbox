@@ -21,6 +21,7 @@ import '../../widgets/page.dart';
 import '../policy/policy_page.dart';
 import 'auto_record_page.dart';
 import 'intelligence/intelligence_page.dart';
+import 'permissions_page.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
@@ -92,6 +93,13 @@ class _SettingsPageState extends State<SettingsPage> {
               () => pushPage(context, (_) => const AutoRecordPage()),
               subtitle: prefs.autoRecordEnabled ? '已开启 · ${prefs.autoRecordMode.title}' : '已关闭 · 通知与定位',
               tone: prism.GlyphTone.data,
+            ),
+            Preference(
+              G.info,
+              '权限管理',
+              () => pushPage(context, (_) => const PermissionsPage()),
+              subtitle: '统一管理定位、通知使用权与离线 AI 状态',
+              tone: prism.GlyphTone.system,
             ),
             Preference(
               G.repeat,

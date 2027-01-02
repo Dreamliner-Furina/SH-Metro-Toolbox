@@ -29,8 +29,51 @@ bool workingDay(DateTime day) {
           n >= 1001 && n <= 1007) {
         return false;
       }
+    case 2028:
+      // 2028 年法定节假日推演（元旦、春节 1/26、清明 4/4、五一、端午 5/28、中秋 10/3 与国庆合并）
+      if (const {122, 205, 429, 930, 1014}.contains(n)) return true;
+      if (n <= 103 ||
+          n >= 125 && n <= 202 ||
+          n >= 402 && n <= 404 ||
+          n >= 501 && n <= 505 ||
+          n >= 527 && n <= 529 ||
+          n >= 1001 && n <= 1008) {
+        return false;
+      }
   }
   return day.weekday <= 5;
+}
+
+/// 是否为 ≥3 天小长假/法定长假前夜（当日为工作日、次日起连休 ≥3 天，且已到下午 14:00 后）。
+bool isHolidayEve(DateTime dt) {
+  if (dt.hour < 14 || !workingDay(dt)) return false;
+  var offDays = 0;
+  for (var d = 1; d <= 4; d++) {
+    final next = DateTime.utc(dt.year, dt.month, dt.day + d);
+    if (!workingDay(next)) {
+      offDays++;
+    } else {
+      break;
+    }
+  }
+  return offDays >= 3;
+}
+
+/// 是否为 ≥3 天法定长假返程日（当日连休 ≥3 天且次日恢复工作日，且已到 10:00 后）。
+bool isHolidayReturnDay(DateTime dt) {
+  if (dt.hour < 10 || workingDay(dt)) return false;
+  final tomorrow = DateTime.utc(dt.year, dt.month, dt.day + 1);
+  if (!workingDay(tomorrow)) return false;
+  var streak = 1;
+  for (var d = 1; d <= 4; d++) {
+    final prev = DateTime.utc(dt.year, dt.month, dt.day - d);
+    if (!workingDay(prev)) {
+      streak++;
+    } else {
+      break;
+    }
+  }
+  return streak >= 3;
 }
 
 enum MemoryCue {

@@ -16,6 +16,7 @@ import 'amie_engine.dart';
 import 'amie_fast_path.dart';
 import 'local_destination_ranker.dart';
 import 'neural_telemetry.dart';
+import 'shanghai_station_semantics.dart';
 
 class AmieHybridRanker {
   AmieHybridRanker._({required this.neural, required this.bayes, required this.lineMaskMap});
@@ -32,9 +33,10 @@ class AmieHybridRanker {
   double wBayes = 0.30;
   double wNeural = 0.70;
 
-  // On-device Self-Guarded Online RSI Adaptation (zero neural backprop, strictly prequential u < t):
+  // On-device Self-Guarded Online RSI v2 Adaptation (zero neural backprop, strictly prequential u < t):
   // - onlineBeta: convex online 1D log-loss inverse temperature calibration in [0.78, 1.25]
-  // - surprisalCusum: CUSUM excess-surprisal change-point tracker
+  // - _onlineOdBias: sparse bounded per-user (origin, dest) logit residual corrections (max 64 entries)
+  // - surprisalCusum: CUSUM excess-surprisal change-point detector (auto-dampens stale habits on routine shift)
   // - onlineRsiActive: safety gate activates ONLY when adapted EMA NLL strictly beats raw Apex
   double onlineBeta = 1.0;
   double surprisalCusum = 0.0;
@@ -42,6 +44,8 @@ class AmieHybridRanker {
   double adaptedEmaNll = 1.5;
   double wAdaptFast = 0.0;
   int onlineRsiSteps = 0;
+  final Map<int, double> _onlineOdBias = {};
+  int get onlineOdBiasCount => _onlineOdBias.length;
   bool get onlineRsiActive => onlineRsiSteps >= 12 && adaptedEmaNll + 0.004 < rawApexEmaNll;
   double get onlineRsiNllGain => math.max(0.0, rawApexEmaNll - adaptedEmaNll);
 
@@ -95,6 +99,7 @@ class AmieHybridRanker {
       ..cumulativeUtility = cumulativeUtility
       ..lastZUserNorm = lastZUserNorm
       ..lastZUserHead8 = lastZUserHead8;
+    copy._onlineOdBias.addAll(_onlineOdBias);
     copy._past.addAll(_past);
     copy.zUserNormHistory.addAll(zUserNormHistory);
     copy.curve.addAll(curve);
@@ -103,13 +108,15 @@ class AmieHybridRanker {
     return copy;
   }
 
-  /// Apply strictly convex 1D temperature calibration + bounded fast-episodic residual blend.
+  /// Apply strictly convex 1D temperature calibration + sparse per-user O-D residual + fast-episodic blend.
   Float32List _applyOnlineRsi(Float32List rawApex, Float32List fastProbs, int originId) {
     final n = rawApex.length;
     final out = Float32List(n);
     final beta = onlineBeta;
+    final rowBase = originId * 512;
+    final hasBias = _onlineOdBias.isNotEmpty;
     var sum = 0.0;
-    if ((beta - 1.0).abs() < 1e-4) {
+    if ((beta - 1.0).abs() < 1e-4 && !hasBias) {
       for (var s = 0; s < n; s++) {
         if (s == originId) continue;
         final v = rawApex[s].toDouble();
@@ -121,7 +128,11 @@ class AmieHybridRanker {
         if (s == originId) continue;
         final p = rawApex[s].toDouble();
         if (p > 1e-12) {
-          final v = math.pow(p, beta).toDouble();
+          var v = (beta - 1.0).abs() < 1e-4 ? p : math.pow(p, beta).toDouble();
+          if (hasBias) {
+            final b = _onlineOdBias[rowBase + s];
+            if (b != null && b.abs() > 1e-4) v *= math.exp(b);
+          }
           out[s] = v;
           sum += v;
         }
@@ -140,7 +151,7 @@ class AmieHybridRanker {
     return out;
   }
 
-  /// Strictly causal prequential update of online calibration & CUSUM change-point tracker.
+  /// Strictly causal prequential update of online calibration, sparse O-D residual & CUSUM change-point tracker.
   void _observeOnlineRsi(Float32List rawApex, Float32List fastProbs, int originId, int targetId) {
     final adapted = _applyOnlineRsi(rawApex, fastProbs, originId);
     final rawP = math.max(1e-6, rawApex[targetId].toDouble());
@@ -179,6 +190,50 @@ class AmieHybridRanker {
     // Exact 1D convex log-loss gradient w.r.t. inverse temperature beta
     final gradBeta = (meanLogP - math.log(rawP)).clamp(-2.5, 2.5);
     onlineBeta = (onlineBeta - 0.035 * gradBeta).clamp(0.78, 1.25);
+
+    // Bounded sparse per-user O-D logit residual update (L2 decay + CUSUM fast forget on routine shift)
+    final decay = surprisalCusum > 2.2 ? 0.55 : 0.97;
+    if (_onlineOdBias.isNotEmpty) {
+      final drop = <int>[];
+      _onlineOdBias.forEach((k, v) {
+        final nv = v * decay;
+        if (nv.abs() < 0.01) {
+          drop.add(k);
+        } else {
+          _onlineOdBias[k] = nv;
+        }
+      });
+      for (final k in drop) {
+        _onlineOdBias.remove(k);
+      }
+    }
+    final odKey = originId * 512 + targetId;
+    final errPos = (1.0 - adaptP).clamp(0.0, 1.0);
+    _onlineOdBias[odKey] = ((_onlineOdBias[odKey] ?? 0.0) + 0.12 * errPos).clamp(-0.85, 0.85);
+    // Also gently penalize top-1 miss if the model was overconfident on a wrong station
+    var topWrong = -1;
+    var topWrongP = 0.0;
+    for (var s = 0; s < adapted.length; s++) {
+      if (s != originId && s != targetId && adapted[s] > topWrongP) {
+        topWrongP = adapted[s].toDouble();
+        topWrong = s;
+      }
+    }
+    if (topWrong >= 0 && topWrongP > 0.35) {
+      final wKey = originId * 512 + topWrong;
+      _onlineOdBias[wKey] = ((_onlineOdBias[wKey] ?? 0.0) - 0.10 * topWrongP).clamp(-0.85, 0.85);
+    }
+    if (_onlineOdBias.length > 64) {
+      var minKey = _onlineOdBias.keys.first;
+      var minAbs = _onlineOdBias[minKey]!.abs();
+      for (final e in _onlineOdBias.entries) {
+        if (e.value.abs() < minAbs) {
+          minAbs = e.value.abs();
+          minKey = e.key;
+        }
+      }
+      _onlineOdBias.remove(minKey);
+    }
 
     // Increase bounded fast-episodic mixing ONLY if fast-episodic beats Apex or CUSUM signals shift
     final fastLoss = math.min(6.5, -math.log(math.max(1e-6, fastProbs[targetId].toDouble())));
@@ -559,7 +614,15 @@ class AmieHybridRanker {
         transitTrace: transit,
       );
       final useRsi = !historyStale && onlineRsiActive;
-      fused = useRsi ? _applyOnlineRsi(aRes.probs, fast.pFast, originId) : aRes.probs;
+      final baseFused = useRsi ? _applyOnlineRsi(aRes.probs, fast.pFast, originId) : aRes.probs;
+      fused = ShanghaiStationSemantics.modulateExploration(
+        probs: baseFused,
+        stationNames: neural.stationNames,
+        originId: originId,
+        nowMs: nowMs,
+        visitedStations: visited,
+        isColdStart: recent.length < 4,
+      );
       contextTimer.stop();
       contextUs = contextTimer.elapsedMicroseconds;
       raw = fast.pFast;
@@ -567,6 +630,7 @@ class AmieHybridRanker {
       apexRepeat = aRes.pMem;
       if (components != null) components.addAll([fast.pFast, fused]);
       repeatGate = aRes.repeatGate;
+      final ctxTag = ShanghaiStationSemantics.activeContextTag(nowMs);
       if (canFastExit) {
         fastExitCount++;
         routePath = AmieComputePath.fastExit;
@@ -574,10 +638,10 @@ class AmieHybridRanker {
       } else {
         routePath = AmieComputePath.neuralDeep;
         routeReason = recent.isEmpty
-            ? '零历史冷启动（N=0），路由至 AMIE-Apex 四路空间元解码器'
+            ? '零历史冷启动（N=0），AMIE-Apex 空间元解码${ctxTag == null ? '' : ' · $ctxTag'}'
             : (useRsi
                 ? 'AMIE-Apex + 端侧自进化校准（β=${onlineBeta.toStringAsFixed(2)}，ΔNLL −${onlineRsiNllGain.toStringAsFixed(3)}）'
-                : 'AMIE-Apex 周期 BMA + 变点检测 + 竞争 Set-Transformer 统一推理');
+                : 'AMIE-Apex 周期 BMA + 变点检测 + 竞争 Set-Transformer${ctxTag == null ? '' : ' · $ctxTag'}');
       }
     } else {
       if (canFastExit) {
@@ -843,6 +907,7 @@ class AmieHybridRanker {
       'active': onlineRsiActive,
       'steps': onlineRsiSteps,
       'inverseTemperatureBeta': double.parse(onlineBeta.toStringAsFixed(4)),
+      'odResidualCount': _onlineOdBias.length,
       'fastBlendWeight': double.parse(wAdaptFast.toStringAsFixed(4)),
       'surprisalCusum': double.parse(surprisalCusum.toStringAsFixed(3)),
       'nllGain': double.parse(onlineRsiNllGain.toStringAsFixed(4)),

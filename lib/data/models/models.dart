@@ -130,6 +130,7 @@ class AppPreferences {
     this.autoRecordBusTransfer = true,
     this.autoLocationAssist = true,
     this.passiveLocationSensing = false,
+    this.onboardingHintDismissed = false,
   });
 
   final AppColorSchemeMode colorScheme;
@@ -149,6 +150,7 @@ class AppPreferences {
   final bool autoRecordBusTransfer;
   final bool autoLocationAssist;
   final bool passiveLocationSensing;
+  final bool onboardingHintDismissed;
 
   AppPreferences copyWith({
     AppColorSchemeMode? colorScheme,
@@ -167,6 +169,7 @@ class AppPreferences {
     bool? autoRecordBusTransfer,
     bool? autoLocationAssist,
     bool? passiveLocationSensing,
+    bool? onboardingHintDismissed,
   }) => AppPreferences(
     colorScheme: colorScheme ?? this.colorScheme,
     relayPalette: relayPalette ?? this.relayPalette,
@@ -185,6 +188,7 @@ class AppPreferences {
     autoRecordBusTransfer: autoRecordBusTransfer ?? this.autoRecordBusTransfer,
     autoLocationAssist: autoLocationAssist ?? this.autoLocationAssist,
     passiveLocationSensing: passiveLocationSensing ?? this.passiveLocationSensing,
+    onboardingHintDismissed: onboardingHintDismissed ?? this.onboardingHintDismissed,
   );
 
   Map<String, dynamic> toJson() => {
@@ -206,6 +210,7 @@ class AppPreferences {
     'autoRecordBusTransfer': autoRecordBusTransfer,
     'autoLocationAssist': autoLocationAssist,
     'passiveLocationSensing': passiveLocationSensing,
+    'onboardingHintDismissed': onboardingHintDismissed,
   };
 
   factory AppPreferences.fromJson(Object? raw) {
@@ -228,6 +233,7 @@ class AppPreferences {
       autoRecordBusTransfer: _bool(j['autoRecordBusTransfer'], true),
       autoLocationAssist: _bool(j['autoLocationAssist'], true),
       passiveLocationSensing: _bool(j['passiveLocationSensing'], false),
+      onboardingHintDismissed: _bool(j['onboardingHintDismissed'], false),
     );
   }
 }

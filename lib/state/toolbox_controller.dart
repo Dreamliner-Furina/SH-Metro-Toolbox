@@ -733,6 +733,11 @@ class ToolboxController extends ChangeNotifier {
   void setHapticEnabled(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(hapticEnabled: v)));
   void setAutoPopAfterRideLog(bool v) => _commit((d) => d.copyWith(preferences: d.preferences.copyWith(autoPopAfterRideLog: v)));
 
+  void dismissOnboardingHint() {
+    if (_state.preferences.onboardingHintDismissed) return;
+    _commit((d) => d.copyWith(preferences: d.preferences.copyWith(onboardingHintDismissed: true)));
+  }
+
   void _syncNativeAutoRecordConfig() {
     final p = _state.preferences;
     unawaited(
@@ -1676,7 +1681,7 @@ class ToolboxController extends ChangeNotifier {
     final ymd = '${nowDt.year}${nowDt.month.toString().padLeft(2, '0')}${nowDt.day.toString().padLeft(2, '0')}';
     final payload = <String, Object?>{
       'schema': 'amie_trip_dataset_v1',
-      'appVersion': '2.8.0',
+      'appVersion': '2.8.1',
       'exportedAt': DateTime.now().toUtc().toIso8601String(),
       'privacy': {
         'anonymizedDates': anonymizeDates,

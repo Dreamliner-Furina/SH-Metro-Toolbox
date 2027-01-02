@@ -152,6 +152,8 @@ class ApexEngine {
   late final Float64List _gateIn = Float64List(dMem + qBehavDim + 9);
   late final Float64List _hGt1 = Float64List(dGate);
   final Float64List _pi = Float64List(3);
+  final List<Float64List> _hStatesPool = [];
+  final List<Float64List> _hnStatesPool = [];
 
   List<Float32List> allWeightTensors() => [
         nodes,
@@ -251,11 +253,24 @@ class ApexEngine {
   static void _rmsNorm(Float64List x, Float32List w, Float64List out) {
     var ss = 0.0;
     final d = x.length;
-    for (var j = 0; j < d; j++) {
+    final d4 = d & ~3;
+    var j = 0;
+    for (; j < d4; j += 4) {
+      final a = x[j], b = x[j + 1], c = x[j + 2], e = x[j + 3];
+      ss += a * a + b * b + c * c + e * e;
+    }
+    for (; j < d; j++) {
       ss += x[j] * x[j];
     }
     final inv = 1.0 / math.sqrt(ss / d + 1e-5);
-    for (var j = 0; j < d; j++) {
+    j = 0;
+    for (; j < d4; j += 4) {
+      out[j] = x[j] * inv * w[j];
+      out[j + 1] = x[j + 1] * inv * w[j + 1];
+      out[j + 2] = x[j + 2] * inv * w[j + 2];
+      out[j + 3] = x[j + 3] * inv * w[j + 3];
+    }
+    for (; j < d; j++) {
       out[j] = x[j] * inv * w[j];
     }
   }
@@ -1236,7 +1251,11 @@ class ApexEngine {
       final invDirDays = 1.0 / math.max(1.0, allDirDays.length.toDouble());
       final invNewOrig = 1.0 / math.max(1.0, totFromNewOrig.toDouble());
 
-      final hStates = List<Float64List>.generate(nCand, (_) => Float64List(dMem));
+      while (_hStatesPool.length < nCand) {
+        _hStatesPool.add(Float64List(dMem));
+        _hnStatesPool.add(Float64List(dMem));
+      }
+      final hStates = _hStatesPool;
       final cx = _cx;
 
       for (var ci = 0; ci < nCand; ci++) {
@@ -1335,7 +1354,7 @@ class ApexEngine {
       }
 
       // Pre-Norm RMSNorm Competitive Set-Transformer Rounds
-      final hnStates = List<Float64List>.generate(nCand, (_) => Float64List(dMem));
+      final hnStates = _hnStatesPool;
       final attScores = List<Float64List>.generate(nHeads, (_) => Float64List(nCand));
       final cAtt = _cAtt;
       final hMax = _hMax;

@@ -18,6 +18,8 @@ import '../planner/planner_page.dart';
 import '../policy/policy_page.dart';
 import '../ride_log/pass_editor.dart';
 import '../ride_log/ride_log_page.dart';
+import '../settings/auto_record_page.dart';
+import '../settings/permissions_page.dart';
 import '../settings/settings_page.dart';
 
 class HomePage extends StatefulWidget {
@@ -147,6 +149,15 @@ class _HomePageState extends State<HomePage> {
         const SizedBox(height: Gap.x3),
         if (pending.isNotEmpty) ...[
           _PendingAutoRidesBanner(key: ValueKey(pending.first.id), pending: pending),
+          const SizedBox(height: Gap.x3),
+        ],
+        if (!prefs.onboardingHintDismissed && !prefs.autoRecordEnabled && d.rideLogs.isEmpty && pending.isEmpty) ...[
+          _FirstUseGuideCard(
+            aiEnabled: prefs.personalized && prefs.neuralRanking,
+            onOpenPermissions: () => pushPage(context, (_) => const PermissionsPage()),
+            onOpenAutoRecord: () => pushPage(context, (_) => const AutoRecordPage()),
+            onDismiss: ctl.dismissOnboardingHint,
+          ),
           const SizedBox(height: Gap.x3),
         ],
         if (d.pinnedRoutes.isNotEmpty) ...[
@@ -1165,6 +1176,68 @@ class _PassBreakdownState extends State<_PassBreakdown> {
           child: _open ? widget.child : const SizedBox(width: double.infinity),
         ),
       ],
+    );
+  }
+}
+
+/// 首次使用轻量引导卡：告知用户端侧 AI 模型已默认开启，同时提示按需自行开启自动记录与定位权限。
+class _FirstUseGuideCard extends StatelessWidget {
+  const _FirstUseGuideCard({
+    required this.aiEnabled,
+    required this.onOpenPermissions,
+    required this.onOpenAutoRecord,
+    required this.onDismiss,
+  });
+
+  final bool aiEnabled;
+  final VoidCallback onOpenPermissions;
+  final VoidCallback onOpenAutoRecord;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return AppCard(
+      accentBar: c.accent,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              GlyphIcon(G.sparkle, size: 17, color: c.accentText),
+              const SizedBox(width: Gap.x2),
+              Expanded(
+                child: Text('欢迎使用 · 权限与 AI 说明', style: AppText.headline.copyWith(color: c.label)),
+              ),
+              Pressable(
+                onTap: onDismiss,
+                semanticLabel: '关闭首次引导',
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: GlyphIcon(G.close, size: 14, color: c.label3),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: Gap.x2),
+          Text(
+            aiEnabled
+                ? '端侧离线模型（AMIE-Apex）已默认开启，无需权限即可智能预测选站。如需体验「刷码自动记账」或「自动匹配附近站」，请按需前往权限管理自行开启授权。'
+                : '如需体验「刷码自动记账」或「自动匹配附近站」，请前往权限管理按需自行开启对应系统权限。',
+            style: AppText.footnote.copyWith(color: c.label2, height: 1.5),
+          ),
+          const SizedBox(height: Gap.x3),
+          Wrap(
+            spacing: Gap.x2,
+            runSpacing: Gap.x2,
+            children: [
+              PillButton(label: '前往权限管理', glyph: G.info, tone: ButtonTone.primary, onTap: onOpenPermissions),
+              PillButton(label: '自动记录设置', glyph: G.fare, onTap: onOpenAutoRecord),
+              PillButton(label: '知道了', onTap: onDismiss),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

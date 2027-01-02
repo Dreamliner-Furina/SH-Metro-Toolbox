@@ -1,13 +1,13 @@
-# 申通工具箱 · SH Metro Toolbox (`v2.8.0`)
+# 申通工具箱 · SH Metro Toolbox (`v2.8.1`)
 
-[![Release v2.8.0](https://img.shields.io/github/v/release/zy839971925-zyy/SH-Metro-Toolbox?label=Release&color=4F46E5)](https://github.com/zy839971925-zyy/SH-Metro-Toolbox/releases/tag/v2.8.0)
+[![Release v2.8.1](https://img.shields.io/github/v/release/zy839971925-zyy/SH-Metro-Toolbox?label=Release&color=4F46E5)](https://github.com/zy839971925-zyy/SH-Metro-Toolbox/releases/tag/v2.8.1)
 [![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20iOS-0F172A)]()
 [![Offline](https://img.shields.io/badge/Runtime-100%25%20Offline%20Dart%20AOT-059669)]()
-[![Engine](https://img.shields.io/badge/Model-AMIE--Apex%20v4%20%2B%20Online%20RSI-7C3AED)](docs/paper/AMIE-Apex-v4-Technical-Report.md)
+[![Engine](https://img.shields.io/badge/Model-AMIE--Apex%20v4%20%2B%20Online%20RSI%20v2-7C3AED)](docs/paper/AMIE-Apex-v4-Technical-Report.md)
 
-**申通工具箱（SH Metro Toolbox）** 是一款专为上海轨道交通通勤者与轨交爱好者打造的 **100% 离线双端工具箱（Flutter Android / iOS）**。它把精确离线票价与路径规划、通勤记账与月度省钱精算、**全路网区间 + 单站独立打卡**、**57 款上海在役地铁深度车辆百科**、零打扰自动记账、**脱敏行程训练数据集导出**，以及端侧无梯度概率出行智能引擎 **AMIE-Apex v4 + 端侧自防护在线自进化（Online RSI）** 融为一体——不依赖任何云端服务器，不上传任何个人乘车数据。
+**申通工具箱（SH Metro Toolbox）** 是一款专为上海轨道交通通勤者与轨交爱好者打造的 **100% 离线双端工具箱（Flutter Android / iOS）**。它把精确离线票价与路径规划、通勤记账与月度省钱精算、**全路网区间 + 单站独立打卡**、**57 款上海在役地铁深度车辆百科**、**统一权限管理中心**、零打扰自动记账、**脱敏行程训练数据集导出**，以及端侧无梯度概率出行智能引擎 **AMIE-Apex v4 + 城市语义先验 + 端侧自防护在线自进化（Online RSI v2）** 融为一体——不依赖任何云端服务器，不上传任何个人乘车数据。
 
-[下载 v2.8.0 正式版](https://github.com/zy839971925-zyy/SH-Metro-Toolbox/releases/tag/v2.8.0) · [arXiv 风格技术白皮书 / 论文](docs/paper/AMIE-Apex-v4-Technical-Report.md) · [AMIE-Apex v4 架构速览](docs/amie-apex.md) · [完整评测数据](docs/experiments/apex/summary.md) · [设计系统](docs/design-system.md) · [v2.8.0 更新日志](docs/releases/v2.8.0.md)
+[下载 v2.8.1 正式版](https://github.com/zy839971925-zyy/SH-Metro-Toolbox/releases/tag/v2.8.1) · [arXiv 风格技术白皮书 / 论文](docs/paper/AMIE-Apex-v4-Technical-Report.md) · [AMIE-Apex v4 架构速览](docs/amie-apex.md) · [完整评测数据](docs/experiments/apex/summary.md) · [设计系统](docs/design-system.md) · [v2.8.1 更新日志](docs/releases/v2.8.1.md)
 
 ---
 
@@ -44,7 +44,8 @@
 - **脱敏行程数据集导出（`v2.8.0` 新增）**：在「设置 → 备份与同步」与「出行智能 → 控制」中支持自愿导出纯脱敏行程序列（`amie_trip_dataset_v1`，剥离金额/备注/次卡/GPS/设备标识，可选按整周匿名化日期），方便提交给开发者用于真实分布评测与下一代 AMIE 模型持续优化。
 - **26 城离线图谱（多城市实验模式，默认关闭）**：内置 26 座城市 WGS-84 离线车站坐标图谱，开启后可切换跨城车型目录与跨城记账；关闭后自动隐藏外地记录但无损保留原始数据，且上海计价与 AMIE 模型始终严格隔离，杜绝跨城污染。
 
-### 4. 零打扰自动记账（可选授权）
+### 4. 统一权限管理中心与零打扰自动记账（可选授权）
+- **统一权限管理（`v2.8.1` 新增）**：在 **设置 → 权限管理** 一站式查看与授权前台/后台定位、Android 通知使用权、电池优化与 iOS 快捷指令自动化；初次安装默认直接开启零权限端侧 AI 模型（AMIE-Apex），并在首页提供可一键关闭的轻量引导卡提示用户按需开启自动记账与定位。
 - **通知监听 + 隧道被动定位融合**：通过独立 `:capture` 进程离线解析进出站/乘车码通知，结合地下无信号期间的被动定位推理生成「首页待确认行程横幅」，支持公交换乘双向合并去重、缺失站名按扣费反推候选线路，用户手动确认前绝不写入正式账本。
 
 ### 5. 出行智能观测台（AMIE Observatory）

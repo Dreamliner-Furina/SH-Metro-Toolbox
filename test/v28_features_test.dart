@@ -2,10 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sh_metro_toolbox/app/app.dart';
 import 'package:sh_metro_toolbox/data/engine/amie_engine.dart';
 import 'package:sh_metro_toolbox/data/engine/amie_hybrid_ranker.dart';
 import 'package:sh_metro_toolbox/data/engine/local_destination_ranker.dart';
+import 'package:sh_metro_toolbox/data/engine/shanghai_station_semantics.dart';
 import 'package:sh_metro_toolbox/data/fleet/fleet_database.dart';
 import 'package:sh_metro_toolbox/data/fleet/fleet_encyclopedia.dart';
 import 'package:sh_metro_toolbox/data/network/metro_network.dart';
@@ -146,7 +149,7 @@ void main() {
       expect(r2.probs[i], closeTo(r1.probs[i], 1e-7), reason: 'Scratch buffer leakage at station $i');
     }
 
-    // Verify Online RSI telemetry in AmieHybridRanker
+    // Verify Online RSI v2 telemetry in AmieHybridRanker
     final ranker = AmieHybridRanker.create(
       weights: weights,
       stationNames: stationNames,
@@ -155,6 +158,95 @@ void main() {
       newestFirst: histA,
     );
     final info = ranker.modelInfoMap();
-    expect(info['onlineRsi'], isA<Map<String, Object?>>());
+    final rsi = info['onlineRsi'] as Map<String, Object?>;
+    expect(rsi.containsKey('odResidualCount'), isTrue);
+  });
+
+  test('2028 holiday calendar, Holiday Eve/Return detection & ShanghaiStationSemantics preserve visited probability mass', () {
+    // 2026-04-30 17:30 CST is Labor Day Eve (working day before 5/1..5/5 break)
+    final laborEve = DateTime.utc(2026, 4, 30, 17, 30);
+    expect(workingDay(laborEve), isTrue);
+    expect(isHolidayEve(laborEve), isTrue);
+    expect(isHolidayReturnDay(laborEve), isFalse);
+
+    // 2026-05-05 15:00 CST is Labor Day return day (last day of 5-day break, 5/6 is workday)
+    final laborRet = DateTime.utc(2026, 5, 5, 15, 0);
+    expect(workingDay(laborRet), isFalse);
+    expect(isHolidayReturnDay(laborRet), isTrue);
+
+    // 2028 Spring Festival holiday check
+    expect(workingDay(DateTime.utc(2028, 1, 26, 10, 0)), isFalse);
+    expect(workingDay(DateTime.utc(2028, 1, 22, 10, 0)), isTrue);
+
+    final net = MetroCompactNetwork(compactJson);
+    final names = [for (final s in net.stations) s.name];
+    final originId = net.stationID('人民广场')!;
+    final hubId = net.stationID('虹桥火车站')!;
+    final visitedId = net.stationID('张江高科')!;
+    final base = Float32List(names.length);
+    for (var i = 0; i < names.length; i++) {
+      if (i != originId) base[i] = 1.0 / (names.length - 1);
+    }
+    base[visitedId] = 0.60;
+    final rem = 0.40 / (names.length - 2);
+    for (var i = 0; i < names.length; i++) {
+      if (i != originId && i != visitedId) base[i] = rem;
+    }
+
+    final eveMs = DateTime.utc(2026, 4, 30, 9, 30).millisecondsSinceEpoch; // 17:30 CST
+    final modulated = ShanghaiStationSemantics.modulateExploration(
+      probs: base,
+      stationNames: names,
+      originId: originId,
+      nowMs: eveMs,
+      visitedStations: const {'张江高科'},
+      isColdStart: false,
+    );
+    // Visited station mass is strictly preserved; intercity hub gets boosted among unseen stations
+    expect(modulated[visitedId], closeTo(0.60, 1e-5));
+    expect(modulated[hubId], greaterThan(base[hubId]));
+    expect(modulated[originId], 0.0);
+    final sum = modulated.fold<double>(0.0, (a, b) => a + b);
+    expect(sum, closeTo(1.0, 1e-4));
+  });
+
+  testWidgets('First-run defaults AI ON, shows dismissible onboarding card, and unified PermissionsPage works', (tester) async {
+    final ctl = makeCtl();
+    addTearDown(ctl.dispose);
+    expect(ctl.state.preferences.personalized, isTrue);
+    expect(ctl.state.preferences.neuralRanking, isTrue);
+    expect(ctl.state.preferences.autoRecordEnabled, isFalse);
+    expect(ctl.state.preferences.onboardingHintDismissed, isFalse);
+
+    tester.view.physicalSize = const Size(393, 852);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(size: Size(393, 852), disableAnimations: true),
+        child: ToolboxApp(controller: ctl),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Home shows first-use guide card explaining AI is ON & permissions/auto-record are user opt-in
+    expect(find.text('欢迎使用 · 权限与 AI 说明'), findsOneWidget);
+    await tester.tap(find.text('前往权限管理'));
+    await tester.pumpAndSettle();
+
+    // Unified PermissionsPage renders all sections
+    expect(find.text('权限管理'), findsOneWidget);
+    expect(find.text('系统权限总览'), findsOneWidget);
+    expect(find.text('端侧离线 AI 模型（AMIE-Apex）'), findsOneWidget);
+
+    await tester.tap(find.bySemanticsLabel('返回'));
+    await tester.pumpAndSettle();
+
+    // Dismissing onboarding hint hides it permanently
+    await tester.tap(find.text('知道了'));
+    await tester.pumpAndSettle();
+    expect(ctl.state.preferences.onboardingHintDismissed, isTrue);
+    expect(find.text('欢迎使用 · 权限与 AI 说明'), findsNothing);
   });
 }
