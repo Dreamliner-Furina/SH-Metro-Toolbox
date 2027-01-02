@@ -46,7 +46,7 @@ class _FleetPageState extends State<FleetPage> {
   Widget build(BuildContext context) {
     final ctl = ToolboxScope.of(context);
     final c = context.c;
-    final activeCityId = _cityOverride ?? ctl.detectedCityId;
+    final activeCityId = !ctl.multiCity ? 'SH' : _cityOverride ?? ctl.detectedCityId;
     final activeCityName = ctl.cityAtlas.cityName(activeCityId);
     final hasFleet = CityFleetDatabase.hasFleet(activeCityId);
     final citySeries = CityFleetDatabase.seriesForCity(activeCityId);
@@ -62,7 +62,7 @@ class _FleetPageState extends State<FleetPage> {
     ctl.fleetCity = activeCityId;
     ctl.fleetLine = effectiveLine;
     final (hit, matched) = CityFleetDatabase.search(activeCityId, _q);
-    final otherCities = CityFleetDatabase.otherCities(activeCityId, _q);
+    final otherCities = ctl.multiCity && searching ? CityFleetDatabase.otherCities(activeCityId, _q) : const <String, MetroTrainSeries>{};
     final number = MetroFleetDatabase.normalize(_q);
     void chooseCity(String id) => setState(() {
       _cityOverride = id;
@@ -84,49 +84,53 @@ class _FleetPageState extends State<FleetPage> {
         : name.replaceAll('号线', '');
 
     // 城市快速切换列表：已收录车型城市优先（上海、贵阳、北京、广州、深圳、杭州），后接全国其余 20 城
-    final cityIds = <String>[
-      ...CityFleetDatabase.supportedFleetCities,
-      for (final city in ctl.cityAtlas.cities)
-        if (!CityFleetDatabase.supportedFleetCities.contains(city.id)) city.id,
-    ];
+    final cityIds = !ctl.multiCity
+        ? const <String>[]
+        : <String>[
+            ...CityFleetDatabase.supportedFleetCities,
+            for (final city in ctl.cityAtlas.cities)
+              if (!CityFleetDatabase.supportedFleetCities.contains(city.id)) city.id,
+          ];
 
     return AppPage(
       title: '车辆',
       bottomInset: widget.bottomInset,
       actions: [SettingsAction(onTap: () => pushPage(context, (_) => const SettingsPage()))],
       children: [
-        SizedBox(
-          height: 40,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: cityIds.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 6),
-            itemBuilder: (_, idx) {
-              final cid = cityIds[idx];
-              final selected = cid == activeCityId;
-              final supported = CityFleetDatabase.hasFleet(cid);
-              return Pressable(
-                onTap: () => chooseCity(cid),
-                scale: 0.94,
-                child: AnimatedContainer(
-                  duration: context.reduceMotion ? Duration.zero : Motion.base,
-                  curve: Motion.standard,
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  alignment: Alignment.center,
-                  decoration: ShapeDecoration(color: selected ? c.accent : c.elev1, shape: squircle(16) as OutlinedBorder),
-                  child: Text(
-                    '${ctl.cityAtlas.cityName(cid)}${supported ? '' : ' · 待收录'}',
-                    style: AppText.caption.copyWith(
-                      color: selected ? c.onAccent : (supported ? c.label : c.label3),
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+        if (ctl.multiCity) ...[
+          SizedBox(
+            height: Gap.hit,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: cityIds.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 6),
+              itemBuilder: (_, idx) {
+                final cid = cityIds[idx];
+                final selected = cid == activeCityId;
+                final supported = CityFleetDatabase.hasFleet(cid);
+                return Pressable(
+                  onTap: () => chooseCity(cid),
+                  scale: 0.94,
+                  child: AnimatedContainer(
+                    duration: context.reduceMotion ? Duration.zero : Motion.base,
+                    curve: Motion.standard,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    alignment: Alignment.center,
+                    decoration: ShapeDecoration(color: selected ? c.accent : c.elev1, shape: squircle(16) as OutlinedBorder),
+                    child: Text(
+                      '${ctl.cityAtlas.cityName(cid)}${supported ? '' : ' · 待收录'}',
+                      style: AppText.caption.copyWith(
+                        color: selected ? c.onAccent : (supported ? c.label : c.label3),
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
-        ),
-        const SizedBox(height: Gap.x2),
+          const SizedBox(height: Gap.x2),
+        ],
         if (!hasFleet && !searching)
           AppCard(
             child: Column(

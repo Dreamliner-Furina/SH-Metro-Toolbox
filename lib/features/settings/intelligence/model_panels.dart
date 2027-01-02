@@ -64,20 +64,19 @@ class _CandidateAnatomyPanelState extends State<CandidateAnatomyPanel> {
           ),
           const SizedBox(height: Gap.x3),
           // 专家图例
-          Wrap(
-            spacing: Gap.x3,
-            runSpacing: 4,
-            children: [for (final s in sources) _Key(s.$2, s.$1)],
-          ),
+          Wrap(spacing: Gap.x3, runSpacing: 4, children: [for (final s in sources) _Key(s.$2, s.$1)]),
           const SizedBox(height: Gap.x3),
           if (cands.isEmpty)
-            SizedBox(height: 80, child: Center(child: GlyphIcon(NG.gate, size: 28, color: p.ink3.withValues(alpha: .5))))
+            SizedBox(
+              height: 80,
+              child: Center(child: GlyphIcon(NG.gate, size: 28, color: p.ink3.withValues(alpha: .5))),
+            )
           else
             for (var i = 0; i < cands.length; i++) ...[
               _AnatomyRow(
                 rank: i + 1,
                 c: cands[i],
-                maxP: cands.map((c)=>c.pFinal).reduce(math.max),
+                maxP: cands.map((c) => c.pFinal).reduce(math.max),
                 sources: sources,
                 open: _open == i,
                 onTap: () => setState(() => _open = _open == i ? null : i),
@@ -90,12 +89,12 @@ class _CandidateAnatomyPanelState extends State<CandidateAnatomyPanel> {
   }
 
   static List<(String, Signal, double Function(CandidateBreakdown))> _sources(NeuralPalette p) => [
-        ('先验', p.neutral, (c) => c.pPrior),
-        ('贝叶斯', p.bayes, (c) => c.pBayes),
-        ('情景', p.memory, (c) => c.pEpisodic),
-        ('Repeat', Signal(p.bayes.line, Color.lerp(p.bayes.glow, p.neural.glow, .45)!), (c) => c.pPtr),
-        ('Explore', p.explore, (c) => c.pGlobal),
-      ];
+    ('先验', p.neutral, (c) => c.pPrior),
+    ('贝叶斯', p.bayes, (c) => c.pBayes),
+    ('情景', p.memory, (c) => c.pEpisodic),
+    ('Repeat', Signal(p.bayes.line, Color.lerp(p.bayes.glow, p.neural.glow, .45)!), (c) => c.pPtr),
+    ('Explore', p.explore, (c) => c.pGlobal),
+  ];
 }
 
 class _Key extends StatelessWidget {
@@ -105,16 +104,30 @@ class _Key extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.np;
-    return Row(mainAxisSize: MainAxisSize.min, children: [
-      Container(width: 8, height: 8, decoration: ShapeDecoration(shape: squircle(2.5), color: p.isDark ? s.glow : s.line)),
-      const SizedBox(width: 4),
-      Text(label, style: AppText.caption.copyWith(color: p.ink2)),
-    ]);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: ShapeDecoration(shape: squircle(2.5), color: p.isDark ? s.glow : s.line),
+        ),
+        const SizedBox(width: 4),
+        Text(label, style: AppText.caption.copyWith(color: p.ink2)),
+      ],
+    );
   }
 }
 
 class _AnatomyRow extends StatelessWidget {
-  const _AnatomyRow({required this.rank, required this.c, required this.maxP, required this.sources, required this.open, required this.onTap});
+  const _AnatomyRow({
+    required this.rank,
+    required this.c,
+    required this.maxP,
+    required this.sources,
+    required this.open,
+    required this.onTap,
+  });
   final int rank;
   final CandidateBreakdown c;
   final double maxP;
@@ -151,13 +164,22 @@ class _AnatomyRow extends StatelessWidget {
                 children: [
                   SizedBox(width: 18, child: Text('$rank', style: din(12, top ? p.bayes.line : p.ink3))),
                   Expanded(
-                    child: Row(children: [
-                      Flexible(
-                        child: Text(c.stationName,
-                            style: AppText.subhead.copyWith(color: p.ink, fontWeight: top ? FontWeight.w700 : FontWeight.w500), maxLines: 1, overflow: TextOverflow.ellipsis),
-                      ),
-                      if (c.isUnseen) ...[const SizedBox(width: 5), ReadoutChip(glyph: G.sparkle, text: 'NEW', signal: p.explore, dense: true)],
-                    ]),
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            c.stationName,
+                            style: AppText.subhead.copyWith(color: p.ink, fontWeight: top ? FontWeight.w700 : FontWeight.w500),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (c.isUnseen) ...[
+                          const SizedBox(width: 5),
+                          ReadoutChip(glyph: G.sparkle, text: 'NEW', signal: p.explore, dense: true),
+                        ],
+                      ],
+                    ),
                   ),
                   TweenNumber(value: c.pFinal * 100, format: (v) => '${v.toStringAsFixed(1)}%', style: din(13, top ? p.ink : p.ink2)),
                 ],
@@ -172,7 +194,9 @@ class _AnatomyRow extends StatelessWidget {
                   spring: NSpring.gauge,
                   visibilityGated: true,
                   builder: (_, t, _) => CustomPaint(
-                    painter: _StackPainter(p, [for (var k = 0; k < raw.length; k++) (sum <= 0 ? 0.0 : raw[k] / sum, sources[k].$2)], (c.pFinal / math.max(1e-9, maxP)) * t),
+                    painter: _StackPainter(p, [
+                      for (var k = 0; k < raw.length; k++) (sum <= 0 ? 0.0 : raw[k] / sum, sources[k].$2),
+                    ], (c.pFinal / math.max(1e-9, maxP)) * t),
                   ),
                 ),
               ),
@@ -186,29 +210,46 @@ class _AnatomyRow extends StatelessWidget {
                       for (var k = 0; k < sources.length; k++)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 5),
-                          child: Row(children: [
-                            SizedBox(width: 58, child: Text(sources[k].$1, style: AppText.caption.copyWith(color: p.ink2))),
-                            Expanded(
-                              child: SizedBox(
-                                height: 5,
-                                child: SpringValue(
-                                  value: open ? raw[k] / math.max(1e-9, raw.reduce(math.max)) : 0,
-                                  spring: NSpring.gauge,
-                                  builder: (_, v, _) => CustomPaint(painter: _LinePainter(p, sources[k].$2, v)),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 58,
+                                child: Text(sources[k].$1, style: AppText.caption.copyWith(color: p.ink2)),
+                              ),
+                              Expanded(
+                                child: SizedBox(
+                                  height: 5,
+                                  child: SpringValue(
+                                    value: open ? raw[k] / math.max(1e-9, raw.reduce(math.max)) : 0,
+                                    spring: NSpring.gauge,
+                                    builder: (_, v, _) => CustomPaint(painter: _LinePainter(p, sources[k].$2, v)),
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            SizedBox(width: 52, child: Text(raw[k].toStringAsFixed(4), textAlign: TextAlign.right, style: din(10.5, p.ink))),
-                          ]),
+                              const SizedBox(width: 8),
+                              SizedBox(
+                                width: 52,
+                                child: Text(raw[k].toStringAsFixed(4), textAlign: TextAlign.right, style: din(10.5, p.ink)),
+                              ),
+                            ],
+                          ),
                         ),
                       const SizedBox(height: 3),
-                      Row(children: [
-                        GlyphIcon(G.info, size: 12, color: p.ink3),
-                        const SizedBox(width: 5),
-                        Expanded(child: Text(c.reason, style: AppText.caption.copyWith(color: p.ink2), maxLines: 2, overflow: TextOverflow.ellipsis)),
-                        Text('rule ${c.ruleScore.toStringAsFixed(2)}', style: din(10, p.ink3)),
-                      ]),
+                      Row(
+                        children: [
+                          GlyphIcon(G.info, size: 12, color: p.ink3),
+                          const SizedBox(width: 5),
+                          Expanded(
+                            child: Text(
+                              c.reason,
+                              style: AppText.caption.copyWith(color: p.ink2),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          Text('rule ${c.ruleScore.toStringAsFixed(2)}', style: din(10, p.ink3)),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -257,9 +298,13 @@ class _StackPainter extends CustomPainter {
       if (seg <= 0) continue;
       canvas.drawRect(Rect.fromLTWH(x, 0, seg, size.height), Paint()..color = p.isDark ? s.glow : s.line);
       x += seg;
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), Paint()
-        ..color = p.stageTop
-        ..strokeWidth = 1);
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, size.height),
+        Paint()
+          ..color = p.stageTop
+          ..strokeWidth = 1,
+      );
     }
     // 顶部高光：让色条有「玻璃管」的体积感
     canvas.drawRect(
@@ -333,22 +378,22 @@ class MemoryTapePanel extends StatelessWidget {
                 ? Center(child: GlyphIcon(NG.memory, size: 28, color: p.ink3.withValues(alpha: .5)))
                 : RevealBuilder(
                     spring: NSpring.make(90, .8),
-                    builder: (_, t) => CustomPaint(
-                      painter: _TapePainter(p, o!.memoryLabels, o.memoryAgesDays, att, t),
-                      size: Size.infinite,
-                    ),
+                    builder: (_, t) =>
+                        CustomPaint(painter: _TapePainter(p, o!.memoryLabels, o.memoryAgesDays, att, t), size: Size.infinite),
                   ),
           ),
           const SizedBox(height: Gap.x2),
-          Row(children: [
-            GlyphIcon(NG.attention, size: 12, color: p.explore.line),
-            const SizedBox(width: 4),
-            Text('柱高 = 注意力', style: AppText.caption.copyWith(color: p.ink2)),
-            const Spacer(),
-            GlyphIcon(G.calendar, size: 12, color: p.memory.line),
-            const SizedBox(width: 4),
-            Text('横轴 = 距今天数 (log)', style: AppText.caption.copyWith(color: p.ink2)),
-          ]),
+          Row(
+            children: [
+              GlyphIcon(NG.attention, size: 12, color: p.explore.line),
+              const SizedBox(width: 4),
+              Text('柱高 = 注意力', style: AppText.caption.copyWith(color: p.ink2)),
+              const Spacer(),
+              GlyphIcon(G.calendar, size: 12, color: p.memory.line),
+              const SizedBox(width: 4),
+              Text('横轴 = 距今天数 (log)', style: AppText.caption.copyWith(color: p.ink2)),
+            ],
+          ),
         ],
       ),
     );
@@ -371,15 +416,23 @@ class _TapePainter extends CustomPainter {
     // 对数时间轴：今天在右，越旧越靠左
     final maxAge = math.max(1.0, ages.fold<double>(1, math.max));
     double xOf(double age) => w - 10 - (w - 20) * (math.log(1 + age) / math.log(1 + maxAge));
-    canvas.drawLine(Offset(6, baseY), Offset(w - 6, baseY), Paint()
-      ..color = p.gridStrong
-      ..strokeWidth = 1);
+    canvas.drawLine(
+      Offset(6, baseY),
+      Offset(w - 6, baseY),
+      Paint()
+        ..color = p.gridStrong
+        ..strokeWidth = 1,
+    );
     for (final d in [0, 1, 7, 30, 90]) {
       if (d > maxAge) continue;
       final x = xOf(d.toDouble());
-      canvas.drawLine(Offset(x, baseY), Offset(x, baseY + 4), Paint()
-        ..color = p.ink3
-        ..strokeWidth = 1);
+      canvas.drawLine(
+        Offset(x, baseY),
+        Offset(x, baseY + 4),
+        Paint()
+          ..color = p.ink3
+          ..strokeWidth = 1,
+      );
       _txt(canvas, d == 0 ? '今' : '${d}d', Offset(x, baseY + 12), p.ink3, 8.5, center: true);
     }
     final maxA = att.isEmpty ? 1.0 : math.max(1e-9, att.reduce(math.max));
@@ -392,10 +445,14 @@ class _TapePainter extends CustomPainter {
       final k = seg(t, i / labels.length * .5, .5 + i / labels.length * .5);
       final top = baseY - (baseY - 18) * a * k;
       final s = labelled.contains(i) ? p.explore : p.memory;
-      canvas.drawLine(Offset(x, baseY), Offset(x, top), Paint()
-        ..strokeWidth = 3
-        ..strokeCap = StrokeCap.round
-        ..shader = ui.Gradient.linear(Offset(x, baseY), Offset(x, top), [s.glow.withValues(alpha: .2), p.isDark ? s.glow : s.line]));
+      canvas.drawLine(
+        Offset(x, baseY),
+        Offset(x, top),
+        Paint()
+          ..strokeWidth = 3
+          ..strokeCap = StrokeCap.round
+          ..shader = ui.Gradient.linear(Offset(x, baseY), Offset(x, top), [s.glow.withValues(alpha: .2), p.isDark ? s.glow : s.line]),
+      );
       canvas.drawCircle(Offset(x, top), 3 + 3 * a, p.glowPaint(s.glow, 3, .6 * k));
       canvas.drawCircle(Offset(x, top), 2.2, Paint()..color = p.isDark ? const Color(0xFFFFFFFF) : s.line);
       canvas.drawCircle(Offset(x, baseY), 2, Paint()..color = p.isDark ? p.memory.glow : p.memory.line);
@@ -409,7 +466,13 @@ class _TapePainter extends CustomPainter {
     final tp = TextPainter(
       text: TextSpan(
         text: s,
-        style: TextStyle(fontSize: size, color: c, fontWeight: bold ? FontWeight.w600 : FontWeight.w500, fontFamily: AppFonts.fallback.first, fontFamilyFallback: AppFonts.fallback),
+        style: TextStyle(
+          fontSize: size,
+          color: c,
+          fontWeight: bold ? FontWeight.w600 : FontWeight.w500,
+          fontFamily: AppFonts.fallback.first,
+          fontFamilyFallback: AppFonts.fallback,
+        ),
       ),
       textDirection: TextDirection.ltr,
     )..layout(maxWidth: 90);
@@ -440,7 +503,7 @@ class WeightMicroscopePanel extends StatefulWidget {
 class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
   int _sel = 0;
   final _cache = <String, ui.Image>{};
-  final _pending=<String>{};
+  final _pending = <String>{};
   final _stats = <String, WeightStats>{};
   bool? _dark;
 
@@ -453,7 +516,13 @@ class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
     }
 
     return [
-      if(w.residual case final r?) t('残差校准','W_CTX',r.inputWeights,r.hidden),
+      if (w.transit case final a?) ...[
+        t('端点记忆', 'W_MEM', a.memory, 45),
+        t('地标距离', 'KM', a.landmarks, 415),
+        t('路网查询', 'W_GEO', a.query, 17),
+        t('路网读出', 'W_KEY', a.key, 16),
+      ],
+      if (w.residual case final r?) t('残差校准', 'W_CTX', r.inputWeights, r.hidden),
       t('查询投影', 'W_Q', w.wq, d),
       t('键投影', 'W_K', w.wk, d),
       t('值投影', 'W_V', w.wv, d),
@@ -487,7 +556,7 @@ class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
     if (_cache.containsKey(t.code) || !_pending.add(t.code)) return;
     final img = await bakeWeightImage(t.data, t.rows, t.cols, p);
     _pending.remove(t.code);
-    if (!mounted || _dark!=p.isDark) {
+    if (!mounted || _dark != p.isDark) {
       img.dispose();
       return;
     }
@@ -506,7 +575,7 @@ class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
       _dark = p.isDark;
     }
     if (w == null) return const SizedBox.shrink();
-    final list = _items??=_tensors(w);
+    final list = _items ??= _tensors(w);
     for (final t in list) {
       _ensure(t, p);
     }
@@ -531,7 +600,11 @@ class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(14),
               child: DecoratedBox(
-                decoration: BoxDecoration(color: p.well, border: Border.all(color: p.glassEdge, width: .6), borderRadius: BorderRadius.circular(14)),
+                decoration: BoxDecoration(
+                  color: p.well,
+                  border: Border.all(color: p.glassEdge, width: .6),
+                  borderRadius: BorderRadius.circular(14),
+                ),
                 child: AnimatedSwitcher(
                   duration: NMotion.of(context, const Duration(milliseconds: 520)),
                   switchInCurve: Motion.springCurve(Motion.gentle),
@@ -554,7 +627,13 @@ class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
                           ? const SizedBox.expand()
                           : Padding(
                               padding: const EdgeInsets.fromLTRB(14, 24, 14, 26),
-                              child: RawImage(image: _cache[cur.code], width: double.infinity, height: double.infinity, fit: BoxFit.fill, filterQuality: FilterQuality.none),
+                              child: RawImage(
+                                image: _cache[cur.code],
+                                width: double.infinity,
+                                height: double.infinity,
+                                fit: BoxFit.fill,
+                                filterQuality: FilterQuality.none,
+                              ),
                             ),
                     ),
                   ),
@@ -629,7 +708,12 @@ class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
                                 borderRadius: BorderRadius.circular(6),
                                 child: _cache[t.code] == null
                                     ? const SizedBox.expand()
-                                    : RawImage(image: _cache[t.code], fit: BoxFit.cover, filterQuality: FilterQuality.none, width: double.infinity),
+                                    : RawImage(
+                                        image: _cache[t.code],
+                                        fit: BoxFit.cover,
+                                        filterQuality: FilterQuality.none,
+                                        width: double.infinity,
+                                      ),
                               ),
                             ),
                             const SizedBox(height: 3),
@@ -669,9 +753,13 @@ class _HistPainter extends CustomPainter {
         Paint()..color = (p.isDark ? s.glow : s.line).withValues(alpha: .35 + .65 * v),
       );
     }
-    canvas.drawLine(Offset(size.width / 2, 0), Offset(size.width / 2, size.height), Paint()
-      ..color = p.ink3
-      ..strokeWidth = .8);
+    canvas.drawLine(
+      Offset(size.width / 2, 0),
+      Offset(size.width / 2, size.height),
+      Paint()
+        ..color = p.ink3
+        ..strokeWidth = .8,
+    );
   }
 
   @override
@@ -714,28 +802,34 @@ class ArchitecturePanel extends StatelessWidget {
               child: RevealBuilder(
                 spring: NSpring.make(110, .8),
                 builder: (_, t) => CustomPaint(
-                  painter: _LedgerPainter(p, [for (var i = 0; i < layers.length; i++) (layers[i].params / math.max(1, total), palette[i % palette.length], layers[i].trainable)], t),
+                  painter: _LedgerPainter(p, [
+                    for (var i = 0; i < layers.length; i++)
+                      (layers[i].params / math.max(1, total), palette[i % palette.length], layers[i].trainable),
+                  ], t),
                 ),
               ),
             ),
           const SizedBox(height: Gap.x3),
-          for (var i = 0; i < layers.length; i++) _LayerRow(layer: layers[i], signal: palette[i % palette.length], share: layers[i].params / math.max(1, total)),
+          for (var i = 0; i < layers.length; i++)
+            _LayerRow(layer: layers[i], signal: palette[i % palette.length], share: layers[i].params / math.max(1, total)),
           if (w != null) ...[
             const SizedBox(height: Gap.x3),
             Container(height: .6, color: p.gridStrong),
             const SizedBox(height: Gap.x3),
             // 结构超参矩阵
-            _Matrix(cells: [
-              ('d_model', '${w.dModel}', p.neural),
-              ('heads', '${w.nHeads}', p.explore),
-              ('head_dim', '${w.headDim}', p.explore),
-              ('ffn', '${w.ffDim}', p.neural),
-              ('loops T', '${w.nLoops}', p.bayes),
-              ('stations', '${w.nStations}', p.memory),
-              ('same-line', w.sameLineScale.toStringAsFixed(2), p.neutral),
-              ('τ_repeat', math.exp(w.repeatLogTemp).toStringAsFixed(2), p.bayes),
-              ('gate b', w.gateHB.toStringAsFixed(2), p.bayes),
-            ]),
+            _Matrix(
+              cells: [
+                ('d_model', '${w.dModel}', p.neural),
+                ('heads', '${w.nHeads}', p.explore),
+                ('head_dim', '${w.headDim}', p.explore),
+                ('ffn', '${w.ffDim}', p.neural),
+                ('loops T', '${w.nLoops}', p.bayes),
+                ('stations', '${w.nStations}', p.memory),
+                ('same-line', w.sameLineScale.toStringAsFixed(2), p.neutral),
+                ('τ_repeat', math.exp(w.repeatLogTemp).toStringAsFixed(2), p.bayes),
+                ('gate b', w.gateHB.toStringAsFixed(2), p.bayes),
+              ],
+            ),
             const SizedBox(height: Gap.x3),
             // 开关位：真实配置旗标
             Wrap(
@@ -756,20 +850,43 @@ class ArchitecturePanel extends StatelessWidget {
           // 决策门槛：来自 amie_fast_path.dart 的真实常数 + 本次弃权阈值
           Row(
             children: [
-              Expanded(child: _Threshold(glyph: NG.bolt, label: '早退 p̂', value: '≥ 0.86', signal: p.bayes)),
-              Expanded(child: _Threshold(glyph: NG.curve, label: '早退 H', value: '≤ 0.55', signal: p.bayes)),
-              Expanded(child: _Threshold(glyph: G.repeat, label: '历史', value: '≥ 6', signal: p.neutral)),
-              Expanded(child: _Threshold(glyph: NG.pause, label: '弃权 τ', value: tau == null ? '—' : fmtPct(tau), signal: p.memory)),
+              Expanded(
+                child: _Threshold(glyph: NG.bolt, label: '早退 p̂', value: '≥ 0.86', signal: p.bayes),
+              ),
+              Expanded(
+                child: _Threshold(glyph: NG.curve, label: '早退 H', value: '≤ 0.55', signal: p.bayes),
+              ),
+              Expanded(
+                child: _Threshold(glyph: G.repeat, label: '历史', value: '≥ 6', signal: p.neutral),
+              ),
+              Expanded(
+                child: _Threshold(glyph: NG.pause, label: '弃权 τ', value: tau == null ? '—' : fmtPct(tau), signal: p.memory),
+              ),
             ],
           ),
           if (amie != null) ...[
             const SizedBox(height: Gap.x3),
-            Row(children: [
-              Expanded(child: _Threshold(glyph: NG.memory, label: '历史窗', value: '${amie!.historySize}/${AmieHybridRanker.maxHistory}', signal: p.memory)),
-              Expanded(child: _Threshold(glyph: NG.chip, label: '已推理', value: fmtInt(amie!.totalPredictions), signal: p.neural)),
-              Expanded(child: _Threshold(glyph: G.sync, label: '已访站', value: '${amie!.bayes.visitedIds.length}', signal: p.explore)),
-              Expanded(child: _Threshold(glyph: NG.latent, label: 'z 历史', value: '${amie!.zUserNormHistory.length}', signal: p.explore)),
-            ]),
+            Row(
+              children: [
+                Expanded(
+                  child: _Threshold(
+                    glyph: NG.memory,
+                    label: '历史窗',
+                    value: '${amie!.historySize}/${AmieHybridRanker.maxHistory}',
+                    signal: p.memory,
+                  ),
+                ),
+                Expanded(
+                  child: _Threshold(glyph: NG.chip, label: '已推理', value: fmtInt(amie!.totalPredictions), signal: p.neural),
+                ),
+                Expanded(
+                  child: _Threshold(glyph: G.sync, label: '已访站', value: '${amie!.bayes.visitedIds.length}', signal: p.explore),
+                ),
+                Expanded(
+                  child: _Threshold(glyph: NG.latent, label: 'z 历史', value: '${amie!.zUserNormHistory.length}', signal: p.explore),
+                ),
+              ],
+            ),
           ],
         ],
       ),
@@ -801,16 +918,24 @@ class _LedgerPainter extends CustomPainter {
         canvas.save();
         canvas.clipRect(rect);
         for (var dx = -size.height; dx < wseg; dx += 5) {
-          canvas.drawLine(Offset(x + dx, size.height), Offset(x + dx + size.height, 0), Paint()
-            ..color = const Color(0x55FFFFFF)
-            ..strokeWidth = 1.2);
+          canvas.drawLine(
+            Offset(x + dx, size.height),
+            Offset(x + dx + size.height, 0),
+            Paint()
+              ..color = const Color(0x55FFFFFF)
+              ..strokeWidth = 1.2,
+          );
         }
         canvas.restore();
       }
       x += wseg;
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), Paint()
-        ..color = p.stageTop
-        ..strokeWidth = 1.2);
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, size.height),
+        Paint()
+          ..color = p.stageTop
+          ..strokeWidth = 1.2,
+      );
     }
     canvas.restore();
   }
@@ -832,15 +957,29 @@ class _LayerRow extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 9),
       child: Row(
         children: [
-          Container(width: 3, height: 30, decoration: BoxDecoration(color: p.isDark ? signal.glow : signal.line, borderRadius: BorderRadius.circular(2))),
+          Container(
+            width: 3,
+            height: 30,
+            decoration: BoxDecoration(color: p.isDark ? signal.glow : signal.line, borderRadius: BorderRadius.circular(2)),
+          ),
           const SizedBox(width: 9),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(layer.name, style: AppText.footnote.copyWith(color: p.ink, fontWeight: FontWeight.w600), maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(
+                  layer.name,
+                  style: AppText.footnote.copyWith(color: p.ink, fontWeight: FontWeight.w600),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 const SizedBox(height: 2),
-                Text(layer.shapeLabel, style: din(9.5, p.ink3, weight: FontWeight.w500), maxLines: 1, overflow: TextOverflow.ellipsis),
+                Text(
+                  layer.shapeLabel,
+                  style: din(9.5, p.ink3, weight: FontWeight.w500),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ],
             ),
           ),
@@ -850,11 +989,14 @@ class _LayerRow extends StatelessWidget {
             children: [
               Text(fmtInt(layer.params), style: din(12, p.ink)),
               const SizedBox(height: 2),
-              Row(mainAxisSize: MainAxisSize.min, children: [
-                GlyphIcon(layer.trainable ? G.sync : NG.lock, size: 10, color: layer.trainable ? p.bayes.line : p.ink3),
-                const SizedBox(width: 3),
-                Text('‖·‖ ${layer.l2Norm.toStringAsFixed(1)}', style: din(9.5, p.ink3, weight: FontWeight.w500)),
-              ]),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  GlyphIcon(layer.trainable ? G.sync : NG.lock, size: 10, color: layer.trainable ? p.bayes.line : p.ink3),
+                  const SizedBox(width: 3),
+                  Text('‖·‖ ${layer.l2Norm.toStringAsFixed(1)}', style: din(9.5, p.ink3, weight: FontWeight.w500)),
+                ],
+              ),
             ],
           ),
         ],
@@ -870,29 +1012,34 @@ class _Matrix extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.np;
-    return LayoutBuilder(builder: (context, box) {
-      final cw = (box.maxWidth - 2 * 6) / 3;
-      return Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          for (final (k, v, s) in cells)
-            Container(
-              width: cw,
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-              decoration: ShapeDecoration(shape: squircle(10), color: p.well.withValues(alpha: p.isDark ? .8 : .7)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(k, style: din(9, p.ink3, weight: FontWeight.w600, ls: .5)),
-                  const SizedBox(height: 3),
-                  Text(v, style: din(16, s.line, ls: -.2)),
-                ],
+    return LayoutBuilder(
+      builder: (context, box) {
+        final cw = (box.maxWidth - 2 * 6) / 3;
+        return Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final (k, v, s) in cells)
+              Container(
+                width: cw,
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+                decoration: ShapeDecoration(
+                  shape: squircle(10),
+                  color: p.well.withValues(alpha: p.isDark ? .8 : .7),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(k, style: din(9, p.ink3, weight: FontWeight.w600, ls: .5)),
+                    const SizedBox(height: 3),
+                    Text(v, style: din(16, s.line, ls: -.2)),
+                  ],
+                ),
               ),
-            ),
-        ],
-      );
-    });
+          ],
+        );
+      },
+    );
   }
 }
 
@@ -909,22 +1056,27 @@ class _Flag extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: ShapeDecoration(
-        shape: StadiumBorder(side: BorderSide(color: s.glow.withValues(alpha: on ? .45 : .2), width: .7)),
+        shape: StadiumBorder(
+          side: BorderSide(color: s.glow.withValues(alpha: on ? .45 : .2), width: .7),
+        ),
         color: on ? s.soft(p) : null,
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: on ? (p.isDark ? s.glow : s.line) : null,
-            border: on ? null : Border.all(color: p.ink3, width: 1),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: on ? (p.isDark ? s.glow : s.line) : null,
+              border: on ? null : Border.all(color: p.ink3, width: 1),
+            ),
           ),
-        ),
-        const SizedBox(width: 5),
-        Text(label, style: din(9.5, on ? s.line : p.ink3, ls: .4)),
-      ]),
+          const SizedBox(width: 5),
+          Text(label, style: din(9.5, on ? s.line : p.ink3, ls: .4)),
+        ],
+      ),
     );
   }
 }
@@ -941,11 +1093,20 @@ class _Threshold extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(children: [
-          GlyphIcon(glyph, size: 11, color: signal.line),
-          const SizedBox(width: 3),
-          Flexible(child: Text(label, style: AppText.caption.copyWith(color: p.ink2), maxLines: 1, overflow: TextOverflow.ellipsis)),
-        ]),
+        Row(
+          children: [
+            GlyphIcon(glyph, size: 11, color: signal.line),
+            const SizedBox(width: 3),
+            Flexible(
+              child: Text(
+                label,
+                style: AppText.caption.copyWith(color: p.ink2),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: 3),
         Text(value, style: din(13.5, p.ink)),
       ],
@@ -965,39 +1126,48 @@ class ReplayCompare extends StatelessWidget {
     final e = amie.amieEndVsRule;
     final s = amie.amieStartVsRule;
     Widget pair(String label, int learned, int rule, int n) => Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: AppText.caption.copyWith(color: p.ink2)),
+          const SizedBox(height: 5),
+          _PairBar(a: n == 0 ? 0 : learned / n, b: n == 0 ? 0 : rule / n),
+          const SizedBox(height: 4),
+          Row(
             children: [
-              Text(label, style: AppText.caption.copyWith(color: p.ink2)),
-              const SizedBox(height: 5),
-              _PairBar(a: n == 0 ? 0 : learned / n, b: n == 0 ? 0 : rule / n),
-              const SizedBox(height: 4),
-              Row(children: [
-                Text('AMIE $learned', style: din(10.5, p.bayes.line)),
-                const Spacer(),
-                Text('规则 $rule', style: din(10.5, p.ink3)),
-              ]),
+              Text('AMIE $learned', style: din(10.5, p.bayes.line)),
+              const Spacer(),
+              Text('规则 $rule', style: din(10.5, p.ink3)),
             ],
           ),
-        );
+        ],
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(children: [
-          GlyphIcon(G.repeat, size: 12, color: p.neural.line),
-          const SizedBox(width: 5),
-          Text('回放评估', style: AppText.footnote.copyWith(color: p.ink, fontWeight: FontWeight.w600)),
-          const Spacer(),
-          Text('n=${e.samples}', style: din(10.5, p.ink3)),
-          const SizedBox(width: 6),
-          ReadoutChip(text: e.enabled ? 'ENABLED' : 'WARMUP', signal: e.enabled ? p.bayes : p.memory, dense: true),
-        ]),
+        Row(
+          children: [
+            GlyphIcon(G.repeat, size: 12, color: p.neural.line),
+            const SizedBox(width: 5),
+            Text(
+              '回放评估',
+              style: AppText.footnote.copyWith(color: p.ink, fontWeight: FontWeight.w600),
+            ),
+            const Spacer(),
+            Text('n=${e.samples}', style: din(10.5, p.ink3)),
+            const SizedBox(width: 6),
+            ReadoutChip(text: e.enabled ? 'ENABLED' : 'WARMUP', signal: e.enabled ? p.bayes : p.memory, dense: true),
+          ],
+        ),
         const SizedBox(height: Gap.x2),
-        Row(children: [
-          pair('Top-1', e.learnedFirst, e.ruleFirst, e.samples),
-          const SizedBox(width: Gap.x4),
-          pair('Top-3', e.learnedThree, e.ruleThree, e.samples),
-        ]),
+        Row(
+          children: [
+            pair('Top-1', e.learnedFirst, e.ruleFirst, e.samples),
+            const SizedBox(width: Gap.x4),
+            pair('Top-3', e.learnedThree, e.ruleThree, e.samples),
+          ],
+        ),
         if (s.samples > 0) ...[
           const SizedBox(height: Gap.x2),
           Text('冷启动 Top-1  AMIE ${s.learnedFirst} / 规则 ${s.ruleFirst} · n=${s.samples}', style: din(10, p.ink3, weight: FontWeight.w500)),

@@ -75,7 +75,10 @@ class _StationPickerState extends State<_StationPicker> {
   late final _generation = ToolboxScope.read(context).session.generation;
   PickKey get _key => (widget.purpose, widget.isOrigin, widget.origin);
 
+  bool _submitted = false;
   void _choose(String name) {
+    if (_submitted) return;
+    _submitted = true;
     final ctl = ToolboxScope.read(context);
     if (ctl.learningEnabled && ctl.session.generation == _generation && widget.purpose != PickContext.via && name != widget.current) {
       ctl.session.select(_key, name, _preferred.keys.toList(), filtered: _q.trim().isNotEmpty || _line != null);
@@ -148,6 +151,9 @@ class _StationPickerState extends State<_StationPicker> {
       lineID: _line,
       preferred: active && _line == null && ctl.learningEnabled ? _preferred.keys.toSet() : const {},
     );
+    if (!widget.isOrigin && widget.origin != null && widget.purpose != PickContext.via) {
+      results.removeWhere((s) => s.name == widget.origin);
+    }
     final smartTagByName = active && _line == null && _q.trim().isEmpty ? _preferred : const <String, String>{};
     if (smartTagByName.isNotEmpty) {
       final preferred = [
@@ -182,7 +188,20 @@ class _StationPickerState extends State<_StationPicker> {
             ),
             Expanded(
               child: results.isEmpty
-                  ? const EmptyHint(glyph: G.search, title: '没有找到车站', message: '换个关键词，或取消线路筛选')
+                  ? Center(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text('没有匹配的车站', style: AppText.body.copyWith(color: c.label)),
+                            if (_line != null)
+                              PillButton(label: '搜索全部线路', onTap: () => _change(() => _line = null))
+                            else
+                              Text('试试站名或拼音首字母', style: AppText.footnote.copyWith(color: c.label2)),
+                          ],
+                        ),
+                      ),
+                    )
                   : ListView.builder(
                       controller: _scroll,
                       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,

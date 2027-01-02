@@ -1,6 +1,13 @@
 // 视觉自检（手动运行）：SCREENSHOTS=1 flutter test test/visual --update-goldens
 // 在 393×852 逻辑像素（iPhone 15 / 常见安卓机）下，渲染四个主页面的浅色与深色截图。
 import 'dart:io';
+import 'package:sh_metro_toolbox/widgets/page.dart';
+import 'package:sh_metro_toolbox/features/policy/policy_page.dart';
+import 'package:sh_metro_toolbox/features/ride_log/ride_log_page.dart';
+import 'package:sh_metro_toolbox/features/planner/planner_page.dart';
+import 'package:sh_metro_toolbox/features/archive/archive_page.dart';
+import 'package:sh_metro_toolbox/features/settings/settings_page.dart';
+import 'package:sh_metro_toolbox/features/settings/auto_record_page.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -91,6 +98,19 @@ void main() {
         if (enabled) {
           await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/${names[i]}_${dark ? 'dark' : 'light'}.png'));
         }
+      }
+      ctl.setReduceMotion(true);
+      await tester.pumpAndSettle();
+      for (final (name,page) in const <(String,Widget)>[
+        ('settings',SettingsPage()),('planner',PlannerPage()),('archive',ArchivePage()),
+        ('ride',RideLogPage()),('backup',BackupPage()),('policy',PolicyPage()),('auto',AutoRecordPage()),
+      ]) {
+        pushPage<void>(tester.element(find.text('车辆').last), (_) => page);
+        await tester.pumpAndSettle();
+        expect(find.byType(page.runtimeType),findsOneWidget);
+        await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/${name}_${dark ? 'dark' : 'light'}.png'));
+        Navigator.of(tester.element(find.byType(page.runtimeType))).pop();
+        await tester.pumpAndSettle();
       }
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 3));

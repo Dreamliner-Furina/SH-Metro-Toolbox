@@ -97,7 +97,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
     final ctl = ToolboxScope.of(context);
     final prefs = ctl.state.preferences;
     final liveLoc = ctl.liveLocation;
-    final natFp = ctl.nationalFootprintSummary();
+    late final natFp = ctl.nationalFootprintSummary();
     final c = context.c;
     final dur = context.reduceMotion ? Duration.zero : Motion.slow;
     final isAndroid = AutoRecordBridge.isAndroid;
@@ -105,7 +105,9 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
 
     return AppPage(
       title: '自动记录与定位',
-      subtitle: '全国 ${ctl.cityAtlas.cities.length} 城 · ${ctl.cityAtlas.totalStationCount} 站离线坐标 · 极低功耗',
+      subtitle: !ctl.multiCity
+          ? '上海站点离线匹配 · 仅在本机处理'
+          : '全国 ${ctl.cityAtlas.cities.length} 城 · ${ctl.cityAtlas.totalStationCount} 站离线坐标 · 极低功耗',
       showBack: true,
       children: [
         AppCard(
@@ -146,9 +148,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
               ),
               const SizedBox(height: Gap.x2),
               Text(
-                prefs.autoRecordMode == AutoRecordMode.auto
-                    ? '完整起讫站直接入账并点亮路网（支持撤销），缺站名自动降级待确认。'
-                    : '捕获行程先汇总到首页待确认卡，点一下再入账。',
+                prefs.autoRecordMode == AutoRecordMode.auto ? '完整起讫站直接入账并点亮路网（支持撤销），缺站名自动降级待确认。' : '捕获行程先汇总到首页待确认卡，点一下再入账。',
                 style: AppText.footnote.copyWith(color: c.label2, height: 1.4),
               ),
               const SizedBox(height: Gap.x2),
@@ -262,10 +262,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
                   ],
                 ),
                 const SizedBox(height: Gap.x2),
-                Text(
-                  '独立 :capture 轻量进程运行，不唤醒界面引擎；微信/支付宝仅放行乘车码凭证。',
-                  style: AppText.footnote.copyWith(color: c.label2, height: 1.4),
-                ),
+                Text('独立 :capture 轻量进程运行，不唤醒界面引擎；微信/支付宝仅放行乘车码凭证。', style: AppText.footnote.copyWith(color: c.label2, height: 1.4)),
                 const SizedBox(height: Gap.x2),
                 Container(height: 0.5, color: c.separator),
                 Semantics(
@@ -350,48 +347,50 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
               ],
             ),
           ),
-        SectionLabel('全国 ${ctl.cityAtlas.cities.length} 城离线坐标支持'),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                natFp.visitedCityIds.isEmpty
-                    ? '已内置上海、贵阳、北京、广州、深圳、杭州等 ${ctl.cityAtlas.cities.length} 城共 ${ctl.cityAtlas.totalStationCount} 站离线 WGS-84 坐标，跨城刷交通联合卡同样自动识别。'
-                    : '已点亮 ${natFp.visitedCityIds.length} 座城市 · 跨城记录 ${natFp.nonShanghaiRideCount} 笔（不扣上海次卡）',
-                style: AppText.footnote.copyWith(color: c.label2, height: 1.45),
-              ),
-              const SizedBox(height: Gap.x2),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final city in ctl.cityAtlas.cities)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: ShapeDecoration(
-                        color: natFp.visitedCityIds.contains(city.id) ? c.accentSoft : c.elev2,
-                        shape: squircle(8) as OutlinedBorder,
-                      ),
-                      child: Text(
-                        '${city.name} ${city.stations.length}站',
-                        style: AppText.caption.copyWith(
-                          color: natFp.visitedCityIds.contains(city.id) ? c.accentText : c.label2,
-                          fontSize: 11,
+        if (ctl.multiCity) ...[
+          SectionLabel('全国 ${ctl.cityAtlas.cities.length} 城离线坐标支持'),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  natFp.visitedCityIds.isEmpty
+                      ? '已内置上海、贵阳、北京、广州、深圳、杭州等 ${ctl.cityAtlas.cities.length} 城共 ${ctl.cityAtlas.totalStationCount} 站离线 WGS-84 坐标，跨城刷交通联合卡同样自动识别。'
+                      : '已点亮 ${natFp.visitedCityIds.length} 座城市 · 跨城记录 ${natFp.nonShanghaiRideCount} 笔（不扣上海次卡）',
+                  style: AppText.footnote.copyWith(color: c.label2, height: 1.45),
+                ),
+                const SizedBox(height: Gap.x2),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final city in ctl.cityAtlas.cities)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: ShapeDecoration(
+                          color: natFp.visitedCityIds.contains(city.id) ? c.accentSoft : c.elev2,
+                          shape: squircle(8) as OutlinedBorder,
+                        ),
+                        child: Text(
+                          '${city.name} ${city.stations.length}站',
+                          style: AppText.caption.copyWith(
+                            color: natFp.visitedCityIds.contains(city.id) ? c.accentText : c.label2,
+                            fontSize: 11,
+                          ),
                         ),
                       ),
-                    ),
-                ],
-              ),
-            ],
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
+        ],
         const SectionLabel('本地测试与诊断'),
         AppCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('一键模拟多渠道 / 多城市通知', style: AppText.subhead.copyWith(color: c.label2)),
+              Text('模拟乘车通知', style: AppText.subhead.copyWith(color: c.label2)),
               const SizedBox(height: Gap.x2),
               Wrap(
                 spacing: 6,
@@ -400,7 +399,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
                   PillButton(label: '进站：行程进行中', onTap: () => _runSimulation('上海公共交通卡 · 行程进行中')),
                   PillButton(label: '公交车 ¥2', onTap: () => _runSimulation('上海公共交通卡 · 公交车 扣款 2.00元')),
                   PillButton(label: '沪：人民广场→世纪大道', onTap: () => _runSimulation('上海公共交通卡 · 人民广场-世纪大道 扣款 ¥3.00 余额 42.50元')),
-                  PillButton(label: '筑：贵阳喷水池→林城西路', onTap: () => _runSimulation('贵阳轨道交通 · 喷水池-林城西路 扣款 ¥4.00')),
+                  if (ctl.multiCity) PillButton(label: '筑：贵阳喷水池→林城西路', onTap: () => _runSimulation('贵阳轨道交通 · 喷水池-林城西路 扣款 ¥4.00')),
                   PillButton(label: '微信乘车码 ¥4', onTap: () => _runSimulation('微信支付凭证：上海地铁乘车码 付款4.00元')),
                 ],
               ),

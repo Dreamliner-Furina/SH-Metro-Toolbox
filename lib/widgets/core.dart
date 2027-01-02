@@ -42,8 +42,8 @@ class Pressable extends StatefulWidget {
     required this.child,
     this.onTap,
     this.onLongPress,
-    this.scale = 0.965,
-    this.elastic = true,
+    this.scale = 0.978,
+    this.elastic = false,
     this.haptic = true,
     this.semanticLabel,
   });
@@ -72,8 +72,8 @@ class _PressableState extends State<Pressable> with SingleTickerProviderStateMix
   }
 
   void _to(double target, SpringDescription s) {
+    if (_down != (target != 1)) setState(() => _down = target != 1);
     if (context.reduceMotion) {
-      setState(() => _down = target != 1);
       _c.value = 1;
       return;
     }
@@ -226,8 +226,7 @@ class AppCard extends StatelessWidget {
     Widget card = DecoratedBox(
       decoration: ShapeDecoration(
         color: color ?? c.elev1,
-        shape: squircle(Radii.card) as OutlinedBorder,
-        shadows: c.isDark ? null : [BoxShadow(color: c.shadow, blurRadius: 8, offset: const Offset(0, 2))],
+        shape: (squircle(Radii.card) as OutlinedBorder).copyWith(side: BorderSide(color: c.separator, width: 0)),
       ),
       child: ClipRSuperellipse(
         borderRadius: BorderRadius.circular(Radii.card),
@@ -280,7 +279,13 @@ class SectionLabel extends StatelessWidget {
     child: Row(
       children: [
         Expanded(
-          child: Text(text, style: AppText.subhead.copyWith(color: context.c.label2)),
+          child: Semantics(
+            header: true,
+            child: Text(
+              text,
+              style: AppText.subhead.copyWith(color: context.c.label2, fontWeight: FontWeight.w600),
+            ),
+          ),
         ),
         ?trailing,
       ],

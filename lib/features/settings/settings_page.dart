@@ -95,15 +95,25 @@ class _SettingsPageState extends State<SettingsPage> {
                 subtitle: ctl.training
                     ? 'AMIE 端侧无梯度适应运行中…'
                     : (!prefs.personalized
-                        ? '个性化选站已关闭'
-                        : ctl.learningPaused
-                            ? '学习已暂停 · 冻结基座待命'
-                            : (ctl.amieWeights != null
-                                ? 'AMIE 混合智能引擎 · ${ctl.engineLifecycleState.label}'
-                                : 'AMIE 推理观测台')),
+                          ? '个性化选站已关闭'
+                          : ctl.learningPaused
+                          ? '学习已暂停 · 冻结基座待命'
+                          : (ctl.amieWeights != null ? 'AMIE 混合智能引擎 · ${ctl.engineLifecycleState.label}' : 'AMIE 推理观测台')),
                 onTap: () => pushPage(context, (_) => const IntelligencePage()),
               ),
             ],
+          ),
+        ),
+        const SectionLabel('实验功能'),
+        AppCard(
+          padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x1),
+          child: ToggleRow(
+            title: '多城市',
+            subtitle: ctl.multiCity ? '已加载 ${ctl.cityAtlas.cities.length} 城，车辆页可切换。票价与智能预测仍限上海。' : '开启跨城车辆打卡与离线识站。关闭后保留其他城市的记录。',
+            value: ctl.multiCity,
+            onChanged: (v) async {
+              if (!await ctl.setMultiCity(v) && context.mounted) context.toast('未能切换城市数据，请稍后重试');
+            },
           ),
         ),
         const SectionLabel('交互与偏好'),

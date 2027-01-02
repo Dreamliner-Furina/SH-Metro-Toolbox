@@ -85,7 +85,7 @@ class _AppPageState extends State<AppPage> {
   Widget build(BuildContext context) {
     final c = context.c;
     final top = MediaQuery.paddingOf(context).top;
-    final bottom = MediaQuery.paddingOf(context).bottom + widget.bottomInset;
+    final bottom = math.max(MediaQuery.paddingOf(context).bottom + widget.bottomInset, MediaQuery.viewInsetsOf(context).bottom);
     final barH = top + 56;
     final side = math.max(0.0, (MediaQuery.sizeOf(context).width - widget.maxWidth) / 2);
     return ColoredBox(
@@ -94,11 +94,12 @@ class _AppPageState extends State<AppPage> {
         children: [
           CustomScrollView(
             controller: _scroll,
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
             physics: const BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics()),
             slivers: [
               SliverToBoxAdapter(child: SizedBox(height: widget.showBack ? barH : top + 8)),
               SliverPadding(
-                padding: EdgeInsets.fromLTRB(side + Gap.page + 2, Gap.x1, side + (widget.showBack ? Gap.page : 68), Gap.x4),
+                padding: EdgeInsets.fromLTRB(side + Gap.page, Gap.x1, side + (widget.showBack ? Gap.page : 68), Gap.x4),
                 sliver: SliverToBoxAdapter(
                   child: ValueListenableBuilder<double>(
                     valueListenable: _collapse,

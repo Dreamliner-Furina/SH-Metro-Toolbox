@@ -58,7 +58,7 @@ class AppColors {
     separator: const Color(0x1F3C3C43),
     label: const Color(0xFF141B26),
     label2: const Color(0xFF576477),
-    label3: const Color(0xFF737D8A),
+    label3: const Color(0xFF626D7C),
     accent: _toneFor(seed, 0.47),
     accentText: _toneFor(seed, 0.45),
     onAccent: const Color(0xFFFFFFFF),
@@ -81,7 +81,7 @@ class AppColors {
       elev3: const Color(0xFF303A47),
       separator: const Color(0x1AFFFFFF),
       label: const Color(0xFFF5F5F7),
-      label2: const Color(0xFFA1A1A8),
+      label2: const Color(0xFFB5BAC5),
       label3: const Color(0xFF909CAF),
       accent: accent,
       accentText: accentText,
@@ -220,7 +220,7 @@ abstract final class Gap {
 }
 
 abstract final class Radii {
-  static const badge = 6.0, chip = 12.0, button = 16.0, card = 24.0, sheet = 28.0;
+  static const badge = 6.0, chip = 12.0, button = 16.0, card = 18.0, sheet = 28.0;
 }
 
 /// 连续曲率圆角（超椭圆），替代标准圆弧。

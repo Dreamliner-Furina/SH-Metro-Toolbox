@@ -12,6 +12,7 @@ import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
 import 'metro_scene.dart';
+import '../common/station_picker.dart';
 import '../archive/archive_page.dart';
 import '../planner/planner_page.dart';
 import '../policy/policy_page.dart';
@@ -31,6 +32,26 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   (int, String?)? _snapshotKey;
   SmartDestination? _preview;
+  bool _selecting = false;
+
+  Future<void> _route(String? from) async {
+    if (_selecting) return;
+    _selecting = true;
+    try {
+      final origin = from ?? await pickStation(context, title: '从哪里出发？', isOrigin: true);
+      if (origin == null || !mounted) return;
+      final dest = await pickStation(context, title: '从${origin}出发，去哪里？', origin: origin);
+      if (dest == null || !mounted) return;
+      if (dest == origin) {
+        context.toast('起点和终点相同，请重新选站');
+        return;
+      }
+      ToolboxScope.read(context).setCalcRoute(origin, dest);
+      widget.onOpenFare();
+    } finally {
+      _selecting = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,8 +64,10 @@ class _HomePageState extends State<HomePage> {
     final ms = ctl.rideMilestoneSummary();
     final fp = ctl.footprintSummary();
     final c = context.c;
-    final last = d.rideLogs.isNotEmpty ? d.rideLogs.first : null;
-    final hasMilestonesOnly = !pass.isRegistered && d.rideLogs.isNotEmpty;
+    final rides = ctl.visibleRides;
+    final pending = ctl.multiCity ? d.pendingAutoRides : d.pendingAutoRides.where((r) => r.cityId == 'SH').toList();
+    final last = rides.firstOrNull;
+    final hasMilestonesOnly = !pass.isRegistered && rides.isNotEmpty;
     final statusColor = switch (pass.statusText()) {
       '生效中' => c.success,
       '已过期' => c.danger,
@@ -67,7 +90,7 @@ class _HomePageState extends State<HomePage> {
     final quickPred = _preview;
 
     return AppPage(
-      title: '申通工具箱',
+      title: '上海地铁工具箱',
       bottomInset: widget.bottomInset,
       actions: [SettingsAction(onTap: () => pushPage(context, (_) => const SettingsPage()))],
       children: [
@@ -84,8 +107,46 @@ class _HomePageState extends State<HomePage> {
           ),
           const SizedBox(height: Gap.x3),
         ],
-        if (d.pendingAutoRides.isNotEmpty) ...[
-          _PendingAutoRidesBanner(key: ValueKey(d.pendingAutoRides.first.id), pending: d.pendingAutoRides),
+        Row(
+          children: [
+            Expanded(
+              child: AppCard(
+                padding: const EdgeInsets.symmetric(horizontal: Gap.x3, vertical: 14),
+                onTap: () => _route(nearby),
+                child: Row(
+                  children: [
+                    GlyphIcon(G.search, size: 20, color: c.accentText),
+                    const SizedBox(width: Gap.x2),
+                    Expanded(
+                      child: Text(
+                        nearby == null ? '选站查路线与票价' : '从 $nearby 出发',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppText.body.copyWith(color: c.label),
+                      ),
+                    ),
+                    GlyphIcon(G.arrowRight, size: 16, color: c.label2),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: Gap.x2),
+            Pressable(
+              semanticLabel: '打开线路图',
+              onTap: widget.onJumpToMap,
+              child: Container(
+                width: 52,
+                height: 52,
+                alignment: Alignment.center,
+                decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(Radii.card) as OutlinedBorder),
+                child: GlyphIcon(G.map, size: 23, color: c.accentText),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: Gap.x3),
+        if (pending.isNotEmpty) ...[
+          _PendingAutoRidesBanner(key: ValueKey(pending.first.id), pending: pending),
           const SizedBox(height: Gap.x3),
         ],
         if (d.pinnedRoutes.isNotEmpty) ...[
@@ -112,7 +173,7 @@ class _HomePageState extends State<HomePage> {
         ],
         if (nearSh != null &&
             quickPred != null &&
-            d.pendingAutoRides.isEmpty &&
+            pending.isEmpty &&
             !d.pinnedRoutes.any((q) => q.originName == nearSh && q.destName == quickPred.stationName)) ...[
           _NearbyQuickCommuteCard(
             origin: nearSh,
@@ -145,8 +206,8 @@ class _HomePageState extends State<HomePage> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('今天去哪儿？', style: AppText.station.copyWith(color: c.label)),
-                          Text('先查路线和换乘，乘车后再登记。', style: AppText.footnote.copyWith(color: c.label2)),
+                          Text('记录第一程', style: AppText.station.copyWith(color: c.label)),
+                          Text('有次卡可跟踪余量，无次卡也能记行程。', style: AppText.footnote.copyWith(color: c.label2)),
                         ],
                       ),
                     ),
@@ -156,10 +217,10 @@ class _HomePageState extends State<HomePage> {
                 MetroScene(initialLivery: useGreenLivery ? 1 : 0),
                 const SizedBox(height: Gap.x4),
                 MorphButton(
-                  label: '查路线与票价',
+                  label: '登记乘车',
                   glyph: G.route,
                   onPressed: () {
-                    widget.onOpenFare();
+                    pushPage(context, (_) => const RideLogPage());
                     return false;
                   },
                 ),
@@ -455,7 +516,7 @@ class _HomePageState extends State<HomePage> {
               onTap: () => pushPage(context, (_) => const RideLogPage()),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                child: Text('全部 ${d.rideLogs.length} 笔 ›', style: AppText.footnote.copyWith(color: c.accentText)),
+                child: Text('全部 ${rides.length} 笔 ›', style: AppText.footnote.copyWith(color: c.accentText)),
               ),
             ),
           ),

@@ -60,14 +60,48 @@ class NationalFootprintSummary {
 
 class ToolboxController extends ChangeNotifier {
   ToolboxController._(this.network, this.fullMap, this.cityAtlas, this._file)
-    : engine = CommuteEngine(network, fullMap),
+    : _localAtlas = cityAtlas,
+      engine = CommuteEngine(network, fullMap),
       transitParser = TransitNotificationParser(fullMap, cityAtlas);
 
   final MetroCompactNetwork network;
   final MetroFullMapNetwork fullMap;
-  final CityStationAtlas cityAtlas;
+  CityStationAtlas cityAtlas;
+  final CityStationAtlas _localAtlas;
+  bool _switchingCities = false;
+  bool get multiCity => _state.preferences.multiCity && cityAtlas.cities.length > 1;
+  List<PassRideRecord> get visibleRides => multiCity ? _state.rideLogs : _state.rideLogs.where((r) => r.cityId == 'SH').toList();
+
+  Future<bool> setMultiCity(bool enabled) async {
+    if (_switchingCities || _disposed) return false;
+    _switchingCities = true;
+    try {
+      final local = _localAtlas;
+      final next = enabled
+          ? CityStationAtlas.fromJsonString(await rootBundle.loadString('assets/data/china_metro_stations.json', cache: false))
+          : local;
+      if (_disposed || (enabled && next.cities.length < 2)) return false;
+      final parser = TransitNotificationParser(fullMap, next);
+      cityAtlas = next;
+      transitParser = parser;
+      liveLocation = null;
+      clearSession();
+      _commit(
+        (d) => d.copyWith(
+          preferences: d.preferences.copyWith(multiCity: enabled),
+          autoCaptureContext: const AutoCaptureContext(),
+        ),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      _switchingCities = false;
+    }
+  }
+
   final CommuteEngine engine;
-  final TransitNotificationParser transitParser;
+  TransitNotificationParser transitParser;
   final File? _file;
 
   MetroPersistedData _state = MetroPersistedData();
@@ -106,8 +140,9 @@ class ToolboxController extends ChangeNotifier {
   bool get isLocating => _locating;
 
   bool _recent(int? time) => time != null && nowMillis() - time >= 0 && nowMillis() - time <= 15 * 60000;
-  String get detectedCityId =>
-      liveLocation?.city.id ?? (_recent(_state.autoCaptureContext.lastLocAt) ? _state.autoCaptureContext.lastLocCityId : null) ?? 'SH';
+  String get detectedCityId => !multiCity
+      ? "SH"
+      : liveLocation?.city.id ?? (_recent(_state.autoCaptureContext.lastLocAt) ? _state.autoCaptureContext.lastLocCityId : null) ?? 'SH';
 
   String? get nearestShanghaiStation {
     final loc = liveLocation;
@@ -122,7 +157,10 @@ class ToolboxController extends ChangeNotifier {
     _locating = true;
     notifyListeners();
     try {
-      liveLocation = await CompositeLocationService.resolve(cityAtlas, requestPermissionIfNeeded: requestPermissionIfNeeded);
+      final atlas = cityAtlas;
+      final result = await CompositeLocationService.resolve(atlas, requestPermissionIfNeeded: requestPermissionIfNeeded);
+      if (!identical(atlas, cityAtlas) || _disposed) return null;
+      liveLocation = result;
       return liveLocation;
     } finally {
       _locating = false;
@@ -281,8 +319,7 @@ class ToolboxController extends ChangeNotifier {
   void _invalidateLearning({bool append = false, bool correction = false}) {
     _seed = append && learningEnabled && (_ranker?.historySize ?? 96) < 96 ? _ranker : null;
     _v3Seed = append && learningEnabled && (_v3Ranker?.historySize ?? 96) < 96 ? _v3Ranker : null;
-    final reuse=correction && learningEnabled && !_learningPaused &&
-        (_amieRanker?.canCorrectLatest(trainingTrips)??false);
+    final reuse = correction && learningEnabled && !_learningPaused && (_amieRanker?.canCorrectLatest(trainingTrips) ?? false);
     _amieSeed = reuse || (append && learningEnabled && (_amieRanker?.historySize ?? 96) < 96) ? _amieRanker : null;
     _revision++;
     _ranker = null;
@@ -326,19 +363,18 @@ class ToolboxController extends ChangeNotifier {
     Map<String, int> maskMap,
     List<Trip> trips,
     AmieHybridRanker? seed,
-  ) =>
-      Isolate.run(
-        () => seed != null
-            ? seed.advance(trips, adaptPersonal: true)
-            : AmieHybridRanker.create(
-                weights: weights,
-                stationNames: stationNames,
-                lineMasks: lineMasks,
-                lineMaskMap: maskMap,
-                newestFirst: trips,
-                adaptPersonal: true,
-              ),
-      );
+  ) => Isolate.run(
+    () => seed != null
+        ? seed.advance(trips, adaptPersonal: true)
+        : AmieHybridRanker.create(
+            weights: weights,
+            stationNames: stationNames,
+            lineMasks: lineMasks,
+            lineMaskMap: maskMap,
+            newestFirst: trips,
+            adaptPersonal: true,
+          ),
+  );
 
   static Future<TripTransformerV3Ranker> _fitV3(
     TripTransformerV3Weights weights,
@@ -347,19 +383,18 @@ class ToolboxController extends ChangeNotifier {
     Map<String, int> maskMap,
     List<Trip> trips,
     TripTransformerV3Ranker? seed,
-  ) =>
-      Isolate.run(
-        () => seed != null
-            ? seed.advance(trips, trainPersonal: true)
-            : TripTransformerV3Ranker.create(
-                weights: weights,
-                stationNames: stationNames,
-                lineMasks: lineMasks,
-                lineMaskMap: maskMap,
-                newestFirst: trips,
-                trainPersonal: true,
-              ),
-      );
+  ) => Isolate.run(
+    () => seed != null
+        ? seed.advance(trips, trainPersonal: true)
+        : TripTransformerV3Ranker.create(
+            weights: weights,
+            stationNames: stationNames,
+            lineMasks: lineMasks,
+            lineMaskMap: maskMap,
+            newestFirst: trips,
+            trainPersonal: true,
+          ),
+  );
 
   Future<void> _learn() async {
     while (!_disposed && _training) {
@@ -400,11 +435,7 @@ class ToolboxController extends ChangeNotifier {
               '样本=${nextAmie.historySize} · 贝叶斯更新=${nextAmie.bayes.bayesUpdates} · L2(z)=${nextAmie.lastZUserNorm.toStringAsFixed(2)} · ${(nextAmie.lastAdaptMicros / 1000.0).toStringAsFixed(1)}ms',
             );
             if (nextAmie.bayes.driftEvents > prevDrifts) {
-              telemetry.log(
-                NeuralEventKind.drift,
-                'AMIE 检测到行为漂移信号',
-                '累计漂移=${nextAmie.bayes.driftEvents} · 已加速衰减旧后验计数并暂停早退 8 笔',
-              );
+              telemetry.log(NeuralEventKind.drift, 'AMIE 检测到行为漂移信号', '累计漂移=${nextAmie.bayes.driftEvents} · 已加速衰减旧后验计数并暂停早退 8 笔');
             }
           }
           if (nextV3 != null) {
@@ -468,11 +499,7 @@ class ToolboxController extends ChangeNotifier {
     }
     // Advance learnAfter so previous rides are not silently replayed on the next ride.
     _commit((d) => d.copyWith(preferences: d.preferences.copyWith(learnAfter: nowMillis())));
-    telemetry.log(
-      NeuralEventKind.control,
-      '已重置个人后验、情景记忆与潜状态',
-      '冻结 AMIE 基座与乘车账本均保持不变',
-    );
+    telemetry.log(NeuralEventKind.control, '已重置个人后验、情景记忆与潜状态', '冻结 AMIE 基座与乘车账本均保持不变');
     notifyListeners();
   }
 
@@ -481,7 +508,13 @@ class ToolboxController extends ChangeNotifier {
     final recent = CommuteMentalModel.history(_state, network, 'SH', now);
     final orig = isOriginTask ? null : (originName ?? _state.calcOriginName);
     if (_amieRanker != null) {
-      final out = _amieRanker!.predictWithObservation(recent, orig, now, neuralEnabled: learningEnabled,captureTrace:telemetry.collecting);
+      final out = _amieRanker!.predictWithObservation(
+        recent,
+        orig,
+        now,
+        neuralEnabled: learningEnabled,
+        captureTrace: telemetry.collecting,
+      );
       telemetry.recordInference(out.observation);
       notifyListeners();
       return out.observation;
@@ -508,7 +541,8 @@ class ToolboxController extends ChangeNotifier {
       );
     }
     final v3 = _v3Ranker;
-    final info = v3?.modelInfoMap() ??
+    final info =
+        v3?.modelInfoMap() ??
         {
           'modelName': 'TripTransformer-V2-Fallback',
           'version': 'V2',
@@ -547,7 +581,13 @@ class ToolboxController extends ChangeNotifier {
     final time = travelTime?.millisecondsSinceEpoch ?? nowMillis();
     final history = CommuteMentalModel.history(_state, network, 'SH', time);
     if (travelTime == null && _state.preferences.personalized && _amieRanker != null) {
-      final out = _amieRanker!.predictWithObservation(history, null, time, neuralEnabled: learningEnabled,captureTrace:telemetry.collecting);
+      final out = _amieRanker!.predictWithObservation(
+        history,
+        null,
+        time,
+        neuralEnabled: learningEnabled,
+        captureTrace: telemetry.collecting,
+      );
       telemetry.recordInference(out.observation);
       return {for (final s in stationOrder(out.scores).take(4)) s: out.scores[s]!.reason};
     }
@@ -571,13 +611,14 @@ class ToolboxController extends ChangeNotifier {
   /// 出行心智模型预测此刻最可能的目的地（融合 AMIE 层次贝叶斯+情景记忆+无梯度ANP探索头 + 时段节律 + 枢纽）。
   List<SmartDestination> predictDestinations({String? cityId, String? origin, DateTime? now, int limit = 6, bool includeQueries = true}) {
     final cid = cityId ?? 'SH';
+    if (cid != 'SH' && !multiCity) return const [];
     final orig = origin ?? (cid == 'SH' ? _state.calcOriginName : (liveLocation?.nearestStation?.name ?? ''));
     final useModel = _state.preferences.personalized && cid == 'SH' && now == null;
     final hidden = cid == 'SH' && now == null ? _hiddenRoutes.where((e) => e.$1 == orig).map((e) => e.$2).toSet() : <String>{};
     return CommuteMentalModel.predictDestinations(
       ranker: (useModel && _state.preferences.neuralRanking) ? _ranker : null,
       v3Ranker: (useModel && _state.preferences.neuralRanking) ? _v3Ranker : null,
-      captureTrace:telemetry.collecting,
+      captureTrace: telemetry.collecting,
       amieRanker: useModel ? _amieRanker : null,
       onV3Observation: useModel ? telemetry.recordInference : null,
       includeQueries: includeQueries,
@@ -599,7 +640,7 @@ class ToolboxController extends ChangeNotifier {
     final full = await rootBundle.loadString('assets/data/shmetro_full_map.json');
     CityStationAtlas atlas;
     try {
-      final rawAtlas = await rootBundle.loadString('assets/data/china_metro_stations.json');
+      final rawAtlas = await rootBundle.loadString('assets/data/sh_stations.json');
       atlas = CityStationAtlas.fromJsonString(rawAtlas);
     } catch (_) {
       atlas = CityStationAtlas.empty();
@@ -615,6 +656,18 @@ class ToolboxController extends ChangeNotifier {
     }
     final c = ToolboxController._(MetroCompactNetwork(compact), MetroFullMapNetwork(full), atlas, file);
     c.reloadFromDisk();
+    if (c.state.preferences.multiCity) {
+      try {
+        final fullAtlas = CityStationAtlas.fromJsonString(
+          await rootBundle.loadString('assets/data/china_metro_stations.json', cache: false),
+        );
+        final parser = TransitNotificationParser(c.fullMap, fullAtlas);
+        c.cityAtlas = fullAtlas;
+        c.transitParser = parser;
+      } catch (_) {
+        c.telemetry.log(NeuralEventKind.fallback, '多城市数据不可用', '仅加载上海站点');
+      }
+    }
     try {
       final bd = await rootBundle.load('assets/models/amie_foundation.bin');
       c.attachAmieWeights(bd.buffer.asUint8List());
@@ -632,11 +685,18 @@ class ToolboxController extends ChangeNotifier {
   }
 
   /// 测试 / 预览用：不落盘。
-  factory ToolboxController.inMemory(String compactJson, String fullJson, {String? atlasJson, Uint8List? amieWeightsBytes, Uint8List? v3WeightsBytes}) {
+  factory ToolboxController.inMemory(
+    String compactJson,
+    String fullJson, {
+    String? atlasJson,
+    Uint8List? amieWeightsBytes,
+    Uint8List? v3WeightsBytes,
+  }) {
     MetroFleetDatabase.ensureIndexed();
     final atlas = atlasJson != null ? CityStationAtlas.fromJsonString(atlasJson) : CityStationAtlas.empty();
     final c = ToolboxController._(MetroCompactNetwork(compactJson), MetroFullMapNetwork(fullJson), atlas, null);
     if (amieWeightsBytes != null) c.attachAmieWeights(amieWeightsBytes);
+    if(atlas.cities.length>1) c._state=c._state.copyWith(preferences:c._state.preferences.copyWith(multiCity:true));
     if (v3WeightsBytes != null) c.attachV3Weights(v3WeightsBytes);
     return c;
   }
@@ -650,7 +710,7 @@ class ToolboxController extends ChangeNotifier {
   CommuteEvaluationSummary evaluate({int? rides, double? fare}) => engine.evaluate(_state, rides: rides, fare: fare);
   PriceHikeComparison? priceHikeComparison() => engine.priceHikeComparison(_state);
   PurchasedPassUsageSummary purchasedPassSummary() => engine.purchasedPassSummary(_state);
-  RideMilestoneSummary rideMilestoneSummary() => engine.rideMilestoneSummary(_state);
+  RideMilestoneSummary rideMilestoneSummary() => engine.rideMilestoneSummary(multiCity ? _state : _state.copyWith(rideLogs: visibleRides));
   MetroFootprintSummary footprintSummary() => engine.footprintSummary(_state.checkedInSegments.toSet());
   (List<String>, List<String>) currentPassFootprint() =>
       engine.footprintFromRides(_state.rideLogs.where((r) => engine.belongsToPass(r, _state.purchasedPass)).toList());
@@ -777,6 +837,7 @@ class ToolboxController extends ChangeNotifier {
 
     for (final raw in ordered) {
       final ev = transitParser.parse(raw);
+      if (ev.cityId != "SH" && !multiCity) continue;
       switch (ev.kind) {
         case ParsedTransitKind.ignored:
           continue;
@@ -1392,7 +1453,7 @@ class ToolboxController extends ChangeNotifier {
     final list = [r, ...d.rideLogs.where((x) => x.id != r.id)]..sort((a, b) => b.date.compareTo(a.date));
     return d.copyWith(rideLogs: list);
   });
-  void clearRideLogs() => _commit((d) => d.copyWith(rideLogs: const []));
+  void clearRideLogs() => _commit((d) => d.copyWith(rideLogs: multiCity ? const [] : d.rideLogs.where((r) => r.cityId != 'SH').toList()));
 
   // MARK: - 到期留存卡
 
@@ -1528,6 +1589,7 @@ class ToolboxController extends ChangeNotifier {
     _commitDirect(
       data.copyWith(
         preferences: data.preferences.copyWith(
+          multiCity: old.multiCity,
           personalized: old.personalized && data.preferences.personalized,
           neuralRanking: old.neuralRanking && data.preferences.neuralRanking,
           learnAfter: old.learnAfter > data.preferences.learnAfter ? old.learnAfter : data.preferences.learnAfter,
@@ -1585,17 +1647,28 @@ class ToolboxController extends ChangeNotifier {
         next.recentQueries != _state.recentQueries) {
       suggestionRevision++;
     }
-    final correction=rebuild && !ignoreLoadError && p.learnAfter==old.learnAfter &&
-        p.personalized==old.personalized && p.neuralRanking==old.neuralRanking &&
-        next.rideLogs.length==_state.rideLogs.length && !identical(next.rideLogs,_state.rideLogs);
-    if(rebuild && !append){
+    final correction =
+        rebuild &&
+        !ignoreLoadError &&
+        p.learnAfter == old.learnAfter &&
+        p.personalized == old.personalized &&
+        p.neuralRanking == old.neuralRanking &&
+        next.rideLogs.length == _state.rideLogs.length &&
+        !identical(next.rideLogs, _state.rideLogs);
+    if (rebuild && !append) {
       telemetry.clear();
-      if(_learningPaused && _amieWeights!=null) {
-        _amieRanker=AmieHybridRanker.create(weights:_amieWeights!,stationNames:_shStationNames,lineMasks:_shLineMaskList,lineMaskMap:_lineMasks,newestFirst:const []);
+      if (_learningPaused && _amieWeights != null) {
+        _amieRanker = AmieHybridRanker.create(
+          weights: _amieWeights!,
+          stationNames: _shStationNames,
+          lineMasks: _shLineMaskList,
+          lineMaskMap: _lineMasks,
+          newestFirst: const [],
+        );
       }
     }
     _state = next.copyWith(lastSavedAt: nowMillis());
-    if (rebuild) _invalidateLearning(append: append,correction:correction);
+    if (rebuild) _invalidateLearning(append: append, correction: correction);
     if (p.personalized != old.personalized || p.neuralRanking != old.neuralRanking || p.learnAfter != old.learnAfter) {
       clearSession();
     }

@@ -1,5 +1,7 @@
 import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
+
 import '../../../data/engine/amie_engine.dart';
 import '../../../data/engine/neural_telemetry.dart';
 import '../../../data/network/metro_network.dart';
@@ -71,7 +73,10 @@ class _TheatreState extends State<InferenceTheatre> {
             style: AppText.caption.copyWith(color: p.ink2, fontWeight: FontWeight.w600),
           ),
         ),
-        Text(right, style: din(12, color, ls: .25)),
+        Flexible(
+          flex: 2,
+          child: Text(right, textAlign: TextAlign.end, style: din(12, color, ls: .25)),
+        ),
       ],
     );
     return Column(
@@ -165,6 +170,31 @@ class _TheatreState extends State<InferenceTheatre> {
             rule(),
             key('潜状态 · z  /  q0  /  h1  /  h2', '${1 + t.states.length} × ${w.dModel}', p.neural.line),
             _Raster([t.z!, ...t.states], height: 58, signed: true),
+          ],
+          if (t.transit.isNotEmpty) ...[
+            rule(),
+            key('端点记忆', '45 → 48 → 1', p.memory.line),
+            key('新站解码', '17 → 16 → 8', p.explore.line),
+            key('新站概率 · 融合前', fmtPct(t.transit.first, 2), p.explore.line),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(3),
+              child: SizedBox(
+                height: 8,
+                child: ColoredBox(
+                  color: p.memory.line,
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: FractionallySizedBox(
+                      widthFactor: t.transit.first.clamp(0, 1),
+                      child: ColoredBox(color: p.explore.line),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            key('检索系数', '6 roles  /  line  /  Δ km', p.ink2),
+            _Raster([t.transit.sublist(1)], height: 24, signed: true),
+            key('混合权重', 'Transit  75%     Phase  25%', p.ink),
           ],
           if (t.phase.isNotEmpty) ...[
             rule(),
@@ -452,6 +482,10 @@ class _Graph extends CustomPainter {
     link(r, 154, l, 199, gate, deep);
     link(l, 199, r, 239, gate, true);
     link(r, 199, r, 239, p.memory.line, t.phase.isNotEmpty);
+    if (t.transit.isNotEmpty) {
+      link(l, 239, r, 239, p.memory.line, true);
+      box(l, 239, '端点记忆与路网', 'NEW  ${fmtPct(t.transit.first, 1)}', p.memory.line, true);
+    }
     box(l, 19, '先验 → 条件后验', 'OD   /   time   /   Markov', left, true);
     box(r, 19, '记忆 → DeepSets', deep ? '$memory × 18    →    z [${w.dModel}]' : 'BYPASS', right, deep && memory > 0);
     box(l, 64, 'Flashback · 路由', 'H ${o.posteriorEntropy.toStringAsFixed(3)}   /   N ${o.historyCount}', left, true);
@@ -464,7 +498,11 @@ class _Graph extends CustomPainter {
     box(
       r,
       239,
-      o.isOriginTask ? '效用裁决' : '残差校准 · 效用',
+      o.isOriginTask
+          ? '效用裁决'
+          : t.transit.isEmpty
+          ? '残差校准 · 效用'
+          : '校准 → 混合 → 效用',
       o.isOriginTask ? '415' : '20 → ${w.residual?.hidden ?? "—"} → 1    × 415',
       gate,
       true,

@@ -32,6 +32,7 @@ class RideLogPage extends StatelessWidget {
     final ctl = ToolboxScope.of(context);
     final d = ctl.state;
     final c = context.c;
+    final rides = ctl.visibleRides;
     final perRide = ctl.purchasedPassSummary().perRideNormalMetro;
     final hasPass = d.purchasedPass.isRegistered;
     final last = ctl.eligibleRides(nowMillis()).firstOrNull;
@@ -77,12 +78,16 @@ class RideLogPage extends StatelessWidget {
           },
         ),
         SectionLabel(
-          '已登记 ${d.rideLogs.length} 次',
-          trailing: d.rideLogs.isEmpty
+          '已登记 ${rides.length} 次',
+          trailing: rides.isEmpty
               ? null
               : Pressable(
                   onTap: () async {
-                    if (!await confirmRemoval(context, '清空 ${d.rideLogs.length} 条乘车记录', message: '将清空所有城市的未归档乘车记录，已点亮的全路网足迹仍会保留。') ||
+                    if (!await confirmRemoval(
+                          context,
+                          '清空 ${rides.length} 条乘车记录',
+                          message: !ctl.multiCity ? '仅清空上海记录。其他城市记录和路网足迹仍会保留。' : '将清空所有城市的未归档乘车记录，已点亮的全路网足迹仍会保留。',
+                        ) ||
                         !context.mounted) {
                       return;
                     }
@@ -97,7 +102,7 @@ class RideLogPage extends StatelessWidget {
                   ),
                 ),
         ),
-        if (d.rideLogs.isEmpty)
+        if (rides.isEmpty)
           const AppCard(
             child: Column(
               children: [
@@ -111,9 +116,9 @@ class RideLogPage extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x1),
             child: Column(
               children: [
-                for (var i = 0; i < d.rideLogs.length; i++) ...[
+                for (var i = 0; i < rides.length; i++) ...[
                   if (i > 0) Container(height: 0.5, color: c.separator),
-                  RideRow(ride: d.rideLogs[i], normalFare: perRide[d.rideLogs[i].id]),
+                  RideRow(ride: rides[i], normalFare: perRide[rides[i].id]),
                 ],
               ],
             ),

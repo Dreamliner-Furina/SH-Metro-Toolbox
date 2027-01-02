@@ -118,6 +118,7 @@ class AppPreferences {
     this.gridStyle = RelayGridStyle.standard,
     this.trainLivery = TrainLiveryPreference.line1,
     this.showHomeTrivia = true,
+    this.multiCity = false,
     this.hapticEnabled = true,
     this.reduceMotion = false,
     this.personalized = true,
@@ -136,6 +137,7 @@ class AppPreferences {
   final RelayGridStyle gridStyle; // 新 UI 不再读取，仅为兼容旧备份保留
   final TrainLiveryPreference trainLivery;
   final bool showHomeTrivia;
+  final bool multiCity;
   final bool hapticEnabled;
   final bool reduceMotion;
   final bool personalized;
@@ -153,6 +155,7 @@ class AppPreferences {
     RelayAccentPalette? relayPalette,
     TrainLiveryPreference? trainLivery,
     bool? showHomeTrivia,
+    bool? multiCity,
     bool? hapticEnabled,
     bool? reduceMotion,
     bool? personalized,
@@ -170,6 +173,7 @@ class AppPreferences {
     gridStyle: gridStyle,
     trainLivery: trainLivery ?? this.trainLivery,
     showHomeTrivia: showHomeTrivia ?? this.showHomeTrivia,
+    multiCity: multiCity ?? this.multiCity,
     hapticEnabled: hapticEnabled ?? this.hapticEnabled,
     reduceMotion: reduceMotion ?? this.reduceMotion,
     personalized: personalized ?? this.personalized,
@@ -190,6 +194,7 @@ class AppPreferences {
     'gridStyle': gridStyle.raw,
     'trainLivery': trainLivery.raw,
     'showHomeTrivia': showHomeTrivia,
+    'multiCity': multiCity,
     'hapticEnabled': hapticEnabled,
     'reduceMotion': reduceMotion,
     'personalized': personalized,
@@ -211,6 +216,7 @@ class AppPreferences {
       gridStyle: _enumBy(RelayGridStyle.values, (e) => e.raw, j['gridStyle'], RelayGridStyle.standard),
       trainLivery: _enumBy(TrainLiveryPreference.values, (e) => e.raw, j['trainLivery'], TrainLiveryPreference.line1),
       showHomeTrivia: _bool(j['showHomeTrivia'], true),
+      multiCity: _bool(j['multiCity'], false),
       hapticEnabled: _bool(j['hapticEnabled'], true),
       reduceMotion: _bool(j['reduceMotion'], false),
       personalized: _bool(j['personalized'], true),
@@ -241,8 +247,8 @@ class PendingAutoRide {
     this.sourcePackage = '',
     this.rawSummary = '',
     this.isLocationInferred = false,
-  })  : id = id ?? newId(),
-        timestamp = timestamp ?? nowMillis();
+  }) : id = id ?? newId(),
+       timestamp = timestamp ?? nowMillis();
 
   final String id;
   final int timestamp;
@@ -268,36 +274,35 @@ class PendingAutoRide {
     bool? hasBusAfter,
     double? busFare,
     bool? isLocationInferred,
-  }) =>
-      PendingAutoRide(
-        id: id,
-        timestamp: timestamp,
-        cityId: cityId ?? this.cityId,
-        originName: originName ?? this.originName,
-        destName: destName ?? this.destName,
-        deductedAmount: deductedAmount ?? this.deductedAmount,
-        hasBusBefore: hasBusBefore ?? this.hasBusBefore,
-        hasBusAfter: hasBusAfter ?? this.hasBusAfter,
-        busFare: busFare ?? this.busFare,
-        sourcePackage: sourcePackage,
-        rawSummary: rawSummary,
-        isLocationInferred: isLocationInferred ?? this.isLocationInferred,
-      );
+  }) => PendingAutoRide(
+    id: id,
+    timestamp: timestamp,
+    cityId: cityId ?? this.cityId,
+    originName: originName ?? this.originName,
+    destName: destName ?? this.destName,
+    deductedAmount: deductedAmount ?? this.deductedAmount,
+    hasBusBefore: hasBusBefore ?? this.hasBusBefore,
+    hasBusAfter: hasBusAfter ?? this.hasBusAfter,
+    busFare: busFare ?? this.busFare,
+    sourcePackage: sourcePackage,
+    rawSummary: rawSummary,
+    isLocationInferred: isLocationInferred ?? this.isLocationInferred,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'timestamp': encodeAppleDate(timestamp),
-        'cityId': cityId,
-        'originName': originName,
-        'destName': destName,
-        'deductedAmount': deductedAmount,
-        'hasBusBefore': hasBusBefore,
-        'hasBusAfter': hasBusAfter,
-        'busFare': busFare,
-        'sourcePackage': sourcePackage,
-        'rawSummary': rawSummary,
-        'isLocationInferred': isLocationInferred,
-      };
+    'id': id,
+    'timestamp': encodeAppleDate(timestamp),
+    'cityId': cityId,
+    'originName': originName,
+    'destName': destName,
+    'deductedAmount': deductedAmount,
+    'hasBusBefore': hasBusBefore,
+    'hasBusAfter': hasBusAfter,
+    'busFare': busFare,
+    'sourcePackage': sourcePackage,
+    'rawSummary': rawSummary,
+    'isLocationInferred': isLocationInferred,
+  };
 
   factory PendingAutoRide.fromJson(Object? raw) {
     final j = _map(raw);
@@ -421,13 +426,8 @@ enum OverflowStrategy {
 // MARK: - 已购次卡与乘车记录
 
 class PurchasedMetroPass {
-  PurchasedMetroPass({
-    this.isRegistered = false,
-    this.totalRides = 45,
-    this.price = 210.0,
-    int? activationDate,
-    this.validDays = 30,
-  }) : activationDate = activationDate ?? nowMillis();
+  PurchasedMetroPass({this.isRegistered = false, this.totalRides = 45, this.price = 210.0, int? activationDate, this.validDays = 30})
+    : activationDate = activationDate ?? nowMillis();
 
   final bool isRegistered;
   final int totalRides;
@@ -474,20 +474,20 @@ class PurchasedMetroPass {
   }
 
   static double suggestedPrice(int rides) => switch (rides) {
-        35 => 190.0,
-        45 => 210.0,
-        60 => 270.0,
-        90 => 390.0,
-        _ => math.max(1.0, rides * 4.5).roundToDouble(),
-      };
+    35 => 190.0,
+    45 => 210.0,
+    60 => 270.0,
+    90 => 390.0,
+    _ => math.max(1.0, rides * 4.5).roundToDouble(),
+  };
 
   Map<String, dynamic> toJson() => {
-        'isRegistered': isRegistered,
-        'totalRides': totalRides,
-        'price': price,
-        'activationDate': encodeAppleDate(activationDate),
-        'validDays': validDays,
-      };
+    'isRegistered': isRegistered,
+    'totalRides': totalRides,
+    'price': price,
+    'activationDate': encodeAppleDate(activationDate),
+    'validDays': validDays,
+  };
 
   factory PurchasedMetroPass.fromJson(Object? raw) {
     final j = _map(raw);
@@ -515,8 +515,8 @@ class PassRideRecord {
     this.busFare = 2.0,
     this.actualLineNames = const [],
     this.viaStationNames = const [],
-  })  : id = id ?? newId(),
-        date = date ?? nowMillis();
+  }) : id = id ?? newId(),
+       date = date ?? nowMillis();
 
   final String id;
   final int date;
@@ -551,36 +551,35 @@ class PassRideRecord {
     double? busFare,
     List<String>? actualLineNames,
     List<String>? viaStationNames,
-  }) =>
-      PassRideRecord(
-        id: id,
-        date: date ?? this.date,
-        cityId: cityId ?? this.cityId,
-        originName: originName ?? this.originName,
-        destName: destName ?? this.destName,
-        singleFare: singleFare ?? this.singleFare,
-        syntheticReturn: syntheticReturn && (date == null || date == this.date),
-        hasBusBefore: hasBusBefore ?? this.hasBusBefore,
-        hasBusAfter: hasBusAfter ?? this.hasBusAfter,
-        busFare: busFare ?? this.busFare,
-        actualLineNames: actualLineNames ?? this.actualLineNames,
-        viaStationNames: viaStationNames ?? this.viaStationNames,
-      );
+  }) => PassRideRecord(
+    id: id,
+    date: date ?? this.date,
+    cityId: cityId ?? this.cityId,
+    originName: originName ?? this.originName,
+    destName: destName ?? this.destName,
+    singleFare: singleFare ?? this.singleFare,
+    syntheticReturn: syntheticReturn && (date == null || date == this.date),
+    hasBusBefore: hasBusBefore ?? this.hasBusBefore,
+    hasBusAfter: hasBusAfter ?? this.hasBusAfter,
+    busFare: busFare ?? this.busFare,
+    actualLineNames: actualLineNames ?? this.actualLineNames,
+    viaStationNames: viaStationNames ?? this.viaStationNames,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'date': encodeAppleDate(date),
-        if (cityId != 'SH') 'cityId': cityId,
-        'originName': originName,
-        'destName': destName,
-        'singleFare': singleFare,
-        if (syntheticReturn) 'syntheticReturn': true,
-        'hasBusBefore': hasBusBefore,
-        'hasBusAfter': hasBusAfter,
-        'busFare': busFare,
-        'actualLineNames': actualLineNames,
-        'viaStationNames': viaStationNames,
-      };
+    'id': id,
+    'date': encodeAppleDate(date),
+    if (cityId != 'SH') 'cityId': cityId,
+    'originName': originName,
+    'destName': destName,
+    'singleFare': singleFare,
+    if (syntheticReturn) 'syntheticReturn': true,
+    'hasBusBefore': hasBusBefore,
+    'hasBusAfter': hasBusAfter,
+    'busFare': busFare,
+    'actualLineNames': actualLineNames,
+    'viaStationNames': viaStationNames,
+  };
 
   factory PassRideRecord.fromJson(Object? raw) {
     final j = _map(raw);
@@ -681,8 +680,8 @@ class ArchivedMetroPass {
     this.riddenLineNames = const [],
     this.checkedSegmentKeys = const [],
     this.rideLogs = const [],
-  })  : id = id ?? newId(),
-        archivedAt = archivedAt ?? nowMillis();
+  }) : id = id ?? newId(),
+       archivedAt = archivedAt ?? nowMillis();
 
   final String id;
   final String title;
@@ -739,26 +738,26 @@ class ArchivedMetroPass {
       );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'title': title,
-        'note': note,
-        'totalRides': totalRides,
-        'usedRides': usedRides,
-        'price': price,
-        'activationDate': encodeAppleDate(activationDate),
-        'expirationDate': encodeAppleDate(expirationDate),
-        'validDays': validDays,
-        'archivedAt': encodeAppleDate(archivedAt),
-        'passBusCashCost': passBusCashCost,
-        'normalMetroTotal': normalMetroTotal,
-        'normalTotalWithBus': normalTotalWithBus,
-        'netSavingsVsPass': netSavingsVsPass,
-        'isBrokenEven': isBrokenEven,
-        'visitedStationNames': visitedStationNames,
-        'riddenLineNames': riddenLineNames,
-        'checkedSegmentKeys': checkedSegmentKeys,
-        'rideLogs': rideLogs.map((e) => e.toJson()).toList(),
-      };
+    'id': id,
+    'title': title,
+    'note': note,
+    'totalRides': totalRides,
+    'usedRides': usedRides,
+    'price': price,
+    'activationDate': encodeAppleDate(activationDate),
+    'expirationDate': encodeAppleDate(expirationDate),
+    'validDays': validDays,
+    'archivedAt': encodeAppleDate(archivedAt),
+    'passBusCashCost': passBusCashCost,
+    'normalMetroTotal': normalMetroTotal,
+    'normalTotalWithBus': normalTotalWithBus,
+    'netSavingsVsPass': netSavingsVsPass,
+    'isBrokenEven': isBrokenEven,
+    'visitedStationNames': visitedStationNames,
+    'riddenLineNames': riddenLineNames,
+    'checkedSegmentKeys': checkedSegmentKeys,
+    'rideLogs': rideLogs.map((e) => e.toJson()).toList(),
+  };
 
   factory ArchivedMetroPass.fromJson(Object? raw) {
     final j = _map(raw);
@@ -786,8 +785,7 @@ class ArchivedMetroPass {
   }
 }
 
-String formatYuan(double value) =>
-    (value.roundToDouble() - value).abs() < 0.001 ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
+String formatYuan(double value) => (value.roundToDouble() - value).abs() < 0.001 ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
 
 class SavedCommuteProfile {
   SavedCommuteProfile({
@@ -805,8 +803,8 @@ class SavedCommuteProfile {
     required this.busMonthlyCount,
     required this.busFare,
     int? updatedAt,
-  })  : id = id ?? newId(),
-        updatedAt = updatedAt ?? nowMillis();
+  }) : id = id ?? newId(),
+       updatedAt = updatedAt ?? nowMillis();
 
   final String id;
   final String name;
@@ -823,32 +821,30 @@ class SavedCommuteProfile {
   final double busFare;
   final int updatedAt;
 
-  String get routeLabel => passInputMode == PassInputMode.station
-      ? '$passOriginName ↔ $passDestName'
-      : '自定义均价 ¥${formatYuan(manualFare)}';
+  String get routeLabel => passInputMode == PassInputMode.station ? '$passOriginName ↔ $passDestName' : '自定义均价 ¥${formatYuan(manualFare)}';
 
   String get busShortLabel => switch (busMode) {
-        BusTransferMode.none => '无公交',
-        BusTransferMode.perTrip => busPerTrip >= 2.0 ? '往返公交接驳' : '单程公交接驳',
-        BusTransferMode.monthly => '月换乘 $busMonthlyCount 次',
-      };
+    BusTransferMode.none => '无公交',
+    BusTransferMode.perTrip => busPerTrip >= 2.0 ? '往返公交接驳' : '单程公交接驳',
+    BusTransferMode.monthly => '月换乘 $busMonthlyCount 次',
+  };
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'passInputMode': passInputMode.label,
-        'passOriginName': passOriginName,
-        'passDestName': passDestName,
-        'passFareOffset': passFareOffset,
-        'manualFare': manualFare,
-        'monthlyRides': monthlyRides,
-        'overflowStrategy': overflowStrategy.label,
-        'busMode': busMode.label,
-        'busPerTrip': busPerTrip,
-        'busMonthlyCount': busMonthlyCount,
-        'busFare': busFare,
-        'updatedAt': encodeAppleDate(updatedAt),
-      };
+    'id': id,
+    'name': name,
+    'passInputMode': passInputMode.label,
+    'passOriginName': passOriginName,
+    'passDestName': passDestName,
+    'passFareOffset': passFareOffset,
+    'manualFare': manualFare,
+    'monthlyRides': monthlyRides,
+    'overflowStrategy': overflowStrategy.label,
+    'busMode': busMode.label,
+    'busPerTrip': busPerTrip,
+    'busMonthlyCount': busMonthlyCount,
+    'busFare': busFare,
+    'updatedAt': encodeAppleDate(updatedAt),
+  };
 
   factory SavedCommuteProfile.fromJson(Object? raw) {
     final j = _map(raw);
@@ -879,9 +875,8 @@ class RecentFareQuery {
     this.fareOffset = 0,
     this.suggestible = true,
     int? queriedAt,
-  })
-      : id = id ?? newId(),
-        queriedAt = queriedAt ?? nowMillis();
+  }) : id = id ?? newId(),
+       queriedAt = queriedAt ?? nowMillis();
 
   final String id;
   final String originName;
@@ -902,13 +897,13 @@ class RecentFareQuery {
   String get routeKey => '$originName|$destName';
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'originName': originName,
-        'destName': destName,
-        'fareOffset': fareOffset,
-        'queriedAt': encodeAppleDate(queriedAt),
-        if (!suggestible) 'suggestible': false,
-      };
+    'id': id,
+    'originName': originName,
+    'destName': destName,
+    'fareOffset': fareOffset,
+    'queriedAt': encodeAppleDate(queriedAt),
+    if (!suggestible) 'suggestible': false,
+  };
 
   factory RecentFareQuery.fromJson(Object? raw) {
     final j = _map(raw);
@@ -936,8 +931,8 @@ class MonthlyPassSnapshot {
     required this.regularCost,
     required this.savings,
     int? createdAt,
-  })  : id = id ?? newId(),
-        createdAt = createdAt ?? nowMillis();
+  }) : id = id ?? newId(),
+       createdAt = createdAt ?? nowMillis();
 
   final String id;
   final String title;
@@ -952,18 +947,18 @@ class MonthlyPassSnapshot {
   final int createdAt;
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'title': title,
-        'routeSummary': routeSummary,
-        'baseFare': baseFare,
-        'monthlyRides': monthlyRides,
-        'busSummary': busSummary,
-        'bestPlanTitle': bestPlanTitle,
-        'bestCost': bestCost,
-        'regularCost': regularCost,
-        'savings': savings,
-        'createdAt': encodeAppleDate(createdAt),
-      };
+    'id': id,
+    'title': title,
+    'routeSummary': routeSummary,
+    'baseFare': baseFare,
+    'monthlyRides': monthlyRides,
+    'busSummary': busSummary,
+    'bestPlanTitle': bestPlanTitle,
+    'bestCost': bestCost,
+    'regularCost': regularCost,
+    'savings': savings,
+    'createdAt': encodeAppleDate(createdAt),
+  };
 
   factory MonthlyPassSnapshot.fromJson(Object? raw) {
     final j = _map(raw);
@@ -1175,8 +1170,7 @@ class MetroPersistedData {
 }
 
 class MetroBackup {
-  MetroBackup({this.formatVersion = currentFormatVersion, int? exportedAt, required this.data})
-      : exportedAt = exportedAt ?? nowMillis();
+  MetroBackup({this.formatVersion = currentFormatVersion, int? exportedAt, required this.data}) : exportedAt = exportedAt ?? nowMillis();
 
   static const currentFormatVersion = 1;
   static const fileName = '申通工具箱备份.json';
@@ -1186,11 +1180,7 @@ class MetroBackup {
   final int exportedAt;
   final MetroPersistedData data;
 
-  Map<String, dynamic> toJson() => {
-        'formatVersion': formatVersion,
-        'exportedAt': encodeAppleDate(exportedAt),
-        'data': data.toJson(),
-      };
+  Map<String, dynamic> toJson() => {'formatVersion': formatVersion, 'exportedAt': encodeAppleDate(exportedAt), 'data': data.toJson()};
 
   factory MetroBackup.fromJson(Object? raw) {
     final j = _map(raw);
@@ -1234,8 +1224,7 @@ class MetroBackupSummary {
   final int trainCheckInCount;
   final int? fileSizeBytes;
 
-  String get overviewText =>
-      '乘车 $rideLogCount 次 · 线路打卡 $checkedSegmentCount 段 · 车辆打卡 $trainCheckInCount 列 · 留存卡 $archivedPassCount 张';
+  String get overviewText => '乘车 $rideLogCount 次 · 线路打卡 $checkedSegmentCount 段 · 车辆打卡 $trainCheckInCount 列 · 留存卡 $archivedPassCount 张';
 
   factory MetroBackupSummary.from(MetroBackup backup, [int? fileSizeBytes]) {
     final d = backup.data;
@@ -1278,7 +1267,14 @@ class RegularCostBreakdown {
     required this.metroAfterTransfer,
   });
   static const zero = RegularCostBreakdown(
-      total: 0, metroCost: 0, busCost: 0, busRaw: 0, transferSaved: 0, effectiveBusTransfers: 0, metroAfterTransfer: 0);
+    total: 0,
+    metroCost: 0,
+    busCost: 0,
+    busRaw: 0,
+    transferSaved: 0,
+    effectiveBusTransfers: 0,
+    metroAfterTransfer: 0,
+  );
 
   final double total;
   final double metroCost;

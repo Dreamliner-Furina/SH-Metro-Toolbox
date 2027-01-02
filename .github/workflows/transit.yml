@@ -1,0 +1,51 @@
+name: Transit Android and visual review
+on:
+  push:
+    branches: [dev/amie-transit-memory]
+    paths: ['lib/**', 'assets/**', 'test/visual/**', '.github/workflows/transit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          cache: true
+      - run: flutter pub get
+      - run: flutter test test/trip_transformer_v3_test.dart --plain-name 'Phase posterior'
+      - name: Profile both weights on the same runner
+        run: |
+          export TZ=Asia/Shanghai
+          git show a90c7d9c8d89983f4c4176c984260e9270f5727c:assets/models/amie_foundation.bin > build/phase.bin
+          dart compile exe tool/amie_update.dart -o build/profile
+          build/profile build/phase.bin | tee build/phase.txt
+          build/profile | tee build/transit.txt
+      - name: Render pages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+          CJK_FONT=/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc SCREENSHOTS=1 flutter test test/visual --update-goldens --reporter expanded
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-and-timings
+          path: |
+            test/visual/goldens/*.png
+            build/*.txt
+      - run: flutter build apk --release --target-platform android-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: transit-arm64
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
