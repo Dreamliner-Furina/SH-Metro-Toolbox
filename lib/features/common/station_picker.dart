@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../data/network/metro_network.dart';
-import '../../design/glyphs.dart';
 import '../../design/tokens.dart';
 import '../../state/toolbox_controller.dart';
 import '../../data/engine/interaction_session.dart';
