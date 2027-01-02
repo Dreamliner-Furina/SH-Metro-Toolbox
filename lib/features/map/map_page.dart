@@ -1276,7 +1276,7 @@ class _SingleStationPickerSheetState extends State<_SingleStationPickerSheet> {
         ? fm.stations
         : [
             for (final sid in fm.line(_lineFilter!)?.stationIDs ?? const <int>[])
-              if (fm.station(sid) case final st?) st,
+              ?fm.station(sid),
           ];
     final hits = q.isEmpty
         ? baseList

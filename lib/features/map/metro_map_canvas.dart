@@ -1348,11 +1348,11 @@ class _ViewportMetroPainter extends CustomPainter {
     // 2) 未点亮底网
     final unlitAlpha = litOnly ? (colors.isDark ? 0.11 : 0.09) : (checked.isEmpty ? .94 : .72);
     final litSegments = <_PreparedSegment>[];
-    // At overview zoom, prefer the side that covers the fewest tracks.
+    // Prefer the side that covers the fewest tracks in crowded views.
     final trackBoxes = <Rect>[];
     for (final seg in cache.segments) {
       if (!segVisible(seg.points)) continue;
-      if (scale < .34) {
+      if (scale < 1.6) {
         for (var i = 1; i < seg.points.length; i++) {
           trackBoxes.add(Rect.fromPoints(seg.points[i - 1] * scale + cam.offset, seg.points[i] * scale + cam.offset).inflate(1));
         }

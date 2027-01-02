@@ -778,10 +778,11 @@ class AmieHybridRanker {
 
     // Build full real CandidateBreakdown for AMIE Observatory
     final displayOrder = captureTrace ? stationOrder(finalScores).take(6).toList() : <String>[];
-    if (captureTrace)
+    if (captureTrace) {
       for (final tn in topNames.take(3)) {
         if (!displayOrder.contains(tn) && displayOrder.length < 6) displayOrder.add(tn);
       }
+    }
 
     final candidates = <CandidateBreakdown>[];
     for (final name in displayOrder) {

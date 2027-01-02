@@ -2,6 +2,7 @@ name: Verify UI
 on:
   push:
     branches: ['dev/intent-290']
+    paths: ['lib/**', 'android/**', 'ios/**', 'test/**', 'tool/**', 'pubspec.yaml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +16,6 @@ jobs:
         with: { channel: stable, cache: true }
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
-        id: analyze
       - run: flutter test --reporter expanded
         if: always()
       - name: Render UI

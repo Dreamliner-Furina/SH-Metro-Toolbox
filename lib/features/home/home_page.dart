@@ -42,7 +42,7 @@ class _HomePageState extends State<HomePage> {
     try {
       final origin = from ?? await pickStation(context, title: '从哪里出发？', isOrigin: true);
       if (origin == null || !mounted) return;
-      final dest = await pickStation(context, title: '从${origin}出发，去哪里？', origin: origin);
+      final dest = await pickStation(context, title: '从$origin出发，去哪里？', origin: origin);
       if (dest == null || !mounted) return;
       if (dest == origin) {
         context.toast('起点和终点相同，请重新选站');

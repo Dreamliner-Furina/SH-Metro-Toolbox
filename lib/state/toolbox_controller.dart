@@ -1033,8 +1033,9 @@ class ToolboxController extends ChangeNotifier {
               ctx.activeEntryCityId == ev.cityId &&
               ctx.activeEntryAt != null &&
               ev.timestamp - ctx.activeEntryAt! <= entryWindowMs &&
-              (ev.originName == null || (ev.fromLocation && !ctx.inferredEntry)))
+              (ev.originName == null || (ev.fromLocation && !ctx.inferredEntry))) {
             continue;
+          }
           ctx = AutoCaptureContext(
             inferredEntry: ev.fromLocation,
             activeEntryCityId: ev.cityId,
@@ -1144,9 +1145,9 @@ class ToolboxController extends ChangeNotifier {
               busCityId: nextBusTapAt == null ? null : ctx.busCityId,
               lastBusTapAt: nextBusTapAt,
               lastBusFare: nextBusFare,
-              lastLocCityId: dest != null ? cityId : ctx.lastLocCityId,
-              lastLocStation: dest ?? ctx.lastLocStation,
-              lastLocAt: dest != null ? ev.timestamp : ctx.lastLocAt,
+              lastLocCityId: cityId,
+              lastLocStation: dest,
+              lastLocAt: ev.timestamp,
             );
           }
 
