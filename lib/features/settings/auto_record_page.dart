@@ -4,6 +4,10 @@
 // - 复合定位：本机城市与车站匹配 + 刷卡瞬间单次网络补站 + 可选后台被动/显著变化定位（防隧道失星）。
 
 import 'package:flutter/services.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
+
+import 'prism_settings.dart';
+
 import 'package:flutter/widgets.dart';
 
 import '../../data/auto_record/transit_notification_parser.dart';
@@ -78,7 +82,8 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
     final sync = ctl.ingestAutoCaptureEvents([ev], preview: true);
     final cityName = ctl.cityAtlas.cityName(parsed.cityId);
     final desc = switch (parsed.kind) {
-      ParsedTransitKind.metroEntry => '[$cityName] 识别为「地铁进站/行程进行中」${parsed.originName == null ? '（将记录进站时刻）' : '（进站：${parsed.originName}）'}',
+      ParsedTransitKind.metroEntry =>
+        '[$cityName] 识别为「地铁进站/行程进行中」${parsed.originName == null ? '（将记录进站时刻）' : '（进站：${parsed.originName}）'}',
       ParsedTransitKind.busRide =>
         '[$cityName] 识别为「公交车刷卡 ¥${formatYuan(parsed.deductedAmount ?? 2)}」${sync.busTransferLinked > 0 ? ' · 将联动 120 分钟换乘优惠' : ' · 将缓存 120 分钟换乘窗口'}',
       ParsedTransitKind.metroExit => () {
@@ -109,30 +114,15 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
 
     return AppPage(
       title: '自动记录与定位',
-      subtitle: !ctl.multiCity ? '上海站点离线匹配 · 仅在本机处理' : '全国 ${ctl.cityAtlas.cities.length} 城 · ${ctl.cityAtlas.totalStationCount} 站离线坐标',
+      subtitle: !ctl.multiCity
+          ? '上海站点离线匹配 · 仅在本机处理'
+          : '全国 ${ctl.cityAtlas.cities.length} 城 · ${ctl.cityAtlas.totalStationCount} 站离线坐标',
       showBack: true,
       children: [
-        AppCard(
+        SettingsSurface(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: ShapeDecoration(color: c.accentSoft, shape: squircle(8) as OutlinedBorder),
-                    child: Text(
-                      '实验性引擎',
-                      style: AppText.caption.copyWith(color: c.accentText, fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  const SizedBox(width: Gap.x2),
-                  Expanded(
-                    child: Text(isIOS ? 'iOS 快捷指令 + 显著位置变化' : '独立 :capture 轻量进程 · 不锁后台', style: AppText.footnote.copyWith(color: c.label2)),
-                  ),
-                ],
-              ),
-              const SizedBox(height: Gap.x2),
               ToggleRow(
                 title: '开启自动统计记录',
                 subtitle: isIOS ? '配合快捷指令交易自动化静默入库' : '捕获 NFC / 钱包与乘车码通知，不锁后台',
@@ -143,7 +133,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
               const SizedBox(height: Gap.x3),
               Text('记账方式', style: AppText.subhead.copyWith(color: c.label2)),
               const SizedBox(height: Gap.x2),
-              Segmented<AutoRecordMode>(
+              prism.SegmentedControl<AutoRecordMode>(
                 segments: const [(AutoRecordMode.auto, '全自动记账'), (AutoRecordMode.semiAuto, '半自动确认')],
                 value: prefs.autoRecordMode,
                 onChanged: ctl.setAutoRecordMode,
@@ -165,7 +155,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
           ),
         ),
         const SectionLabel('附近车站 · 本机匹配'),
-        AppCard(
+        SettingsSurface(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -241,7 +231,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
         ),
         SectionLabel(isIOS ? 'iPhone 快捷指令零后台配置' : 'Android 授权与澎湃 OS 指南'),
         if (isAndroid || !isIOS)
-          AppCard(
+          SettingsSurface(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -322,7 +312,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
             ),
           ),
         if (isIOS)
-          AppCard(
+          SettingsSurface(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -351,7 +341,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
           ),
         if (ctl.multiCity) ...[
           SectionLabel('全国 ${ctl.cityAtlas.cities.length} 城离线坐标支持'),
-          AppCard(
+          SettingsSurface(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -388,7 +378,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
           ),
         ],
         const SectionLabel('本地测试与诊断'),
-        AppCard(
+        SettingsSurface(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

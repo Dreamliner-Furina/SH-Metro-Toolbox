@@ -13,10 +13,17 @@ BASE = "0835f92a849c148459a6da7ff98b6a4322744f3b"
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build/amie"
 SPLITS = {
+    "cal": (182000, 200, 80),
+    "shiftcal": (186000, 100),
+    "perturbcal": (191000, 100),
+    "decision": (203000, 120, 96),
+    "audit": (167000, 120, 96),
+    "shift3": (171000, 120),
+    "perturb2": (175000, 120),
     "perturb": (149000, 120),
     "shift": (93000, 120),
     "shift2": (131000, 120),
-    "final": (127000,120,100),
+    "final": (127000, 120, 100),
     "blind": (89000, 120, 100),
     "train": (14000, 480, 64),
     "val": (22000, 80, 64),
@@ -33,13 +40,19 @@ def prepare(version, checkpoint=None):
     (tmp / "tool").mkdir(exist_ok=True)
 
     def source(path):
-        if version == "current":
+        if version in ("current", "single"):
             return (ROOT / path).read_bytes()
+        if version == "transit":
+            return sp.check_output(
+                ["git", "show", f"a7125f201d873fc93ceccd4ecbfe62d95467832d:{path}"], cwd=ROOT
+            )
         ref = "a90c7d9c8d89983f4c4176c984260e9270f5727c" if version == "phase" else BASE
         return sp.check_output(["git", "show", f"{ref}:{path}"], cwd=ROOT)
 
     for f in (ROOT / "lib/data/engine").glob("*.dart"):
-        if version != "current" and (f.name == "transit.dart" or (version != "phase" and f.name == "amie_residual.dart")):
+        if version not in ("current", "transit", "single") and (
+            f.name == "transit.dart" or (version != "phase" and f.name == "amie_residual.dart")
+        ):
             continue
         (dst / f.name).write_bytes(source(f.relative_to(ROOT)))
     if checkpoint is not None and version != "current":
@@ -50,6 +63,10 @@ def prepare(version, checkpoint=None):
     # Instrumentation only: retain the array immediately before utility/rule guards.
     path = dst / "amie_hybrid_ranker.dart"
     code = path.read_text()
+    if version == "single":
+        call = "finalScores = _alternatives(base, fused, topNames);"
+        assert code.count(call) == 1
+        code = code.replace(call, "finalScores = base;")
     if version == "fixed":
         for var in ["fast.pFast", "nRes.probs"]:
             s = f"math.log(math.max(1e-5, {var}[tId].toDouble()))"
@@ -75,8 +92,11 @@ def prepare(version, checkpoint=None):
 
 def corpus(split, graph):
     path = OUT / (split + ".json")
-    generator = (perturb_users if split == "perturb" else
-                 shift_users if split.startswith("shift") else build_split_sequences)
+    generator = (
+        perturb_users
+        if split.startswith("perturb")
+        else shift_users if split.startswith("shift") else build_split_sequences
+    )
     users = generator(graph, *SPLITS[split])
     assert all(all(a[2] < b[2] for a, b in zip(seq, seq[1:])) for _, _, seq in users)
     path.write_text(
@@ -87,7 +107,7 @@ def corpus(split, graph):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
-    p.add_argument("version", choices=["base", "fixed", "phase", "current"])
+    p.add_argument("version", choices=["base", "fixed", "phase", "transit", "current", "single"])
     p.add_argument("splits", nargs="+", choices=SPLITS)
     p.add_argument("--checkpoint", type=Path)
     a = p.parse_args()

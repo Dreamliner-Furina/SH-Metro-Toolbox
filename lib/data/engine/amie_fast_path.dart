@@ -425,7 +425,7 @@ class AmieBayesEpisodicEngine {
     final eu = calibratedTopProb * benefitSave - (1.0 - calibratedTopProb) * costDisrupt;
     final abstain = calibratedTopProb < threshold;
     final reason = abstain
-        ? '校准置信度 ${(calibratedTopProb * 100).toStringAsFixed(1)}% < 效用门槛 ${(threshold * 100).toStringAsFixed(0)}%，主动弃权保持原排序'
+        ? '校准置信度 ${(calibratedTopProb * 100).toStringAsFixed(1)}% < 效用门槛 ${(threshold * 100).toStringAsFixed(0)}%，保留规则首选'
         : '期望效用 ${eu >= 0 ? '+${eu.toStringAsFixed(2)}' : eu.toStringAsFixed(2)}（置信度 ${(calibratedTopProb * 100).toStringAsFixed(1)}%），允许排序推荐';
     return AmieUtilityDecision(
       expectedUtility: eu,

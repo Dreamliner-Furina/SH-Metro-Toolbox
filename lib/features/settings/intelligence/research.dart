@@ -52,8 +52,34 @@ class _ResearchState extends State<ResearchView> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (report['context'] case final Map results) ...[
+            title('集合记忆  /  合成用户 · Dart AOT'),
+            Text('每组 120 人，逐笔先预测再学习。表中为规则保护前的概率指标，不能代表真实乘客。', style: AppText.caption.copyWith(color: p.ink2)),
+            for (final (split, group) in [('audit', '常规留出'), ('shift3', '行为迁移'), ('perturb2', '站点置换')]) ...[
+              line([group, '上版', '本版', '样本'], color: p.ink2),
+              for (final (metric, label) in [('top1', 'Top‑1'), ('unseen5', '未见 Top‑5'), ('nll', 'NLL ↓'), ('ece', 'ECE‑5 ↓')])
+                line([
+                  label,
+                  for (final model in ['transit', 'current'])
+                    metric == 'top1' || metric == 'unseen5'
+                        ? fmtPct(results[split][model][metric], 2)
+                        : results[split][model][metric].toStringAsFixed(4),
+                  results[split]['current'][metric == 'unseen5' ? 'unseenN' : 'n'].toString(),
+                ]),
+            ],
+            title('联合训练  /  验证集 NLL'),
+            Text('亮线为集合编码，灰线为独立端点、路径检索和变点检测。取各自最低验证损失的权重。', style: AppText.caption.copyWith(color: p.ink2)),
+            SizedBox(
+              height: 132,
+              child: CustomPaint(
+                painter: _TrainingPlot(p, [
+                  for (final model in ['collective', 'unpooled', 'path', 'regime']) {'name': model, 'nll': report['curves'][model]},
+                ], 'collective'),
+              ),
+            ),
+          ],
           if (report['transit'] case final Map transit) ...[
-            title('Transit  /  合成用户 · Dart AOT'),
+            title('历史对照  /  Phase24 与 Transit'),
             for (final split in ['final', 'shift2', 'perturb']) ...[
               line([
                 split == 'final'

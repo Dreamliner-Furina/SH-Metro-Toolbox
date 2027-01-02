@@ -90,12 +90,12 @@ def prefix(past, o, t, nodes, od):
     return q, rows
 
 
-def dataset(users, graph):
+def dataset(users, graph, encode=prefix):
     nodes, geo, od = graph
     qs, xs, ids, orig, labels = [], [], [], [], []
     for _, _, seq in users:
         for i, (o, b, t) in enumerate(seq):
-            q, rows = prefix(seq[max(0, i-96):i][::-1], o, t, nodes, od)
+            q, rows = encode(seq[max(0, i-96):i][::-1], o, t, nodes, od)
             for s, row in rows:
                 xs.append(row)
                 ids.append((len(qs), s))

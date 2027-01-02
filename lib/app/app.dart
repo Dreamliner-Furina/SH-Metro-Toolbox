@@ -46,7 +46,7 @@ class ToolboxApp extends StatelessWidget {
             scaffoldBackgroundColor: b == Brightness.dark ? AppColors.dark(seed).canvas : AppColors.light(seed).canvas,
           );
           return PrismApp(
-            title: '上海地铁工具箱',
+            title: '申通工具箱',
             debugShowCheckedModeBanner: false,
             theme: theme(Brightness.light),
             darkTheme: theme(Brightness.dark),

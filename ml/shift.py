@@ -31,7 +31,7 @@ def shift_users(g, start=93000, n=120):
 def perturb_users(g, start=149000, n=120):
     """Stress only. Permute all node labels, drop rides and shift daily clocks."""
     from data_gen import build_split_sequences
-    rng = random.Random(55331)
+    rng = random.Random(55331 + start - 149000)
     nodes = list(range(g['n_stations']))
     rng.shuffle(nodes)
     users = []

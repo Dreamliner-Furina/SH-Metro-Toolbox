@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:prism_ui/prism_ui.dart' as prism;
 
 import '../../../design/glyphs.dart';
 import '../../../design/tokens.dart';
@@ -83,36 +84,13 @@ class _IntelligencePageState extends State<IntelligencePage> with WidgetsBinding
         showBack: true,
         revealKey: tab,
         children: [
-          Row(
-            children: [
-              for (final (i, label) in labels.indexed)
-                Expanded(
-                  child: Semantics(
-                    button: true,
-                    selected: i == tab,
-                    child: Pressable(
-                      onTap: () => setState(() {
-                        tab = i;
-                        if (i == 0) replay = null;
-                      }),
-                      child: AnimatedContainer(
-                        duration: NMotion.of(context, Motion.slow),
-                        height: 44,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(color: i == tab ? p.neural.line : p.gridStrong, width: i == tab ? 2 : .7),
-                          ),
-                        ),
-                        child: Text(
-                          label,
-                          style: AppText.subhead.copyWith(color: i == tab ? p.neural.line : p.ink2, fontWeight: FontWeight.w600),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
+          prism.SegmentedControl<int>(
+            segments: labels.indexed.toList(),
+            value: tab,
+            onChanged: (i) => setState(() {
+              tab = i;
+              if (i == 0) replay = null;
+            }),
           ),
           const SizedBox(height: 6),
           if (tab == 0) ...[
@@ -171,7 +149,8 @@ class _IntelligencePageState extends State<IntelligencePage> with WidgetsBinding
               GlyphIcon(NG.lock, size: 12, color: p.ink2),
               const SizedBox(width: 6),
               Text('离线 · 本机', style: AppText.caption.copyWith(color: p.ink2)),
-              if (aw != null) Text('     ${fmtInt(aw.weightBytes)} B     /     ${aw.blobSha256.substring(0, 8)}', style: din(11, p.ink2)),
+              if (aw != null)
+                Text('     ${fmtInt(aw.weightBytes)} B     /     ${aw.blobSha256.substring(0, 8)}', style: din(11, p.ink2)),
             ],
           ),
         ],
@@ -316,7 +295,12 @@ class _ControlPanel extends StatelessWidget {
             glyph: G.trash,
             tone: ButtonTone.danger,
             onPressed: () async {
-              if (!await confirmRemoval(context, '清除学习数据并关闭', confirmLabel: '滑动清除并关闭', message: '清空个人权重、遥测、会话与最近查询并关闭个性化；账本与固定路线不受影响。') ||
+              if (!await confirmRemoval(
+                    context,
+                    '清除学习数据并关闭',
+                    confirmLabel: '滑动清除并关闭',
+                    message: '清空个人权重、遥测、会话与最近查询并关闭个性化；账本与固定路线不受影响。',
+                  ) ||
                   !context.mounted) {
                 return false;
               }

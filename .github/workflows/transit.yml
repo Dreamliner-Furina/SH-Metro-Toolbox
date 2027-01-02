@@ -31,12 +31,16 @@ jobs:
       - if: steps.scope.outputs.package_only != 'true'
         run: flutter test test/trip_transformer_v3_test.dart --plain-name 'Phase posterior'
       - if: steps.scope.outputs.package_only != 'true'
-        name: Profile both weights on the same runner
+        name: Profile both revisions on the same runner
         run: |
           export TZ=Asia/Shanghai
-          git show a90c7d9c8d89983f4c4176c984260e9270f5727c:assets/models/amie_foundation.bin > build/phase.bin
+          base=a7125f201d873fc93ceccd4ecbfe62d95467832d
+          git show "$base":assets/models/amie_foundation.bin > build/previous.bin
+          git restore --source="$base" --worktree lib/data/engine
+          dart compile exe tool/amie_update.dart -o build/base_profile
+          git restore --source=HEAD --worktree lib/data/engine
           dart compile exe tool/amie_update.dart -o build/profile
-          build/profile build/phase.bin | tee build/phase.txt
+          build/base_profile build/previous.bin | tee build/previous.txt
           build/profile | tee build/transit.txt
       - if: steps.scope.outputs.package_only != 'true'
         name: Render pages

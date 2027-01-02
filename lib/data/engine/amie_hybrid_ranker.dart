@@ -6,7 +6,7 @@
 //   → 动态计算路由门控（高确定性直接 Fast Exit，跳过神经计算）
 //   → AMIE 元训练无梯度 ANP 神经通道（z_user + 单查询 Cross-Attention + Repeat–Explore 双头）
 //   → Fixed-Share 在线专家概率融合
-//   → 期望效用选择性预测（不确定时主动弃权，保留原始界面）
+//   → 期望效用选择性预测（不确定时首选弃权，保留规则首位）
 //   → 严格区分贝叶斯更新、记忆更新、潜状态演化与传统规则回退，绝不混称为反向传播。
 
 import 'dart:math' as math;
@@ -108,7 +108,16 @@ class AmieHybridRanker {
     final decoder = neural.weights.transit;
     final stats = decoder == null ? null : Float32List(7 * raw.length);
     final phase =
-        neural.weights.residual?.predict(raw, history, id, now, neural.nameToId, neural.lineMasks, phaseTrace: phaseTrace, buffer: stats) ??
+        neural.weights.residual?.predict(
+          raw,
+          history,
+          id,
+          now,
+          neural.nameToId,
+          neural.lineMasks,
+          phaseTrace: phaseTrace,
+          buffer: stats,
+        ) ??
         raw;
     if (decoder == null) return phase;
     final standalone = components == null ? null : Float32List(phase.length);
@@ -456,7 +465,11 @@ class AmieHybridRanker {
       abstainCount++;
       routePath = AmieComputePath.abstain;
       fallbackReason = utility.reason;
-      finalScores = base; // Active abstention: preserve default interface ranking!
+      finalScores = base;
+      if (originName != null && neural.weights.transit?.stack != null && base.isNotEmpty) {
+        finalScores = _alternatives(base, fused, topNames);
+        if (!identical(base, finalScores)) fallbackReason = '${utility.reason}，其余位置按条件概率补充';
+      }
     } else {
       finalScores = _mergeIntoScores(base, fused, repeatGate, isColdStart: recent.length < 12);
     }
@@ -548,6 +561,39 @@ class AmieHybridRanker {
     return (scores: finalScores, observation: obs);
   }
 
+  // The first suggestion and the rest of the shortlist have different costs.
+  // Keep the rule winner. Under a single destination label, posterior order
+  // maximises expected hits in the remaining slots. These are ranking points.
+  Scores _alternatives(Scores base, Float32List p, List<String> top) {
+    final first = stationOrder(base).first;
+    final peak = base[first]!.score;
+    if (peak <= 0) return base;
+    final tail = <String>[];
+    for (final name in top) {
+      if (name != first && p[neural.nameToId[name]!] >= .01) tail.add(name);
+      if (tail.length == 5) break;
+    }
+    if (tail.isEmpty) return base;
+    final out = <String, Candidate>{first: base[first]!};
+    final scale = math.min(peak * .95, 3.5);
+    final high = p[neural.nameToId[tail.first]!];
+    for (final name in tail) {
+      final previous = base[name];
+      out[name] = (
+        score: scale * p[neural.nameToId[name]!] / high,
+        reason: previous?.reason ?? '其他可能目的地',
+        priority: previous?.priority ?? 35,
+      );
+    }
+    final limit = out[tail.last]!.score * .95;
+    for (final e in base.entries) {
+      if (!out.containsKey(e.key)) {
+        out[e.key] = (score: limit * e.value.score / peak, reason: e.value.reason, priority: e.value.priority);
+      }
+    }
+    return out;
+  }
+
   Scores _mergeIntoScores(Scores base, Float32List probs, double repeatGate, {required bool isColdStart}) {
     final out = <String, Candidate>{...base};
     final peak = base.isEmpty ? 3.5 : base.values.map((e) => e.score).reduce(math.max);
@@ -633,7 +679,10 @@ class AmieHybridRanker {
     'driftEvents': bayes.driftEvents,
     'fastExitRate': double.parse(fastExitRate.toStringAsFixed(4)),
     'abstainRate': double.parse(abstainRate.toStringAsFixed(4)),
-    'expertWeights': {'bayesEpisodic': double.parse(wBayes.toStringAsFixed(4)), 'amieNeural': double.parse(wNeural.toStringAsFixed(4))},
+    'expertWeights': {
+      'bayesEpisodic': double.parse(wBayes.toStringAsFixed(4)),
+      'amieNeural': double.parse(wNeural.toStringAsFixed(4)),
+    },
     'zUserNorm': double.parse(lastZUserNorm.toStringAsFixed(4)),
     'cumulativeUtility': double.parse(cumulativeUtility.toStringAsFixed(2)),
   };

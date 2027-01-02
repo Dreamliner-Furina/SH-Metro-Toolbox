@@ -3,6 +3,10 @@
 
 import 'dart:convert';
 
+import 'package:prism_ui/prism_ui.dart' as prism;
+
+import 'prism_settings.dart';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -26,263 +30,212 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   bool _advancedOpen = false;
+  bool _loadingCities = false;
+
+  Future<void> _switchCities(ToolboxController ctl) async {
+    if (_loadingCities) return;
+    setState(() => _loadingCities = true);
+    final ok = await ctl.setMultiCity(!ctl.multiCity);
+    if (!mounted) return;
+    setState(() => _loadingCities = false);
+    if (!ok) context.toast('未能切换城市数据，请稍后重试');
+  }
+
+  Future<void> _clear(ToolboxController ctl) async {
+    final approved = await confirmRemoval(
+      context,
+      '清除全部本机数据',
+      message: '将清空所有城市的次卡、行程、留存卡、路网与车辆打卡。外观偏好会保留。建议先导出备份。',
+      confirmLabel: '滑动清除全部数据',
+    );
+    if (!mounted || !approved) return;
+    ctl.clearAllData();
+    context.toast('已清除全部本机数据', kind: ToastKind.info);
+  }
 
   @override
   Widget build(BuildContext context) {
     final ctl = ToolboxScope.of(context);
     final prefs = ctl.state.preferences;
     final c = context.c;
-    final dur = context.reduceMotion ? Duration.zero : Motion.slow;
-    return AppPage(
-      title: '设置',
-      showBack: true,
-      children: [
-        const SectionLabel('外观'),
-        AppCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Segmented<AppColorSchemeMode>(
-                segments: [for (final m in AppColorSchemeMode.values) (m, m.title)],
-                value: prefs.colorScheme,
-                onChanged: ctl.setColorScheme,
-              ),
-              const SizedBox(height: Gap.x4),
-              Text('强调色', style: AppText.subhead.copyWith(color: c.label2)),
-              const SizedBox(height: Gap.x2),
-              LayoutBuilder(
-                builder: (context, box) {
-                  const cols = 3;
-                  final cellW = (box.maxWidth - Gap.x2 * (cols - 1)) / cols;
-                  return Wrap(
-                    spacing: Gap.x2,
-                    runSpacing: Gap.x3,
-                    children: [
-                      for (final p in RelayAccentPalette.values)
-                        SizedBox(
-                          width: cellW,
-                          child: _Swatch(palette: p, selected: p == prefs.relayPalette, onTap: () => ctl.setPalette(p)),
-                        ),
-                    ],
-                  );
-                },
-              ),
-            ],
+    final duration = context.reduceMotion ? Duration.zero : Motion.base;
+    final systemReduced = MediaQuery.disableAnimationsOf(context);
+    final rides = ctl.state.monthlyRides;
+    final info = !prefs.personalized
+        ? '个性化选站已关闭'
+        : !prefs.neuralRanking
+        ? '仅使用选站规则'
+        : ctl.learningPaused
+        ? '本机学习已暂停'
+        : ctl.training
+        ? '正在适应最新行程'
+        : ctl.amieWeights == null
+        ? '使用本机规则'
+        : '离线推荐与推理观测';
+    return MediaQuery(
+      data: MediaQuery.of(context).copyWith(disableAnimations: context.reduceMotion),
+      child: AppPage(
+        title: '设置',
+        showBack: true,
+        children: [
+          PreferenceGroup('出行', [
+            Preference(
+              G.sparkle,
+              IntelligencePage.title,
+              () => pushPage(context, (_) => const IntelligencePage()),
+              subtitle: info,
+              tone: prism.GlyphTone.connection,
+            ),
+            Preference(
+              G.fare,
+              '自动记录行程（实验性）',
+              () => pushPage(context, (_) => const AutoRecordPage()),
+              subtitle: prefs.autoRecordEnabled ? '已开启 · ${prefs.autoRecordMode.title}' : '已关闭 · 通知与定位',
+              tone: prism.GlyphTone.data,
+            ),
+            Preference(
+              G.repeat,
+              '登记后自动返回',
+              () => ctl.setAutoPopAfterRideLog(!prefs.autoPopAfterRideLog),
+              value: prefs.autoPopAfterRideLog,
+            ),
+          ], first: true),
+          const prism.ListHeader(title: '外观', padding: EdgeInsets.fromLTRB(4, 20, 4, 8)),
+          SettingsSurface(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                prism.SegmentedControl<AppColorSchemeMode>(
+                  segments: [for (final m in AppColorSchemeMode.values) (m, m.title)],
+                  value: prefs.colorScheme,
+                  onChanged: ctl.setColorScheme,
+                ),
+                const SizedBox(height: Gap.x4),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text('强调色', style: AppText.body.copyWith(color: c.label)),
+                    ),
+                    Text(prefs.relayPalette.title, style: AppText.footnote.copyWith(color: c.accentText)),
+                  ],
+                ),
+                const SizedBox(height: Gap.x1),
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final cols = box.maxWidth >= 6 * Gap.hit ? 6 : 3;
+                    return Wrap(
+                      runSpacing: Gap.x1,
+                      children: [
+                        for (final p in RelayAccentPalette.values)
+                          SizedBox(
+                            width: box.maxWidth / cols,
+                            height: Gap.hit,
+                            child: _Swatch(palette: p, selected: p == prefs.relayPalette, onTap: () => ctl.setPalette(p)),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
-        ),
-        const SectionLabel('智能与自动记录'),
-        AppCard(
-          padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x1),
-          child: Column(
-            children: [
-              NavRow(
-                glyph: G.sparkle,
-                tint: prefs.autoRecordEnabled ? c.success : c.warning,
-                title: '自动记录行程（实验性）',
-                subtitle: prefs.autoRecordEnabled
-                    ? '已开启 · ${prefs.autoRecordMode.title}${prefs.autoRecordBusTransfer ? ' · 含公交换乘' : ''}'
-                    : 'NFC / 钱包通知与复合定位',
-                onTap: () => pushPage(context, (_) => const AutoRecordPage()),
+          PreferenceGroup('交互与偏好', [
+            Preference(G.dot, '触感反馈', () => ctl.setHapticEnabled(!prefs.hapticEnabled), value: prefs.hapticEnabled),
+            Preference(
+              G.expand,
+              '减少动态效果',
+              () => ctl.setReduceMotion(!prefs.reduceMotion),
+              subtitle: systemReduced ? '系统已开启减弱动效' : null,
+              value: prefs.reduceMotion,
+            ),
+            Preference(
+              G.home,
+              '首页与月度估算',
+              () => setState(() => _advancedOpen = !_advancedOpen),
+              subtitle: '${prefs.trainLivery.title} · 每月 $rides 次',
+              trailing: AnimatedRotation(
+                turns: _advancedOpen ? 0.5 : 0,
+                duration: duration,
+                child: GlyphIcon(G.chevronDown, size: 16, color: c.label2),
               ),
-              Padding(
-                padding: const EdgeInsets.only(left: 44),
-                child: Container(height: 0.5, color: c.separator),
-              ),
-              NavRow(
-                glyph: G.sparkle,
-                tint: c.accentText,
-                title: IntelligencePage.title,
-                subtitle: ctl.training
-                    ? 'AMIE 端侧无梯度适应运行中…'
-                    : (!prefs.personalized
-                          ? '个性化选站已关闭'
-                          : ctl.learningPaused
-                          ? '学习已暂停 · 冻结基座待命'
-                          : (ctl.amieWeights != null ? 'AMIE 混合智能引擎 · ${ctl.engineLifecycleState.label}' : 'AMIE 推理观测台')),
-                onTap: () => pushPage(context, (_) => const IntelligencePage()),
-              ),
-            ],
-          ),
-        ),
-        const SectionLabel('实验功能'),
-        AppCard(
-          padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x1),
-          child: ToggleRow(
-            title: '多城市',
-            subtitle: ctl.multiCity ? '已加载 ${ctl.cityAtlas.cities.length} 城，车辆页可切换。票价与智能预测仍限上海。' : '开启跨城车辆打卡与离线识站。关闭后保留其他城市的记录。',
-            value: ctl.multiCity,
-            onChanged: (v) async {
-              if (!await ctl.setMultiCity(v) && context.mounted) context.toast('未能切换城市数据，请稍后重试');
-            },
-          ),
-        ),
-        const SectionLabel('交互与偏好'),
-        AppCard(
-          padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x1),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ToggleRow(title: '触感反馈', subtitle: '按键、滑块与打卡即时震动', value: prefs.hapticEnabled, onChanged: ctl.setHapticEnabled),
-              Container(height: 0.5, color: c.separator),
-              ToggleRow(
-                title: '减少动态效果',
-                subtitle: MediaQuery.disableAnimationsOf(context) ? '系统已开启减弱动效' : '停用位移、滚动数字与连续动画',
-                value: prefs.reduceMotion,
-                onChanged: ctl.setReduceMotion,
-              ),
-              Container(height: 0.5, color: c.separator),
-              ToggleRow(
-                title: '登记后自动返回',
-                subtitle: '提交乘车记录后跳回上一页',
-                value: prefs.autoPopAfterRideLog,
-                onChanged: ctl.setAutoPopAfterRideLog,
-              ),
-              Container(height: 0.5, color: c.separator),
-              Semantics(
-                expanded: _advancedOpen,
-                button: true,
-                child: Pressable(
-                  onTap: () => setState(() => _advancedOpen = !_advancedOpen),
-                  scale: 0.99,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(minHeight: 54),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: Row(
+            ),
+          ]),
+          AnimatedSize(
+            duration: duration,
+            curve: Motion.standard,
+            alignment: Alignment.topCenter,
+            child: !_advancedOpen
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: SettingsSurface(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                          Text('首页列车涂装', style: AppText.subhead.copyWith(color: c.label2)),
+                          const SizedBox(height: Gap.x2),
+                          prism.SegmentedControl<TrainLiveryPreference>(
+                            segments: [for (final l in TrainLiveryPreference.values) (l, l.title)],
+                            value: prefs.trainLivery,
+                            onChanged: ctl.setTrainLivery,
+                          ),
+                          ToggleRow(title: '首页展示轨交小百科', value: prefs.showHomeTrivia, onChanged: ctl.setShowHomeTrivia),
+                          prism.ListRow(
+                            padding: EdgeInsets.zero,
+                            title: Text('月度参考乘车次数', style: AppText.body.copyWith(color: c.label)),
+                            subtitle: Text('用于票价和次卡精算', style: AppText.footnote.copyWith(color: c.label2)),
+                            trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text('更多个性化选项', style: AppText.body.copyWith(color: c.label)),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${prefs.trainLivery.title} · 百科${prefs.showHomeTrivia ? '开' : '关'} · 月参考 ${ctl.state.monthlyRides} 次',
-                                  style: AppText.footnote.copyWith(color: c.label2),
+                                Text('$rides 次', style: AppText.num(16).copyWith(color: c.label)),
+                                const SizedBox(width: 4),
+                                Stepper(
+                                  onChanged: (d) => ctl.setMonthlyRides(ctl.state.monthlyRides + d * 2),
+                                  canDec: rides > 2,
+                                  canInc: rides < 148,
                                 ),
                               ],
                             ),
-                          ),
-                          AnimatedRotation(
-                            turns: _advancedOpen ? 0.5 : 0.0,
-                            duration: dur,
-                            curve: Motion.standard,
-                            child: GlyphIcon(G.chevronDown, size: 17, color: c.label2),
                           ),
                         ],
                       ),
                     ),
                   ),
-                ),
-              ),
-              AnimatedSize(
-                duration: dur,
-                curve: Motion.emphasized,
-                alignment: Alignment.topCenter,
-                child: !_advancedOpen
-                    ? const SizedBox(width: double.infinity)
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Container(height: 0.5, color: c.separator),
-                          const SizedBox(height: Gap.x3),
-                          Text('首页列车默认涂装', style: AppText.subhead.copyWith(color: c.label2)),
-                          const SizedBox(height: Gap.x2),
-                          Segmented<TrainLiveryPreference>(
-                            segments: [for (final l in TrainLiveryPreference.values) (l, l.title)],
-                            value: prefs.trainLivery,
-                            onChanged: ctl.setTrainLivery,
-                          ),
-                          const SizedBox(height: Gap.x2),
-                          ToggleRow(
-                            title: '首页展示轨交小百科',
-                            subtitle: '在首页底部展示上海轨交冷知识卡片',
-                            value: prefs.showHomeTrivia,
-                            onChanged: ctl.setShowHomeTrivia,
-                          ),
-                          Container(height: 0.5, color: c.separator),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text('月度参考乘车次数', style: AppText.body.copyWith(color: c.label)),
-                                      Text('同步用于票价页估算与次卡精算', style: AppText.footnote.copyWith(color: c.label2)),
-                                    ],
-                                  ),
-                                ),
-                                RollingNumber('${ctl.state.monthlyRides}', style: AppText.num(17), color: c.label),
-                                Text(' 次', style: AppText.footnote.copyWith(color: c.label2)),
-                                const SizedBox(width: Gap.x1),
-                                Stepper(
-                                  onChanged: (d) => ctl.setMonthlyRides(ctl.state.monthlyRides + d * 2),
-                                  canDec: ctl.state.monthlyRides > 2,
-                                  canInc: ctl.state.monthlyRides < 148,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-              ),
-            ],
           ),
-        ),
-        const SectionLabel('数据与规则'),
-        AppCard(
-          padding: const EdgeInsets.symmetric(horizontal: Gap.x4, vertical: Gap.x1),
-          child: Column(
-            children: [
-              NavRow(
-                glyph: G.sync,
-                title: '本机备份与跨设备同步',
-                subtitle: '单文件 JSON 互导，兼容 1.x',
-                onTap: () => pushPage(context, (_) => const BackupPage()),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(left: 44),
-                child: Container(height: 0.5, color: c.separator),
-              ),
-              NavRow(glyph: G.info, tint: c.label2, title: '2026 官方票价与次卡规则', onTap: () => pushPage(context, (_) => const PolicyPage())),
-              Padding(
-                padding: const EdgeInsets.only(left: 44),
-                child: Container(height: 0.5, color: c.separator),
-              ),
-              NavRow(
-                glyph: G.trash,
-                tint: c.danger,
-                title: '清除全部数据',
-                subtitle: '清空次卡、行程与打卡（保留外观）',
-                onTap: () async {
-                  if (!await confirmRemoval(
-                        context,
-                        '清除全部本机数据',
-                        message: '将永久清空次卡、乘车记录、留存卡、路网与车辆打卡（外观偏好保留），建议先导出备份。',
-                        confirmLabel: '滑动清除全部数据',
-                      ) ||
-                      !context.mounted) {
-                    return;
-                  }
-                  ctl.clearAllData();
-                  context.toast('已清除全部本机数据', kind: ToastKind.info);
-                },
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: Gap.x6),
-        Center(
-          child: Text(
-            '申通工具箱 2.4 · 端侧神经引擎 · 26 城离线',
+          PreferenceGroup('实验功能', [
+            Preference(
+              G.map,
+              '多城市',
+              () => _switchCities(ctl),
+              value: ctl.multiCity,
+              busy: _loadingCities,
+              tone: prism.GlyphTone.connection,
+              subtitle: _loadingCities
+                  ? '正在切换本机站点数据…'
+                  : ctl.multiCity
+                  ? '已加载 ${ctl.cityAtlas.cities.length} 城，车辆页可切换。计价和预测仅限上海。'
+                  : '跨城识站与车辆打卡。关闭后保留外地记录。',
+            ),
+          ]),
+          PreferenceGroup('数据与规则', [
+            Preference(
+              G.sync,
+              '本机备份与跨设备同步',
+              () => pushPage(context, (_) => const BackupPage()),
+              subtitle: '手动导入或导出 JSON 文件',
+              tone: prism.GlyphTone.data,
+            ),
+            Preference(G.info, '票价与次卡规则', () => pushPage(context, (_) => const PolicyPage()), tone: prism.GlyphTone.system),
+          ]),
+          PreferenceGroup('重置', [Preference(G.trash, '清除全部数据', () => _clear(ctl), danger: true, tone: prism.GlyphTone.system)]),
+          const SizedBox(height: Gap.x6),
+          Text(
+            '申通工具箱',
             textAlign: TextAlign.center,
             style: AppText.footnote.copyWith(color: c.label3),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -297,44 +250,31 @@ class _Swatch extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.c;
     final col = Color(palette.seed);
-    return Pressable(
-      onTap: onTap,
-      scale: 0.9,
-      semanticLabel: palette.title,
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            AnimatedContainer(
-              duration: context.reduceMotion ? Duration.zero : const Duration(milliseconds: 320),
-              curve: Motion.standard,
-              width: 44,
-              height: 44,
-              padding: EdgeInsets.all(selected ? 4 : 0),
+    return Semantics(
+      selected: selected,
+      child: Pressable(
+        onTap: onTap,
+        scale: .94,
+        semanticLabel: palette.title,
+        child: Center(
+          child: AnimatedContainer(
+            duration: context.reduceMotion ? Duration.zero : Motion.base,
+            width: 38,
+            height: 38,
+            padding: EdgeInsets.all(selected ? 3 : 2),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: selected ? col : const Color(0x00000000), width: 2),
+            ),
+            child: DecoratedBox(
               decoration: BoxDecoration(
+                color: col,
                 shape: BoxShape.circle,
-                border: Border.all(color: selected ? col : const Color(0x00000000), width: 2),
+                border: Border.all(color: c.separator, width: 0),
               ),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: col,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: c.isDark ? const Color(0x38FFFFFF) : const Color(0x1A000000), width: 1),
-                ),
-                child: AnimatedOpacity(
-                  opacity: selected ? 1 : 0,
-                  duration: context.reduceMotion ? Duration.zero : Motion.base,
-                  child: Center(child: GlyphIcon(G.check, size: 16, color: onLineColor(col))),
-                ),
-              ),
+              child: selected ? Center(child: GlyphIcon(G.check, size: 16, color: onLineColor(col))) : null,
             ),
-            const SizedBox(height: 4),
-            Text(
-              palette.title,
-              style: AppText.caption.copyWith(color: selected ? c.label : c.label2, fontWeight: FontWeight.w500),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -422,17 +362,19 @@ class _BackupPageState extends State<BackupPage> {
     final last = d.lastSavedAt == null ? null : DateTime.fromMillisecondsSinceEpoch(d.lastSavedAt!);
     return AppPage(
       title: '备份与同步',
-      subtitle: '全部数据仅保存在本机，零云端上传、零账号绑定',
+      subtitle: '手动备份包含所有城市的记录，请妥善保管',
       showBack: true,
       children: [
         if (ctl.loadError != null) ...[
-          AppCard(
-            color: c.danger.withValues(alpha: 0.12),
+          prism.Card(
+            inert: true,
+            isError: true,
+            padding: const EdgeInsets.all(Gap.x4),
             child: Text(ctl.loadError!, style: AppText.subhead.copyWith(color: c.danger)),
           ),
           const SizedBox(height: Gap.x3),
         ],
-        AppCard(
+        SettingsSurface(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -455,19 +397,17 @@ class _BackupPageState extends State<BackupPage> {
                   '最近本机写入',
                   '${last.year}.${last.month.toString().padLeft(2, '0')}.${last.day.toString().padLeft(2, '0')} ${last.hour.toString().padLeft(2, '0')}:${last.minute.toString().padLeft(2, '0')}',
                 ),
-              if (ctl.storageFileSizeBytes != null) KeyValue('本机数据体积', '${(ctl.storageFileSizeBytes! / 1024).toStringAsFixed(1)} KB'),
+              if (ctl.storageFileSizeBytes != null)
+                KeyValue('本机数据体积', '${(ctl.storageFileSizeBytes! / 1024).toStringAsFixed(1)} KB'),
             ],
           ),
         ),
         const SectionLabel('单文件跨平台备份'),
-        AppCard(
+        SettingsSurface(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                '导出为「${MetroBackup.fileName}」，可通过微信、隔空投送或网盘在设备之间互导，与旧版 iOS / macOS / Android 完全兼容。',
-                style: AppText.footnote.copyWith(color: c.label2),
-              ),
+              Text('导出为「${MetroBackup.fileName}」，可在其他设备上手动恢复。恢复前会显示数据摘要。', style: AppText.footnote.copyWith(color: c.label2)),
               const SizedBox(height: Gap.x3),
               MorphButton(label: '导出 JSON 备份', glyph: G.export, successLabel: '已导出', onPressed: _export),
               const SizedBox(height: Gap.x2),
@@ -515,8 +455,7 @@ class _BackupPageState extends State<BackupPage> {
               ? const SizedBox(width: double.infinity)
               : Padding(
                   padding: const EdgeInsets.only(top: Gap.x3),
-                  child: AppCard(
-                    accentBar: c.warning,
+                  child: SettingsSurface(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [

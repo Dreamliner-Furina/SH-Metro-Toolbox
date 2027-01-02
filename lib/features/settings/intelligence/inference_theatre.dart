@@ -176,8 +176,15 @@ class _TheatreState extends State<InferenceTheatre> {
           ],
           if (t.transit.isNotEmpty) ...[
             rule(),
-            key('端点记忆', '45 → 48 → 1', p.memory.line),
-            key('新站解码', '17 → 16 → 8', p.explore.line),
+            if (t.transit.length == 26) ...[
+              key('集合编码', '45 → 12   /   Σ ÷ √N', p.memory.line),
+              _Raster([t.transit.sublist(9, 21)], height: 24, signed: true),
+              key('端点记忆', '45 + 12 → 48 → 1', p.memory.line),
+              key('新站解码', '17 + 12 → 16 → 8', p.explore.line),
+            ] else ...[
+              key('端点记忆', '45 → 48 → 1', p.memory.line),
+              key('新站解码', '17 → 16 → 8', p.explore.line),
+            ],
             key('新站概率 · 融合前', fmtPct(t.transit.first, 2), p.explore.line),
             ClipRRect(
               borderRadius: BorderRadius.circular(3),
@@ -196,8 +203,15 @@ class _TheatreState extends State<InferenceTheatre> {
               ),
             ),
             key('检索系数', '6 node  /  line  /  Δ km', p.ink2),
-            _Raster([t.transit.sublist(1)], height: 24, signed: true),
-            key('混合权重', 'Transit  75%     Phase  25%', p.ink),
+            _Raster([t.transit.sublist(1, 9)], height: 24, signed: true),
+            if (t.transit.length == 26) ...[
+              rule(),
+              key('条件融合', '集合模型权重  /  16 → 4', p.ink),
+              for (final (i, label) in ['新站总量', '熟站排序', '新站排序', '均匀分量'].indexed)
+                key(label, fmtPct(t.transit[21 + i], 2), i == 3 ? p.ink2 : p.memory.line),
+              key('新站概率 · 最终', fmtPct(t.transit.last, 2), p.explore.line),
+            ] else
+              key('混合权重', 'Transit  75%     Phase  25%', p.ink),
           ],
           if (t.phase.isNotEmpty) ...[
             rule(),
@@ -268,7 +282,10 @@ class _TheatreState extends State<InferenceTheatre> {
               ('Explore', t.explore, p.explore.line),
               ('ANP', t.neural, p.neural.line),
               ('融合', t.raw, p.ink2),
-              if (t.components.length == 2) ...[('Phase24', t.components[0], p.memory.line), ('Transit', t.components[1], p.explore.line)],
+              if (t.components.length == 2) ...[
+                ('Phase24', t.components[0], p.memory.line),
+                ('Transit', t.components[1], p.explore.line),
+              ],
               ('最终概率', t.probabilities, p.ink),
             ])
               if (values != null)
@@ -447,7 +464,10 @@ class _Graph extends CustomPainter {
 
     void box(double x, double y, String label, String spec, Color color, bool active) {
       final c = active ? color : p.ink3;
-      final rect = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(x, y), width: half, height: 33), const Radius.circular(6));
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(x, y), width: half, height: 33),
+        const Radius.circular(6),
+      );
       canvas.drawRRect(
         rect,
         brush
@@ -488,13 +508,27 @@ class _Graph extends CustomPainter {
     link(r, 199, r, 239, p.memory.line, t.phase.isNotEmpty);
     if (t.transit.isNotEmpty) {
       link(l, 239, r, 239, p.memory.line, true);
-      box(l, 239, '端点记忆与路网', 'NEW  ${fmtPct(t.transit.first, 1)}', p.memory.line, true);
+      box(
+        l,
+        239,
+        t.transit.length == 26 ? '集合记忆与路网' : '端点记忆与路网',
+        'NEW  ${fmtPct(t.transit.length == 26 ? t.transit.last : t.transit.first, 1)}',
+        p.memory.line,
+        true,
+      );
     }
     box(l, 19, '先验 → 条件后验', 'OD   /   time   /   Markov', left, true);
     box(r, 19, '记忆 → DeepSets', deep ? '$memory × 18    →    z [${w.dModel}]' : 'BYPASS', right, deep && memory > 0);
     box(l, 64, 'Flashback · 路由', 'H ${o.posteriorEntropy.toStringAsFixed(3)}   /   N ${o.historyCount}', left, true);
     box(r, 64, '查询 · 编码', 'Q [20]   →   [${w.dModel}]', right, deep);
-    box(r, 109, deep && memory == 0 ? '仅 FFN' : '循环注意力 · FFN', '${w.nLoops} × ${w.nHeads} × ${w.headDim}    FF ${w.ffDim}', right, deep);
+    box(
+      r,
+      109,
+      deep && memory == 0 ? '仅 FFN' : '循环注意力 · FFN',
+      '${w.nLoops} × ${w.nHeads} × ${w.headDim}    FF ${w.ffDim}',
+      right,
+      deep,
+    );
     box(l, 154, 'Fast · 415', 'w = ${o.bayesWeight.toStringAsFixed(3)}', left, o.bayesWeight > 0);
     box(r, 154, 'Repeat  /  Explore', deep ? 'g = ${o.copyGate.toStringAsFixed(3)}' : 'BYPASS', right, deep);
     box(l, 199, '专家融合', '${fmtPct(o.bayesWeight)}   /   ${fmtPct(o.neuralWeight)}', gate, true);
@@ -506,7 +540,7 @@ class _Graph extends CustomPainter {
           ? '效用裁决'
           : t.transit.isEmpty
           ? '残差校准 · 效用'
-          : '校准 → 混合 → 效用',
+          : '校准 → 融合 → 效用',
       o.isOriginTask ? '415' : '20 → ${w.residual?.hidden ?? "—"} → 1    × 415',
       gate,
       true,

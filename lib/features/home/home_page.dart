@@ -90,7 +90,7 @@ class _HomePageState extends State<HomePage> {
     final quickPred = _preview;
 
     return AppPage(
-      title: '上海地铁工具箱',
+      title: '申通工具箱',
       bottomInset: widget.bottomInset,
       actions: [SettingsAction(onTap: () => pushPage(context, (_) => const SettingsPage()))],
       children: [

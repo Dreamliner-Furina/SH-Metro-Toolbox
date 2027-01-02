@@ -189,15 +189,21 @@ class AmieFoundationWeights {
         header['total_params'] != tensors.values.fold<int>(0, (total, v) => total + v.length)) {
       throw const FormatException('Invalid AMIE tensor manifest');
     }
+    final pooled = tensors.containsKey('transit.encoder');
+    if (pooled != tensors.containsKey('transit.stack') || (pooled && !tensors.containsKey('transit.memory'))) {
+      throw const FormatException('Incomplete Transit checkpoint');
+    }
     return AmieFoundationWeights._(
       transit: tensors.containsKey('transit.memory')
           ? Transit(
               req('transit.nodes', 415 * 6),
               req('transit.landmarks', 415 * 8),
-              req('transit.query', 17 * 16),
+              req('transit.query', (pooled ? 29 : 17) * 16),
               req('transit.key', 16 * 8),
-              req('transit.memory', 45 * 48),
+              req('transit.memory', (pooled ? 57 : 45) * 48),
               req('transit.score', 48),
+              pooled ? req('transit.encoder', 45 * 12) : null,
+              pooled ? req('transit.stack', 16 * 4) : null,
             )
           : null,
       residual: width == 0
@@ -414,8 +420,10 @@ class AmieFoundationWeights {
     return [
       if (t != null) ...[
         group('路网与地标', '415 × (6 + 8)', [t.nodes, t.landmarks]),
-        group('新站解码', '17 → 16 → 8', [t.query, t.key]),
-        group('端点记忆', '45 → 48 → 1', [t.memory, t.score]),
+        if (t.encoder case final e?) group('集合编码', '45 → 12', [e]),
+        if (t.stack case final g?) group('条件融合', '16 → 4', [g]),
+        group('新站解码', t.encoder == null ? '17 → 16 → 8' : '29 → 16 → 8', [t.query, t.key]),
+        group('端点记忆', t.encoder == null ? '45 → 48 → 1' : '57 → 48 → 1', [t.memory, t.score]),
       ],
       group('站嵌入与先验', '${nStations + 1}×$dModel + $nStations', [stationTable, stationPrior]),
       group('时空事件编码', 'Q(20) + M(18) + 4×$dModel²', [qFeatW, qFeatB, qOriginW, qLastW, mFeatW, mFeatB, mLabelW, mOtherW]),
