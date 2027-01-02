@@ -12,13 +12,13 @@ import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
 import 'metro_scene.dart';
+import '../common/saved_places_sheet.dart';
 import '../common/station_picker.dart';
 import '../archive/archive_page.dart';
 import '../planner/planner_page.dart';
 import '../policy/policy_page.dart';
 import '../ride_log/pass_editor.dart';
 import '../ride_log/ride_log_page.dart';
-import '../settings/auto_record_page.dart';
 import '../settings/permissions_page.dart';
 import '../settings/settings_page.dart';
 
@@ -151,14 +151,41 @@ class _HomePageState extends State<HomePage> {
           _PendingAutoRidesBanner(key: ValueKey(pending.first.id), pending: pending),
           const SizedBox(height: Gap.x3),
         ],
-        if (!prefs.onboardingHintDismissed && !prefs.autoRecordEnabled && d.rideLogs.isEmpty && pending.isEmpty) ...[
-          _FirstUseGuideCard(
-            aiEnabled: prefs.personalized && prefs.neuralRanking,
-            onOpenPermissions: () => pushPage(context, (_) => const PermissionsPage()),
-            onOpenAutoRecord: () => pushPage(context, (_) => const AutoRecordPage()),
-            onDismiss: ctl.dismissOnboardingHint,
+        if (d.savedPlaces.isNotEmpty) ...[
+          SizedBox(
+            height: Gap.hit,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final p in d.savedPlaces) ...[
+                  PillButton(
+                    label: '${p.label} · ${p.stationName}',
+                    glyph: glyphForSavedPlace(p.kind),
+                    onTap: () {
+                      final home = ctl.savedPlaceByKind(SavedPlaceKind.home)?.stationName;
+                      final work = ctl.savedPlaceByKind(SavedPlaceKind.work)?.stationName ??
+                          ctl.savedPlaceByKind(SavedPlaceKind.school)?.stationName;
+                      final orig = (nearSh != null && nearSh != p.stationName)
+                          ? nearSh
+                          : (p.kind == SavedPlaceKind.home
+                              ? (work ?? d.calcOriginName)
+                              : (home ?? d.calcOriginName));
+                      ctl.setCalcRoute(orig == p.stationName ? d.calcOriginName : orig, p.stationName);
+                      widget.onOpenFare();
+                    },
+                  ),
+                  const SizedBox(width: Gap.x2),
+                ],
+                PillButton(
+                  label: '管理常去地',
+                  glyph: G.edit,
+                  tone: ButtonTone.secondary,
+                  onTap: () => openSavedPlacesSheet(context),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: Gap.x3),
+          const SizedBox(height: Gap.x2),
         ],
         if (d.pinnedRoutes.isNotEmpty) ...[
           SizedBox(
@@ -199,7 +226,7 @@ class _HomePageState extends State<HomePage> {
           ),
           const SizedBox(height: Gap.x3),
         ],
-        if (!pass.isRegistered && !hasMilestonesOnly)
+        if (!pass.isRegistered && !hasMilestonesOnly) ...[
           AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -244,8 +271,17 @@ class _HomePageState extends State<HomePage> {
                 ),
               ],
             ),
-          )
-        else if (hasMilestonesOnly)
+          ),
+          if (!prefs.onboardingHintDismissed && !prefs.autoRecordEnabled && d.rideLogs.isEmpty && pending.isEmpty) ...[
+            const SizedBox(height: Gap.x3),
+            _FirstUseGuideCard(
+              aiEnabled: prefs.personalized && prefs.neuralRanking,
+              onOpenPermissions: () => pushPage(context, (_) => const PermissionsPage()),
+              onOpenSavedPlaces: () => openSavedPlacesSheet(context),
+              onDismiss: ctl.dismissOnboardingHint,
+            ),
+          ],
+        ] else if (hasMilestonesOnly)
           AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1185,13 +1221,13 @@ class _FirstUseGuideCard extends StatelessWidget {
   const _FirstUseGuideCard({
     required this.aiEnabled,
     required this.onOpenPermissions,
-    required this.onOpenAutoRecord,
+    required this.onOpenSavedPlaces,
     required this.onDismiss,
   });
 
   final bool aiEnabled;
   final VoidCallback onOpenPermissions;
-  final VoidCallback onOpenAutoRecord;
+  final VoidCallback onOpenSavedPlaces;
   final VoidCallback onDismiss;
 
   @override
@@ -1222,7 +1258,7 @@ class _FirstUseGuideCard extends StatelessWidget {
           const SizedBox(height: Gap.x2),
           Text(
             aiEnabled
-                ? '端侧离线模型（AMIE-Apex）已默认开启，无需权限即可智能预测选站。如需体验「刷码自动记账」或「自动匹配附近站」，请按需前往权限管理自行开启授权。'
+                ? '端侧离线模型（AMIE-Apex）已默认开启，无需权限即可智能预测选站。如需体验「刷码自动记账」或「自动匹配附近站」，请按需前往权限管理自行开启授权；也可先设定家/公司/学校让冷启动即刻精准。'
                 : '如需体验「刷码自动记账」或「自动匹配附近站」，请前往权限管理按需自行开启对应系统权限。',
             style: AppText.footnote.copyWith(color: c.label2, height: 1.5),
           ),
@@ -1232,7 +1268,7 @@ class _FirstUseGuideCard extends StatelessWidget {
             runSpacing: Gap.x2,
             children: [
               PillButton(label: '前往权限管理', glyph: G.info, tone: ButtonTone.primary, onTap: onOpenPermissions),
-              PillButton(label: '自动记录设置', glyph: G.fare, onTap: onOpenAutoRecord),
+              PillButton(label: '设家/公司/学校', glyph: G.home, onTap: onOpenSavedPlaces),
               PillButton(label: '知道了', onTap: onDismiss),
             ],
           ),

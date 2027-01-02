@@ -39,7 +39,7 @@ jobs:
           keyPassword=$KEY_PASS
           PROPS
           fi
-      - run: flutter build apk --release --split-per-abi
+      - run: flutter build apk --release --target-platform android-arm64
       - uses: actions/upload-artifact@v4
         with:
           name: sh-metro-toolbox-apk

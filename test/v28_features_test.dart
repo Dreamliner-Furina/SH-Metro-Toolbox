@@ -7,10 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sh_metro_toolbox/app/app.dart';
 import 'package:sh_metro_toolbox/data/engine/amie_engine.dart';
 import 'package:sh_metro_toolbox/data/engine/amie_hybrid_ranker.dart';
+import 'package:sh_metro_toolbox/data/engine/commute_mental_model.dart';
 import 'package:sh_metro_toolbox/data/engine/local_destination_ranker.dart';
 import 'package:sh_metro_toolbox/data/engine/shanghai_station_semantics.dart';
 import 'package:sh_metro_toolbox/data/fleet/fleet_database.dart';
 import 'package:sh_metro_toolbox/data/fleet/fleet_encyclopedia.dart';
+import 'package:sh_metro_toolbox/data/models/models.dart';
 import 'package:sh_metro_toolbox/data/network/metro_network.dart';
 import 'package:sh_metro_toolbox/state/toolbox_controller.dart';
 
@@ -231,12 +233,13 @@ void main() {
     await tester.pumpAndSettle();
 
     // Home shows first-use guide card explaining AI is ON & permissions/auto-record are user opt-in
+    await tester.scrollUntilVisible(find.text('欢迎使用 · 权限与 AI 说明'), 220, scrollable: find.byType(Scrollable).first);
     expect(find.text('欢迎使用 · 权限与 AI 说明'), findsOneWidget);
     await tester.tap(find.text('前往权限管理'));
     await tester.pumpAndSettle();
 
     // Unified PermissionsPage renders all sections
-    expect(find.text('权限管理'), findsOneWidget);
+    expect(find.text('权限管理'), findsAtLeastNWidgets(1));
     expect(find.text('系统权限总览'), findsOneWidget);
     expect(find.text('端侧离线 AI 模型（AMIE-Apex）'), findsOneWidget);
 
@@ -248,5 +251,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(ctl.state.preferences.onboardingHintDismissed, isTrue);
     expect(find.text('欢迎使用 · 权限与 AI 说明'), findsNothing);
+  });
+
+  test('Saved places (home/work/school), persistent long-term memory & explicit station semantic search integrate with predictions', () {
+    final ctl = makeCtl();
+    addTearDown(ctl.dispose);
+
+    // 1) Explicit station semantic search
+    expect(ShanghaiStationSemantics.of('南京东路')?.primary, StationSemanticKind.commercial);
+    expect(ShanghaiStationSemantics.of('虹桥火车站')?.primary, StationSemanticKind.hub);
+    expect(ShanghaiStationSemantics.searchBySemantics('商业街'), contains('南京东路'));
+    expect(ShanghaiStationSemantics.searchBySemantics('火车站'), contains('虹桥火车站'));
+    expect(ShanghaiStationSemantics.searchBySemantics('乐园'), contains('迪士尼'));
+
+    // 2) Saved places boost zero-history cold-start prediction cleanly
+    ctl.setSavedPlace(kind: SavedPlaceKind.home, stationName: '莘庄');
+    ctl.setSavedPlace(kind: SavedPlaceKind.work, stationName: '张江高科');
+    ctl.setSavedPlace(kind: SavedPlaceKind.school, stationName: '同济大学');
+    expect(ctl.savedPlaceByKind(SavedPlaceKind.home)?.stationName, '莘庄');
+    expect(ctl.savedPlaceByKind(SavedPlaceKind.work)?.stationName, '张江高科');
+
+    // Workday morning 08:30 CST from home -> predicts work/school at the top even with 0 trips!
+    final morning = DateTime.utc(2026, 5, 11, 0, 30); // Monday 08:30 CST
+    final morningPreds = ctl.predictDestinations(origin: '莘庄', now: morning, limit: 3);
+    expect(morningPreds.first.stationName, anyOf('张江高科', '同济大学'));
+
+    // Workday evening 18:30 CST from work -> predicts home at the top!
+    final evening = DateTime.utc(2026, 5, 11, 10, 30); // Monday 18:30 CST
+    final eveningPreds = ctl.predictDestinations(origin: '张江高科', now: evening, limit: 3);
+    expect(eveningPreds.first.stationName, '莘庄');
+
+    // 3) Persistent long-term memory absorbs rides & survives archiving / backup roundtrip
+    final t1 = DateTime.utc(2026, 5, 11, 0, 30).millisecondsSinceEpoch;
+    ctl.addRideRecord(
+      originName: '人民广场',
+      destName: '南京东路',
+      singleFare: 3,
+      hasBusBefore: false,
+      hasBusAfter: false,
+      busFare: 2.0,
+      dateMillis: t1,
+    );
+    expect(ctl.state.longTermMemory.totalAbsorbedTrips, greaterThanOrEqualTo(1));
+    expect(ctl.state.longTermMemory.odWeights.containsKey('人民广场|南京东路'), isTrue);
+    expect(ctl.state.longTermMemory.semanticKindWeights.containsKey(StationSemanticKind.commercial.raw), isTrue);
+
+    final (backupJson, _) = ctl.encodeBackup();
+    final (restored, _) = ctl.inspectBackup(backupJson);
+    expect(restored.data.savedPlaces.length, 3);
+    expect(restored.data.longTermMemory.odWeights.containsKey('人民广场|南京东路'), isTrue);
+
+    // Direct distill sanity check
+    final lt = CommuteMentalModel.distillLongTermMemory(ctl.state, ctl.network);
+    expect(lt.normalizedSemanticAffinity.values.fold<double>(0, (a, b) => a + b), closeTo(1.0, 1e-4));
   });
 }

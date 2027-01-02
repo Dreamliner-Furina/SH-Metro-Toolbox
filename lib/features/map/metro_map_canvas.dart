@@ -11,6 +11,7 @@ import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../data/engine/shanghai_station_semantics.dart';
 import '../../data/network/metro_network.dart';
 import '../../design/glyphs.dart';
 import '../../design/tokens.dart';
@@ -1017,6 +1018,15 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
                                   ),
                                 ],
                               ),
+                              if (ShanghaiStationSemantics.of(selected.name) case final sem?) ...[
+                                const SizedBox(height: 3),
+                                Text(
+                                  sem.fullLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppText.caption.copyWith(color: c.label2),
+                                ),
+                              ],
                               const SizedBox(height: Gap.x2),
                               Wrap(
                                 spacing: 6,

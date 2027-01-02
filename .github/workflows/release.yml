@@ -42,9 +42,9 @@ jobs:
           PROPS
           fi
       - run: flutter pub get
-      - run: flutter build apk --release
+      - run: flutter build apk --release --target-platform android-arm64
       - run: |
-          mv build/app/outputs/flutter-apk/app-release.apk "SH-Metro-Toolbox-${TAG}-android.apk"
+          mv build/app/outputs/flutter-apk/app-release.apk "SH-Metro-Toolbox-${TAG}-android-arm64.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: android

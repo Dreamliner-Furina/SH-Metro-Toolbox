@@ -2,10 +2,13 @@
 // 融合「当前位置 × 时段节律（早高峰/晚高峰/10小时返程意图）× 历史行程时间衰减频率 × 同线枢纽与城市核心枢纽冷启动」，
 // 自动预测用户此刻最可能想前往的目的地，消除「人在滴水湖却默认人民广场、翻半天找站」的摩擦。
 
+import 'dart:math' as math;
+
 import '../models/models.dart';
 import 'amie_hybrid_ranker.dart';
 import 'local_destination_ranker.dart';
 import 'neural_telemetry.dart';
+import 'shanghai_station_semantics.dart';
 import 'trip_transformer_v3_ranker.dart';
 import '../network/city_station_atlas.dart';
 import '../network/metro_network.dart';
@@ -101,6 +104,79 @@ class CommuteMentalModel {
     return null;
   }
 
+  static int _slotBucket(int hour) => hour < 6 || hour >= 22
+      ? 3
+      : hour <= 10
+      ? 0
+      : hour <= 15
+      ? 1
+      : 2;
+
+  /// 从全部历史行程（含归档留存卡，突破 96 笔滑动窗口）提炼紧凑持久化长期出行记忆。
+  static LongTermMobilityMemory distillLongTermMemory(MetroPersistedData data, MetroCompactNetwork net, {int? nowMs}) {
+    if (!data.preferences.personalized) return const LongTermMobilityMemory();
+    final now = nowMs ?? nowMillis();
+    final seen = <String>{};
+    final all = <PassRideRecord>[];
+    void collect(Iterable<PassRideRecord> list) {
+      for (final r in list) {
+        if (r.date <= data.preferences.learnAfter || r.syntheticReturn || r.cityId != 'SH') continue;
+        if (r.originName == r.destName || net.stationID(r.originName) == null || net.stationID(r.destName) == null) continue;
+        final k = '${r.date}|${r.originName}|${r.destName}';
+        if (seen.add(k)) all.add(r);
+      }
+    }
+
+    collect(data.rideLogs);
+    for (final p in data.archivedPasses) {
+      collect(p.rideLogs);
+    }
+    if (all.isEmpty) return data.longTermMemory;
+
+    final od = <String, double>{};
+    final slots = <String, Map<String, double>>{};
+    final semKinds = <String, double>{};
+
+    for (final r in all) {
+      final ageDays = math.max(0.0, (now - r.date) / 86400000.0);
+      // 长期记忆采用 270 天慢衰减半衰期，让跨月/跨留存卡的长期稳定习惯得以留存
+      final w = math.exp(-ageDays / 270.0).clamp(0.15, 1.0);
+      final odKey = '${r.originName}|${r.destName}';
+      od[odKey] = (od[odKey] ?? 0.0) + w;
+
+      final dt = shanghaiClock(r.date);
+      final slotKey = '${workingDay(dt) ? 1 : 0}|${_slotBucket(dt.hour)}';
+      final bucket = slots.putIfAbsent(slotKey, () => <String, double>{});
+      bucket[r.destName] = (bucket[r.destName] ?? 0.0) + w;
+
+      final info = ShanghaiStationSemantics.of(r.destName);
+      if (info != null) {
+        semKinds[info.primary.raw] = (semKinds[info.primary.raw] ?? 0.0) + w;
+        if (info.secondary != null) {
+          semKinds[info.secondary!.raw] = (semKinds[info.secondary!.raw] ?? 0.0) + 0.5 * w;
+        }
+      }
+    }
+
+    // 仅保留 Top-120 OD 与每时段 Top-12 目的地，控制持久化体积 < 4 KB
+    final topOdEntries = od.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    final trimmedOd = {for (final e in topOdEntries.take(120)) e.key: double.parse(e.value.toStringAsFixed(3))};
+    final trimmedSlots = <String, Map<String, double>>{};
+    for (final e in slots.entries) {
+      final sorted = e.value.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+      trimmedSlots[e.key] = {for (final x in sorted.take(12)) x.key: double.parse(x.value.toStringAsFixed(3))};
+    }
+    final trimmedKinds = {for (final e in semKinds.entries) e.key: double.parse(e.value.toStringAsFixed(3))};
+
+    return LongTermMobilityMemory(
+      totalAbsorbedTrips: math.max(all.length, data.longTermMemory.totalAbsorbedTrips),
+      odWeights: trimmedOd,
+      slotDestWeights: trimmedSlots,
+      semanticKindWeights: trimmedKinds,
+      lastUpdatedAt: now,
+    );
+  }
+
   static List<SmartDestination> predictDestinations({
     required MetroPersistedData data,
     required MetroCompactNetwork network,
@@ -135,9 +211,17 @@ class CommuteMentalModel {
     }
 
     final recent = history(data, network, cityId, nowMs);
+    final ltMem = data.longTermMemory;
     Scores historic;
     if (cityId == 'SH' && amieRanker != null && data.preferences.personalized) {
-      final out = amieRanker.predictWithObservation(recent, currentOrigin, nowMs, neuralEnabled: data.preferences.neuralRanking,captureTrace:captureTrace);
+      final out = amieRanker.predictWithObservation(
+        recent,
+        currentOrigin,
+        nowMs,
+        neuralEnabled: data.preferences.neuralRanking,
+        captureTrace: captureTrace,
+        longTermKindAffinity: ltMem.normalizedSemanticAffinity,
+      );
       historic = out.scores;
       onV3Observation?.call(out.observation);
     } else if (cityId == 'SH' && v3Ranker != null && data.preferences.personalized && data.preferences.neuralRanking) {
@@ -149,6 +233,68 @@ class CommuteMentalModel {
     }
     for (final e in historic.entries) {
       addScore(e.key, e.value.score, e.value.reason, e.value.priority);
+    }
+
+    // 2.5) 用户常去地点先验（家 / 公司 / 学校 / 自定义）× 时段节律 + 持久化长期记忆（突破 96 笔滑动窗口）
+    if (cityId == 'SH' && personal) {
+      final dt = shanghaiClock(nowMs);
+      final work = workingDay(dt);
+      final minOfDay = dt.hour * 60 + dt.minute;
+      final isMorning = work && minOfDay >= 390 && minOfDay <= 630; // 06:30–10:30
+      final isEveningHome = (work && minOfDay >= 960 && minOfDay <= 1410) || (!work && minOfDay >= 1080 && minOfDay <= 1410);
+      final isCold = recent.length < 12;
+
+      final homeStation = data.savedPlaces.where((p) => p.kind == SavedPlaceKind.home).firstOrNull?.stationName;
+      final workOrSchool = {
+        for (final p in data.savedPlaces)
+          if (p.kind == SavedPlaceKind.work || p.kind == SavedPlaceKind.school) p.stationName,
+      };
+      for (final p in data.savedPlaces) {
+        if (p.stationName == currentOrigin) continue;
+        if (p.kind == SavedPlaceKind.home) {
+          final fromWork = workOrSchool.contains(currentOrigin);
+          final w = isEveningHome ? (isCold ? 7.8 : 4.2) + (fromWork ? 2.0 : 0.0) : (isCold ? 3.2 : 1.6);
+          addScore(p.stationName, w, isEveningHome ? '回家 · ${p.label}' : p.label, isEveningHome ? 91 : 76);
+        } else if (p.kind == SavedPlaceKind.work || p.kind == SavedPlaceKind.school) {
+          final fromHome = homeStation != null && currentOrigin == homeStation;
+          final w = isMorning ? (isCold ? 7.8 : 4.0) + (fromHome ? 2.0 : 0.0) : (isCold ? 3.0 : 1.5);
+          addScore(p.stationName, w, isMorning ? '去${p.label}' : p.label, isMorning ? 91 : 75);
+        } else {
+          addScore(p.stationName, isCold ? 2.8 : 1.4, p.label, 72);
+        }
+      }
+
+      // 长期记忆（跨月 / 跨留存卡不遗忘）
+      if (!ltMem.isEmpty) {
+        final prefix = '$currentOrigin|';
+        var odSum = 0.0;
+        final odHits = <(String, double)>[];
+        ltMem.odWeights.forEach((k, v) {
+          if (k.startsWith(prefix)) {
+            final dest = k.substring(prefix.length);
+            odHits.add((dest, v));
+            odSum += v;
+          }
+        });
+        if (odSum > 0.5) {
+          final scale = recent.length < 16 ? 2.8 : 1.35;
+          for (final (dest, v) in odHits) {
+            final frac = v / odSum;
+            if (frac >= 0.08) addScore(dest, scale * frac * math.min(1.5, math.log(1.0 + v)), '长期记忆', 66);
+          }
+        }
+        final slotKey = '${work ? 1 : 0}|${_slotBucket(dt.hour)}';
+        final slotMap = ltMem.slotDestWeights[slotKey];
+        if (slotMap != null && slotMap.isNotEmpty) {
+          final sTot = slotMap.values.fold<double>(0.0, (a, b) => a + b);
+          if (sTot > 1.0) {
+            for (final e in slotMap.entries.take(4)) {
+              final frac = e.value / sTot;
+              if (frac >= 0.12) addScore(e.key, 1.15 * frac, '长期节律', 58);
+            }
+          }
+        }
+      }
     }
 
     // 3) 常用通勤方案与最近查询（仅上海）

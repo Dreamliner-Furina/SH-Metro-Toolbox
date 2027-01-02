@@ -3,10 +3,11 @@
 import 'package:flutter/widgets.dart';
 import 'package:prism_ui/prism_ui.dart' as prism;
 
+import '../../data/engine/interaction_session.dart';
+import '../../data/engine/shanghai_station_semantics.dart';
 import '../../data/network/metro_network.dart';
 import '../../design/tokens.dart';
 import '../../state/toolbox_controller.dart';
-import '../../data/engine/interaction_session.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
@@ -120,6 +121,9 @@ class _StationPickerState extends State<_StationPicker> {
       }
     }
     if (prefs.personalized) {
+      for (final p in ctl.state.savedPlaces) {
+        suggestions.putIfAbsent(p.stationName, () => p.label);
+      }
       for (final r in ctl.eligibleRides((past ? time : now).millisecondsSinceEpoch).take(6)) {
         suggestions.putIfAbsent(widget.isOrigin ? r.originName : r.destName, () => '最近乘坐');
       }
@@ -150,6 +154,19 @@ class _StationPickerState extends State<_StationPicker> {
       lineID: _line,
       preferred: active && _line == null && ctl.learningEnabled ? _preferred.keys.toSet() : const {},
     );
+    // 语义检索兜底：支持搜「商业街」「火车站」「机场」「CBD」「医院」「大学」「乐园」直达对应上海车站
+    if (_q.trim().length >= 2) {
+      final seenIds = {for (final s in results) s.id};
+      for (final name in ShanghaiStationSemantics.searchBySemantics(_q)) {
+        final sid = net.stationID(name);
+        if (sid == null || seenIds.contains(sid)) continue;
+        final st = net.station(sid);
+        if (st == null) continue;
+        if (_line != null && !st.lineIDs.contains(_line)) continue;
+        results.add(st);
+        seenIds.add(sid);
+      }
+    }
     if (!widget.isOrigin && widget.origin != null && widget.purpose != PickContext.via) {
       results.removeWhere((s) => s.name == widget.origin);
     }
@@ -171,7 +188,7 @@ class _StationPickerState extends State<_StationPicker> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: Gap.page),
               child: prism.SearchField(
-                hintText: '站名、拼音或首字母',
+                hintText: '站名、拼音，或搜「商业街」「火车站」「机场」',
                 autocorrect: false,
                 onSubmitted: () {
                   if (_q.trim().isNotEmpty && results.isNotEmpty) _choose(results.first.name);
@@ -258,7 +275,10 @@ class _StationPickerState extends State<_StationPicker> {
                                           ],
                                         ),
                                         Text(
-                                          st.fullPinyin,
+                                          () {
+                                            final sem = ShanghaiStationSemantics.of(st.name);
+                                            return sem == null ? st.fullPinyin : '${sem.badgeText} · ${sem.summary}';
+                                          }(),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: AppText.caption.copyWith(color: c.label3, fontWeight: FontWeight.w400),

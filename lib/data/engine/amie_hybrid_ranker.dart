@@ -476,6 +476,7 @@ class AmieHybridRanker {
     int nowMs, {
     bool neuralEnabled = true,
     bool captureTrace = true,
+    Map<String, double> longTermKindAffinity = const {},
   }) {
     if (recent.any((t) => t.time >= nowMs)) recent = recent.where((t) => t.time < nowMs).toList();
     final base = historyPolicy(recent, originName, nowMs);
@@ -622,6 +623,7 @@ class AmieHybridRanker {
         nowMs: nowMs,
         visitedStations: visited,
         isColdStart: recent.length < 4,
+        longTermKindAffinity: longTermKindAffinity,
       );
       contextTimer.stop();
       contextUs = contextTimer.elapsedMicroseconds;

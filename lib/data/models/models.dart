@@ -793,6 +793,134 @@ class ArchivedMetroPass {
 
 String formatYuan(double value) => (value.roundToDouble() - value).abs() < 0.001 ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
 
+enum SavedPlaceKind {
+  home('home', '家'),
+  work('work', '公司'),
+  school('school', '学校'),
+  custom('custom', '常去');
+
+  const SavedPlaceKind(this.raw, this.defaultLabel);
+  final String raw;
+  final String defaultLabel;
+}
+
+/// 用户主动设定的常去地点（家 / 公司 / 学校 / 自定义）：直接提升首页一键查路与 AMIE 冷启动预测命中率。
+class SavedStationPlace {
+  SavedStationPlace({
+    String? id,
+    required this.kind,
+    String? label,
+    required this.stationName,
+    int? updatedAt,
+  }) : id = id ?? newId(),
+       label = (label == null || label.trim().isEmpty) ? kind.defaultLabel : label.trim(),
+       updatedAt = updatedAt ?? nowMillis();
+
+  final String id;
+  final SavedPlaceKind kind;
+  final String label;
+  final String stationName;
+  final int updatedAt;
+
+  SavedStationPlace copyWith({SavedPlaceKind? kind, String? label, String? stationName, int? updatedAt}) => SavedStationPlace(
+    id: id,
+    kind: kind ?? this.kind,
+    label: label ?? this.label,
+    stationName: stationName ?? this.stationName,
+    updatedAt: updatedAt ?? nowMillis(),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'kind': kind.raw,
+    'label': label,
+    'stationName': stationName,
+    'updatedAt': encodeAppleDate(updatedAt),
+  };
+
+  factory SavedStationPlace.fromJson(Object? raw) {
+    final j = _map(raw);
+    final kind = _enumBy(SavedPlaceKind.values, (e) => e.raw, j['kind'], SavedPlaceKind.custom);
+    return SavedStationPlace(
+      id: _str(j['id'], newId()),
+      kind: kind,
+      label: _str(j['label'], kind.defaultLabel),
+      stationName: _str(j['stationName'], ''),
+      updatedAt: decodeAppleDate(j['updatedAt']),
+    );
+  }
+}
+
+/// 端侧持久化长期出行记忆（突破 96 笔滑动窗口与次卡归档限制，永不遗忘跨月/跨年稳定习惯）。
+class LongTermMobilityMemory {
+  const LongTermMobilityMemory({
+    this.totalAbsorbedTrips = 0,
+    this.odWeights = const {},
+    this.slotDestWeights = const {},
+    this.semanticKindWeights = const {},
+    this.lastUpdatedAt,
+  });
+
+  final int totalAbsorbedTrips;
+  /// 持久化有界 OD 频次权重：`"起点|终点" -> 衰减累计次数`（上限 120 条）
+  final Map<String, double> odWeights;
+  /// 时段节律长期目的地权重：`"$workday|$bucket" -> {stationName: weight}`（workday 0/1, bucket 0..3）
+  final Map<String, Map<String, double>> slotDestWeights;
+  /// 用户个人长期业态偏好权重：`semanticKindRaw -> weight`（如 commercial / hub / tech / university）
+  final Map<String, double> semanticKindWeights;
+  final int? lastUpdatedAt;
+
+  bool get isEmpty => totalAbsorbedTrips == 0 && odWeights.isEmpty && slotDestWeights.isEmpty;
+
+  /// 归一化后的长期业态偏好（总和 1.0，供站点语义探索层调制）
+  Map<String, double> get normalizedSemanticAffinity {
+    if (semanticKindWeights.isEmpty) return const {};
+    final tot = semanticKindWeights.values.fold<double>(0.0, (a, b) => a + b);
+    if (tot <= 1e-6) return const {};
+    return {for (final e in semanticKindWeights.entries) e.key: e.value / tot};
+  }
+
+  Map<String, dynamic> toJson() => {
+    'totalAbsorbedTrips': totalAbsorbedTrips,
+    'odWeights': odWeights,
+    'slotDestWeights': slotDestWeights,
+    'semanticKindWeights': semanticKindWeights,
+    'lastUpdatedAt': lastUpdatedAt == null ? null : encodeAppleDate(lastUpdatedAt!),
+  };
+
+  factory LongTermMobilityMemory.fromJson(Object? raw) {
+    final j = _map(raw);
+    Map<String, double> dblMap(Object? m) {
+      if (m is! Map) return const {};
+      final out = <String, double>{};
+      m.forEach((k, v) {
+        if (k is String && v is num && v.toDouble().isFinite && v.toDouble() > 0) {
+          out[k] = v.toDouble();
+        }
+      });
+      return out;
+    }
+
+    final slots = <String, Map<String, double>>{};
+    final rawSlots = j['slotDestWeights'];
+    if (rawSlots is Map) {
+      rawSlots.forEach((k, v) {
+        if (k is String) {
+          final inner = dblMap(v);
+          if (inner.isNotEmpty) slots[k] = inner;
+        }
+      });
+    }
+    return LongTermMobilityMemory(
+      totalAbsorbedTrips: _int(j['totalAbsorbedTrips'], 0),
+      odWeights: dblMap(j['odWeights']),
+      slotDestWeights: slots,
+      semanticKindWeights: dblMap(j['semanticKindWeights']),
+      lastUpdatedAt: decodeAppleDateOrNull(j['lastUpdatedAt']),
+    );
+  }
+}
+
 class SavedCommuteProfile {
   SavedCommuteProfile({
     String? id,
@@ -1001,6 +1129,8 @@ class MetroPersistedData {
     this.busMonthlyCount = 44,
     this.busFare = 2.0,
     this.savedProfiles = const [],
+    this.savedPlaces = const [],
+    this.longTermMemory = const LongTermMobilityMemory(),
     this.pinnedRoutes = const [],
     this.recentQueries = const [],
     this.passSnapshots = const [],
@@ -1033,6 +1163,8 @@ class MetroPersistedData {
   final int busMonthlyCount;
   final double busFare;
   final List<SavedCommuteProfile> savedProfiles;
+  final List<SavedStationPlace> savedPlaces;
+  final LongTermMobilityMemory longTermMemory;
   final List<RecentFareQuery> pinnedRoutes;
   final List<RecentFareQuery> recentQueries;
   final List<MonthlyPassSnapshot> passSnapshots;
@@ -1065,6 +1197,8 @@ class MetroPersistedData {
     int? busMonthlyCount,
     double? busFare,
     List<SavedCommuteProfile>? savedProfiles,
+    List<SavedStationPlace>? savedPlaces,
+    LongTermMobilityMemory? longTermMemory,
     List<RecentFareQuery>? pinnedRoutes,
     List<RecentFareQuery>? recentQueries,
     List<MonthlyPassSnapshot>? passSnapshots,
@@ -1095,6 +1229,8 @@ class MetroPersistedData {
     busMonthlyCount: busMonthlyCount ?? this.busMonthlyCount,
     busFare: busFare ?? this.busFare,
     savedProfiles: savedProfiles ?? this.savedProfiles,
+    savedPlaces: savedPlaces ?? this.savedPlaces,
+    longTermMemory: longTermMemory ?? this.longTermMemory,
     pinnedRoutes: pinnedRoutes ?? this.pinnedRoutes,
     recentQueries: recentQueries ?? this.recentQueries,
     passSnapshots: passSnapshots ?? this.passSnapshots,
@@ -1127,6 +1263,8 @@ class MetroPersistedData {
     'busMonthlyCount': busMonthlyCount,
     'busFare': busFare,
     'savedProfiles': savedProfiles.map((e) => e.toJson()).toList(),
+    'savedPlaces': savedPlaces.map((e) => e.toJson()).toList(),
+    'longTermMemory': longTermMemory.toJson(),
     'pinnedRoutes': pinnedRoutes.map((e) => e.toJson()).toList(),
     'recentQueries': recentQueries.map((e) => e.toJson()).toList(),
     'passSnapshots': passSnapshots.map((e) => e.toJson()).toList(),
@@ -1162,6 +1300,8 @@ class MetroPersistedData {
       busMonthlyCount: _int(j['busMonthlyCount'], 44),
       busFare: _dbl(j['busFare'], 2.0),
       savedProfiles: list('savedProfiles', SavedCommuteProfile.fromJson),
+      savedPlaces: list('savedPlaces', SavedStationPlace.fromJson).where((p) => p.stationName.isNotEmpty).toList(),
+      longTermMemory: LongTermMobilityMemory.fromJson(j['longTermMemory']),
       pinnedRoutes: list('pinnedRoutes', RecentFareQuery.fromJson),
       recentQueries: list('recentQueries', RecentFareQuery.fromJson),
       passSnapshots: list('passSnapshots', MonthlyPassSnapshot.fromJson),

@@ -568,6 +568,7 @@ class ToolboxController extends ChangeNotifier {
     _commit(
       (d) => d.copyWith(
         recentQueries: const [],
+        longTermMemory: const LongTermMobilityMemory(),
         preferences: d.preferences.copyWith(personalized: false, neuralRanking: false, learnAfter: nowMillis()),
       ),
     );
@@ -575,12 +576,49 @@ class ToolboxController extends ChangeNotifier {
 
   void restartLearning() {
     resetPersonalV3Weights();
-    _commit((d) => d.copyWith(preferences: d.preferences.copyWith(learnAfter: nowMillis())));
+    _commit(
+      (d) => d.copyWith(
+        longTermMemory: const LongTermMobilityMemory(),
+        preferences: d.preferences.copyWith(learnAfter: nowMillis()),
+      ),
+    );
   }
+
+  // MARK: - 常去地点（家 / 公司 / 学校 / 自定义）
+
+  SavedStationPlace? savedPlaceByKind(SavedPlaceKind kind) => _state.savedPlaces.where((p) => p.kind == kind).firstOrNull;
+
+  void setSavedPlace({required SavedPlaceKind kind, required String stationName, String? label, String? id}) {
+    final clean = stationName.trim();
+    if (clean.isEmpty || fullMap.stationID(clean) == null) return;
+    _commit((d) {
+      final next = [...d.savedPlaces];
+      if (kind != SavedPlaceKind.custom) {
+        next.removeWhere((p) => p.kind == kind);
+        next.insert(0, SavedStationPlace(kind: kind, label: label ?? kind.defaultLabel, stationName: clean));
+      } else if (id != null) {
+        final idx = next.indexWhere((p) => p.id == id);
+        if (idx >= 0) {
+          next[idx] = next[idx].copyWith(label: label, stationName: clean);
+        } else {
+          next.add(SavedStationPlace(kind: kind, label: label, stationName: clean));
+        }
+      } else {
+        next.add(SavedStationPlace(kind: kind, label: label, stationName: clean));
+      }
+      // 保持顺序：家 -> 公司 -> 学校 -> 自定义
+      next.sort((a, b) => a.kind.index.compareTo(b.kind.index));
+      return d.copyWith(savedPlaces: next);
+    });
+  }
+
+  void removeSavedPlace(String id) =>
+      _commit((d) => d.copyWith(savedPlaces: d.savedPlaces.where((p) => p.id != id).toList()));
 
   Map<String, String> predictOrigins({DateTime? travelTime}) {
     final time = travelTime?.millisecondsSinceEpoch ?? nowMillis();
     final history = CommuteMentalModel.history(_state, network, 'SH', time);
+    Map<String, String> outMap;
     if (travelTime == null && _state.preferences.personalized && _amieRanker != null) {
       final out = _amieRanker!.predictWithObservation(
         history,
@@ -588,17 +626,44 @@ class ToolboxController extends ChangeNotifier {
         time,
         neuralEnabled: learningEnabled,
         captureTrace: telemetry.collecting,
+        longTermKindAffinity: _state.longTermMemory.normalizedSemanticAffinity,
       );
       telemetry.recordInference(out.observation);
-      return {for (final s in stationOrder(out.scores).take(4)) s: out.scores[s]!.reason};
-    }
-    if (travelTime == null && learningEnabled && _v3Ranker != null) {
+      outMap = {for (final s in stationOrder(out.scores).take(4)) s: out.scores[s]!.reason};
+    } else if (travelTime == null && learningEnabled && _v3Ranker != null) {
       final out = _v3Ranker!.predictWithObservation(history, null, time, neuralEnabled: true);
       telemetry.recordInference(out.observation);
-      return {for (final s in stationOrder(out.scores).take(4)) s: out.scores[s]!.reason};
+      outMap = {for (final s in stationOrder(out.scores).take(4)) s: out.scores[s]!.reason};
+    } else {
+      final scores = travelTime == null && _ranker != null ? _ranker!.rank(history, null, time) : historyPolicy(history, null, time);
+      outMap = {for (final s in stationOrder(scores).take(4)) s: scores[s]!.reason};
     }
-    final scores = travelTime == null && _ranker != null ? _ranker!.rank(history, null, time) : historyPolicy(history, null, time);
-    return {for (final s in stationOrder(scores).take(4)) s: scores[s]!.reason};
+    // 融入用户设定的家 / 公司 / 学校（工作日早高峰优先家出发，晚高峰优先公司/学校出发）
+    if (_state.preferences.personalized && _state.savedPlaces.isNotEmpty) {
+      final dt = shanghaiClock(time);
+      final work = workingDay(dt);
+      final morning = work && dt.hour >= 6 && dt.hour <= 10;
+      final evening = work && dt.hour >= 16 && dt.hour <= 23;
+      final ordered = <SavedStationPlace>[
+        if (morning) ..._state.savedPlaces.where((p) => p.kind == SavedPlaceKind.home),
+        if (evening) ..._state.savedPlaces.where((p) => p.kind == SavedPlaceKind.work || p.kind == SavedPlaceKind.school),
+        ..._state.savedPlaces,
+      ];
+      final merged = <String, String>{};
+      if (history.length < 8) {
+        for (final p in ordered) {
+          merged.putIfAbsent(p.stationName, () => p.label);
+        }
+      }
+      for (final e in outMap.entries) {
+        merged.putIfAbsent(e.key, () => e.value);
+      }
+      for (final p in ordered) {
+        merged.putIfAbsent(p.stationName, () => p.label);
+      }
+      return {for (final e in merged.entries.take(5)) e.key: e.value};
+    }
+    return outMap;
   }
 
   void setRecommendations({bool? personalized, bool? neural}) {
@@ -1427,6 +1492,9 @@ class ToolboxController extends ChangeNotifier {
     ),
   );
 
+  MetroPersistedData _withLongTermMemory(MetroPersistedData d) =>
+      d.copyWith(longTermMemory: CommuteMentalModel.distillLongTermMemory(d, network));
+
   void addRideRecord({
     required String originName,
     required String destName,
@@ -1439,32 +1507,34 @@ class ToolboxController extends ChangeNotifier {
     List<String> actualLineNames = const [],
     List<String> viaStationNames = const [],
   }) => _commit(
-    (d) => engine.addRideRecord(
-      d,
-      originName: originName,
-      destName: destName,
-      singleFare: singleFare,
-      hasBusBefore: hasBusBefore,
-      hasBusAfter: hasBusAfter,
-      busFare: busFare,
-      dateMillis: dateMillis,
-      roundTrip: roundTrip,
-      actualLineNames: actualLineNames,
-      viaStationNames: viaStationNames,
+    (d) => _withLongTermMemory(
+      engine.addRideRecord(
+        d,
+        originName: originName,
+        destName: destName,
+        singleFare: singleFare,
+        hasBusBefore: hasBusBefore,
+        hasBusAfter: hasBusAfter,
+        busFare: busFare,
+        dateMillis: dateMillis,
+        roundTrip: roundTrip,
+        actualLineNames: actualLineNames,
+        viaStationNames: viaStationNames,
+      ),
     ),
   );
 
   PassRideRecord quickRepeatRide(PassRideRecord source, {required bool reverse}) {
     final (updated, created) = engine.quickRepeatRide(_state, source, reverse: reverse);
-    _commitDirect(updated);
+    _commitDirect(_withLongTermMemory(updated));
     return created;
   }
 
-  void updateRideRecord(PassRideRecord r) => _commit((d) => engine.updateRideRecord(d, r));
-  void deleteRideRecord(String id) => _commit((d) => d.copyWith(rideLogs: d.rideLogs.where((r) => r.id != id).toList()));
+  void updateRideRecord(PassRideRecord r) => _commit((d) => _withLongTermMemory(engine.updateRideRecord(d, r)));
+  void deleteRideRecord(String id) => _commit((d) => _withLongTermMemory(d.copyWith(rideLogs: d.rideLogs.where((r) => r.id != id).toList())));
   void restoreRideRecord(PassRideRecord r) => _commit((d) {
     final list = [r, ...d.rideLogs.where((x) => x.id != r.id)]..sort((a, b) => b.date.compareTo(a.date));
-    return d.copyWith(rideLogs: list);
+    return _withLongTermMemory(d.copyWith(rideLogs: list));
   });
   void clearRideLogs() => _commit((d) => d.copyWith(rideLogs: multiCity ? const [] : d.rideLogs.where((r) => r.cityId != 'SH').toList()));
 
@@ -1472,7 +1542,7 @@ class ToolboxController extends ChangeNotifier {
 
   ArchivedMetroPass? archiveCurrentPass({String? customTitle, String note = '', bool resetForNewPass = true}) {
     final (updated, archived) = engine.archiveCurrentPass(_state, customTitle: customTitle, note: note, resetForNewPass: resetForNewPass);
-    if (archived != null) _commitDirect(updated);
+    if (archived != null) _commitDirect(_withLongTermMemory(updated));
     return archived;
   }
 

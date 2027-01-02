@@ -18,6 +18,7 @@ import '../../state/toolbox_controller.dart';
 import '../../widgets/controls.dart';
 import '../../widgets/core.dart';
 import '../../widgets/page.dart';
+import '../common/saved_places_sheet.dart';
 import '../policy/policy_page.dart';
 import 'auto_record_page.dart';
 import 'intelligence/intelligence_page.dart';
@@ -85,6 +86,15 @@ class _SettingsPageState extends State<SettingsPage> {
               IntelligencePage.title,
               () => pushPage(context, (_) => const IntelligencePage()),
               subtitle: info,
+              tone: prism.GlyphTone.connection,
+            ),
+            Preference(
+              G.home,
+              '常去地点（家 / 公司 / 学校）',
+              () => openSavedPlacesSheet(context),
+              subtitle: ctl.state.savedPlaces.isEmpty
+                  ? '设置后提升首页直达与冷启动 AI 预测'
+                  : ctl.state.savedPlaces.take(3).map((p) => '${p.label}·${p.stationName}').join('  '),
               tone: prism.GlyphTone.connection,
             ),
             Preference(
