@@ -1197,15 +1197,8 @@ class DecodeText extends StatefulWidget {
 class _DecodeTextState extends State<DecodeText> with SingleTickerProviderStateMixin {
   static const _cjk = '上海虹桥人民广场徐家汇陆家嘴世纪大道张江高科莘庄滴水湖龙阳路静安寺南京东西中山公园火车站浦东国际机场';
   static const _latin = '0123456789ABCDEF#%/';
-  late final AnimationController _c = AnimationController(vsync: this, duration: widget.duration);
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !context.reduceMotion) _c.forward(from: 0);
-    });
-  }
+  // Mount with the actual text. Animate only a change of the reading.
+  late final AnimationController _c = AnimationController(vsync: this, duration: widget.duration, value: 1);
 
   @override
   void didUpdateWidget(covariant DecodeText old) {

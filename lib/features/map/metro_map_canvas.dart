@@ -306,15 +306,15 @@ class _MapRenderCache {
     const anchors = {'人民广场','上海火车站','虹桥火车站','世纪大道','徐家汇','滴水湖','嘉定北','花桥','浦东1号2号航站楼','莘庄','金山卫','奉贤新城','裕安','东方绿舟'};
     for (final st in stationsByPriority) {
       final major = anchors.contains(st.name) || st.lineIDs.length >= 3;
-      final fs = major ? 12.5 : st.isTransfer ? 12.0 : 11.5;
+      final fs = major ? 12.0 : st.isTransfer ? 12.0 : 11.5;
       final fw = major ? FontWeight.w700 : FontWeight.w500;
       selectedFill[st.id] = buildFill(st.name, 14, FontWeight.w700, accentText);
       selectedHalo[st.id] = buildHalo(st.name, 14, FontWeight.w700);
       builtLabels.add(_PreparedLabel(
         stationId: st.id, pos: Offset(st.x, st.y), sides: preferredSides(st.id),
         minScale: anchors.contains(st.name) ? 0 : major ? .23 : st.isTransfer ? .34 : .55,
-        fillPainter: buildFill(st.name, fs, fw, labelColor),
-        haloPainter: buildHalo(st.name, fs, fw),
+        fillPainter: buildFill(st.name == '浦东1号2号航站楼' ? '浦东机场 T1/T2' : st.name, fs, fw, labelColor),
+        haloPainter: buildHalo(st.name == '浦东1号2号航站楼' ? '浦东机场 T1/T2' : st.name, fs, fw),
       ));
     }
     labels = builtLabels;
@@ -1261,8 +1261,15 @@ class _ViewportMetroPainter extends CustomPainter {
     // 2) 未点亮底网
     final unlitAlpha = litOnly ? (colors.isDark ? 0.11 : 0.09) : (checked.isEmpty ? .94 : .72);
     final litSegments = <_PreparedSegment>[];
+    // At overview zoom, prefer the side that covers the fewest tracks.
+    final trackBoxes = <Rect>[];
     for (final seg in cache.segments) {
       if (!segVisible(seg.points)) continue;
+      if (scale < .34) {
+        for (var i=1; i<seg.points.length; i++) {
+          trackBoxes.add(Rect.fromPoints(seg.points[i-1]*scale+cam.offset,seg.points[i]*scale+cam.offset).inflate(1));
+        }
+      }
       if (checked.contains(seg.key)) {
         litSegments.add(seg);
         continue;
@@ -1348,6 +1355,7 @@ class _ViewportMetroPainter extends CustomPainter {
       final gap = hubR + (selected ? 10 : 4);
       final w = fill.width, h = fill.height;
       Rect? chosen;
+      var minCost = 100000;
       for (final side in lb.sides) {
         final offset = switch (side) {
           _LabelSide.right => Offset(gap, -h/2),
@@ -1357,13 +1365,20 @@ class _ViewportMetroPainter extends CustomPainter {
         };
         final rect = (pos + offset) & fill.size;
         if (!fits(rect)) continue;
-        if (!nodes.any(rect.inflate(1).overlaps)) {
-          chosen = rect;
-          break;
+        final coversNode = nodes.any(rect.inflate(1).overlaps);
+        if (coversNode && !selected && lb.minScale != 0 && !(visited && litOnly)) continue;
+        var cost = coversNode ? 1000 : 0;
+        for (final track in trackBoxes) {
+          if (track.overlaps(rect)) cost++;
+          if (cost >= minCost) break;
         }
-        if (selected || lb.minScale == 0 || (visited && litOnly)) chosen ??= rect;
+        if (cost < minCost) {
+          minCost = cost;
+          chosen = rect;
+        }
+        if (cost == 0) break;
       }
-      if (chosen == null) return;
+      if (chosen == null || (!selected && minCost >= 1000 && !litOnly)) return;
       occupied.add(chosen);
       hits[lb.stationId] = chosen.inflate(1);
       if (selected) {

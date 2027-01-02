@@ -82,8 +82,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
     final sync = ctl.ingestAutoCaptureEvents([ev], preview: true);
     final cityName = ctl.cityAtlas.cityName(parsed.cityId);
     final desc = switch (parsed.kind) {
-      ParsedTransitKind.metroEntry =>
-        '[$cityName] 识别为「地铁进站/行程进行中」${parsed.originName == null ? '（将记录进站时刻）' : '（进站：${parsed.originName}）'}',
+      ParsedTransitKind.metroEntry => '[$cityName] 识别为「地铁进站/行程进行中」${parsed.originName == null ? '（将记录进站时刻）' : '（进站：${parsed.originName}）'}',
       ParsedTransitKind.busRide =>
         '[$cityName] 识别为「公交车刷卡 ¥${formatYuan(parsed.deductedAmount ?? 2)}」${sync.busTransferLinked > 0 ? ' · 将联动 120 分钟换乘优惠' : ' · 将缓存 120 分钟换乘窗口'}',
       ParsedTransitKind.metroExit => () {
@@ -114,9 +113,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
 
     return AppPage(
       title: '自动记录与定位',
-      subtitle: !ctl.multiCity
-          ? '上海站点离线匹配 · 仅在本机处理'
-          : '全国 ${ctl.cityAtlas.cities.length} 城 · ${ctl.cityAtlas.totalStationCount} 站离线坐标',
+      subtitle: !ctl.multiCity ? '上海站点离线匹配 · 仅在本机处理' : '全国 ${ctl.cityAtlas.cities.length} 城 · ${ctl.cityAtlas.totalStationCount} 站离线坐标',
       showBack: true,
       children: [
         SettingsSurface(
@@ -129,28 +126,30 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
                 value: prefs.autoRecordEnabled,
                 onChanged: ctl.setAutoRecordEnabled,
               ),
-              Container(height: 0.5, color: c.separator),
-              const SizedBox(height: Gap.x3),
-              Text('记账方式', style: AppText.subhead.copyWith(color: c.label2)),
-              const SizedBox(height: Gap.x2),
-              prism.SegmentedControl<AutoRecordMode>(
-                segments: const [(AutoRecordMode.auto, '全自动记账'), (AutoRecordMode.semiAuto, '半自动确认')],
-                value: prefs.autoRecordMode,
-                onChanged: ctl.setAutoRecordMode,
-              ),
-              const SizedBox(height: Gap.x2),
-              Text(
-                prefs.autoRecordMode == AutoRecordMode.auto ? '明确的进出站记录自动入账，可撤销。缺站名、定位推测或外部链接需在首页确认。' : '捕获行程先汇总到首页待确认卡，点一下再入账。',
-                style: AppText.footnote.copyWith(color: c.label2, height: 1.4),
-              ),
-              const SizedBox(height: Gap.x2),
-              Container(height: 0.5, color: c.separator),
-              ToggleRow(
-                title: '自动联动公交换乘（−¥1）',
-                subtitle: '前后 120 分钟公交刷卡自动关联',
-                value: prefs.autoRecordBusTransfer,
-                onChanged: ctl.setAutoRecordBusTransfer,
-              ),
+              if (prefs.autoRecordEnabled) ...[
+                Container(height: 0.5, color: c.separator),
+                const SizedBox(height: Gap.x3),
+                Text('记账方式', style: AppText.subhead.copyWith(color: c.label2)),
+                const SizedBox(height: Gap.x2),
+                prism.SegmentedControl<AutoRecordMode>(
+                  segments: const [(AutoRecordMode.auto, '全自动记账'), (AutoRecordMode.semiAuto, '半自动确认')],
+                  value: prefs.autoRecordMode,
+                  onChanged: ctl.setAutoRecordMode,
+                ),
+                const SizedBox(height: Gap.x2),
+                Text(
+                  prefs.autoRecordMode == AutoRecordMode.auto ? '明确的进出站记录自动入账，可撤销。缺站名、定位推测或外部链接需在首页确认。' : '捕获行程先汇总到首页待确认卡，点一下再入账。',
+                  style: AppText.footnote.copyWith(color: c.label2, height: 1.4),
+                ),
+                const SizedBox(height: Gap.x2),
+                Container(height: 0.5, color: c.separator),
+                ToggleRow(
+                  title: '自动联动公交换乘（−¥1）',
+                  subtitle: '前后 120 分钟公交刷卡自动关联',
+                  value: prefs.autoRecordBusTransfer,
+                  onChanged: ctl.setAutoRecordBusTransfer,
+                ),
+              ],
             ],
           ),
         ),
@@ -203,8 +202,8 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
               const SizedBox(height: Gap.x2),
               Container(height: 0.5, color: c.separator),
               ToggleRow(
-                title: '刷卡瞬间单次定位补站',
-                subtitle: '缺站名时触发 3 秒网络定位，几乎零耗电',
+                title: isIOS ? '使用交易附带的位置' : '刷卡时定位补站',
+                subtitle: isIOS ? '使用快捷指令传入的坐标，推测车站需确认' : '使用授权定位补充车站，推测结果需确认',
                 value: prefs.autoLocationAssist,
                 onChanged: (v) async {
                   if (v && !_locStatus.foregroundGranted) {

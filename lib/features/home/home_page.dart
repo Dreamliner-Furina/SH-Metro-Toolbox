@@ -31,7 +31,8 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  (int, String?)? _snapshotKey;
+  (int, String?, int)? _snapshotKey;
+  String? _pendingId;
   SmartDestination? _preview;
   bool _selecting = false;
 
@@ -67,6 +68,8 @@ class _HomePageState extends State<HomePage> {
     final c = context.c;
     final rides = ctl.visibleRides;
     final pending = ctl.multiCity ? d.pendingAutoRides : d.pendingAutoRides.where((r) => r.cityId == 'SH').toList();
+    final selectedPending = pending.indexWhere((r) => r.id == _pendingId);
+    final pendingIndex = selectedPending < 0 ? 0 : selectedPending;
     final last = rides.firstOrNull;
     final hasMilestonesOnly = !pass.isRegistered && rides.isNotEmpty;
     final statusColor = switch (pass.statusText()) {
@@ -80,13 +83,23 @@ class _HomePageState extends State<HomePage> {
     final now = nowMillis();
     final previous = liveLoc == null && last?.cityId == 'SH' ? ctl.eligibleRides(now).firstOrNull : null;
     final nearSh = nearby ?? (previous != null && now - previous.date < 10 * 3600000 ? previous.destName : null);
-    final key = (ctl.suggestionRevision, nearSh);
+    final key = (ctl.suggestionRevision, nearSh, now ~/ 900000);
     if (!TickerMode.valuesOf(context).enabled) {
       _snapshotKey = null;
       _preview = null;
     } else if (key != _snapshotKey) {
       _snapshotKey = key;
-      _preview = prefs.personalized && nearSh != null ? ctl.predictDestinations(origin: nearSh, limit: 1).firstOrNull : null;
+      _preview = null;
+      if (prefs.personalized && nearSh != null) {
+        final choices = ctl.predictDestinations(origin: nearSh, limit: 2);
+        final best = choices.firstOrNull;
+        // Leave close calls in the picker. Never surface a saved place name,
+        // a generic hub, or an exploratory guess on the home screen.
+        if (best != null && !d.savedPlaces.any((p) => p.stationName == best.stationName) &&
+            best.score >= 4 && (choices.length == 1 || best.score > choices[1].score * 1.25)) {
+          _preview = best;
+        }
+      }
     }
     final quickPred = _preview;
 
@@ -147,7 +160,10 @@ class _HomePageState extends State<HomePage> {
         ),
         const SizedBox(height: Gap.x3),
         if (pending.isNotEmpty) ...[
-          _PendingAutoRidesBanner(key: ValueKey(pending.first.id), pending: pending),
+          _PendingAutoRidesBanner(
+            key: ValueKey(pending[pendingIndex].id), pending: pending, index: pendingIndex,
+            onStep: (delta) => setState(() => _pendingId = pending[(pendingIndex+delta)%pending.length].id),
+          ),
           const SizedBox(height: Gap.x3),
         ],
         if (d.pinnedRoutes.isNotEmpty) ...[
@@ -650,14 +666,16 @@ class _HomePageState extends State<HomePage> {
 
 /// 首页顶部「自动捕获待确认」浮卡（半自动模式，或全自动模式下缺站名降级的行程）。
 class _PendingAutoRidesBanner extends StatelessWidget {
-  const _PendingAutoRidesBanner({super.key, required this.pending});
+  const _PendingAutoRidesBanner({super.key, required this.pending, required this.index, required this.onStep});
+  final int index;
+  final ValueChanged<int> onStep;
   final List<PendingAutoRide> pending;
 
   @override
   Widget build(BuildContext context) {
     final ctl = ToolboxScope.read(context);
     final c = context.c;
-    final first = pending.first;
+    final first = pending[index];
     final suggested = ctl.suggestRouteForPending(first);
     final origin = first.originName ?? suggested?.$1;
     final dest = first.destName ?? suggested?.$2;
@@ -684,9 +702,9 @@ class _PendingAutoRidesBanner extends StatelessWidget {
               ],
               Expanded(
                 child: Text(
-                  first.isLocationInferred
-                      ? '定位推测 1 笔行程${pending.length > 1 ? '（共 ${pending.length} 笔）' : ''}'
-                      : (pending.length == 1 ? '自动捕获到 1 笔新行程' : '自动捕获到 ${pending.length} 笔待确认行程'),
+                  first.isLocationInferred ? '定位推测 · 请核对' :
+                    first.sourcePackage == 'ios.shortcut.url' || first.sourcePackage == 'shmetro.deeplink'
+                    ? '外部链接 · 请核对' : pending.length == 1 ? '自动捕获到 1 笔新行程' : '待确认行程',
                   style: AppText.subhead.copyWith(color: c.accentText, fontWeight: FontWeight.w600),
                 ),
               ),
@@ -706,6 +724,14 @@ class _PendingAutoRidesBanner extends StatelessWidget {
                 Text('实扣 ¥${formatYuan(first.deductedAmount!)}', style: AppText.num(15).copyWith(color: c.label2)),
             ],
           ),
+          if (pending.length > 1) Row(children: [
+            Pressable(semanticLabel: '上一笔待确认', onTap: () => onStep(-1),
+              child: SizedBox.square(dimension: Gap.hit, child: Center(child: GlyphIcon(G.back, size: 16, color: c.accentText)))),
+            Expanded(child: Text('第 ${index+1} 笔  /  共 ${pending.length} 笔', textAlign: TextAlign.center,
+              style: AppText.footnote.copyWith(color:c.label2))),
+            Pressable(semanticLabel: '下一笔待确认', onTap: () => onStep(1),
+              child: SizedBox.square(dimension: Gap.hit, child: Center(child: GlyphIcon(G.chevron, size: 16, color: c.accentText)))),
+          ]),
           if (!first.isComplete && suggested != null) ...[
             const SizedBox(height: Gap.x1),
             Text('历史候选  ${suggested.$1} → ${suggested.$2}，请核对后入账', style: AppText.footnote.copyWith(color: c.label2)),

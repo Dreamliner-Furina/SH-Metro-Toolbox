@@ -741,10 +741,19 @@ class AmieHybridRanker {
         final reserve = intent.novelMass > .55 && !order.take(5).any((s)=>!visited.contains(s));
         final slots = math.max(freeSlots, reserve ? 1 : 0);
         if (slots>0) {
-          final pool = _topNames(fused, limit: math.min(fused.length, visited.length+10));
+          final pool = <String>[];
+          for (final (id,p) in fused.indexed) {
+            final name = neural.stationNames[id];
+            if (p <= 0 || visited.contains(name) || finalScores.containsKey(name) || id == originId) continue;
+            var at = 0;
+            while (at < pool.length && fused[neural.nameToId[pool[at]]!] >= p) { at++; }
+            if (at >= slots) continue;
+            pool.insert(at,name);
+            if (pool.length>slots) pool.removeLast();
+          }
           var score = order.isEmpty ? 3.5 : freeSlots>0 ? math.min(3.5,finalScores[order.last]!.score*.95)
             : math.min(finalScores[order[4]]!.score + .001, finalScores[order.first]!.score*.95);
-          for (final name in pool.where((s)=>!visited.contains(s) && !finalScores.containsKey(s)).take(slots)) {
+          for (final name in pool) {
             finalScores[name] = (score: score, reason:'新站候选',priority:36);
             score *= .88;
           }

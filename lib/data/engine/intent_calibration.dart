@@ -9,13 +9,22 @@ import 'shanghai_station_semantics.dart';
 /// Updates use observed trips only. UI queries are read-only.
 class IntentCalibration {
   final _bias = [0.0, 0.0];
+  final _gain = [0.0, 0.0];
   List<double> get offsets => List.unmodifiable(_bias);
 
-  void restore(IntentCalibration other) => _bias.setAll(0, other._bias);
+  void restore(IntentCalibration other) {
+    _bias.setAll(0, other._bias);
+    _gain.setAll(0, other._gain);
+  }
 
   void observe(IntentEstimate estimate, bool unseen) {
     final i = estimate.familiar ? 1 : 0;
-    _bias[i] = (.96 * _bias[i] + .65 * ((unseen ? 1 : 0) - estimate.novelMass)).clamp(-1.5, 1.5);
+    final observed = unseen ? 1.0 : 0.0;
+    final baselineError = estimate.baselineMass - observed;
+    final adaptedError = estimate.trialMass - observed;
+    // Require prequential improvement on this user's binary Brier score.
+    _gain[i] = .92 * _gain[i] + baselineError * baselineError - adaptedError * adaptedError;
+    _bias[i] = (.96 * _bias[i] - .65 * adaptedError).clamp(-1.5, 1.5);
   }
 
   IntentEstimate estimate({
@@ -44,8 +53,7 @@ class IntentCalibration {
       if (context.length == 10) break;
     }
     String? shifted;
-    if (context.length >= 7 && now - context[1].time < 15 * Duration.millisecondsPerDay &&
-        context[0].to == context[1].to) {
+    if (context.length >= 7 && now - context[1].time < 15 * Duration.millisecondsPerDay && context[0].to == context[1].to) {
       final old = context.skip(2);
       final priorHabit = old.where((t) => t.to == context[2].to).length;
       if (context[0].to != context[2].to && priorHabit == old.length) shifted = context[0].to;
@@ -55,8 +63,8 @@ class IntentCalibration {
     // topology/landmark component preserves support for low-probability stops.
     final out = Float32List(prior.length);
     var newSum = 0.0, knownSum = 0.0, backoffSum = 0.0;
-    for (var i=0; i<prior.length; i++) {
-      if (i==origin) continue;
+    for (var i = 0; i < prior.length; i++) {
+      if (i == origin) continue;
       if (visited.contains(names[i])) {
         knownSum += prior[i];
       } else {
@@ -68,32 +76,39 @@ class IntentCalibration {
           links &= links - 1;
           lines++;
         }
-        final centrality = math.max(1,lines);
-        out[i] = (1 + centrality*centrality + 5 * (landmark?.weight ?? 0.0)) * ((masks[origin] & masks[i]) != 0 ? 1.5 : 1.0);
+        final centrality = math.max(1, lines);
+        out[i] = (1 + centrality * centrality + 5 * (landmark?.weight ?? 0.0)) * ((masks[origin] & masks[i]) != 0 ? 1.5 : 1.0);
         backoffSum += out[i];
       }
     }
-    final offset = useOffsets ? _bias[familiar ? 1 : 0] : 0.0;
+    final bucket = familiar ? 1 : 0;
+    final offset = useOffsets ? _bias[bucket] : 0.0;
     final odds = math.exp(offset);
-    final mass = backoffSum == 0 ? 0.0 : knownSum == 0 ? 1.0 : newSum * odds / (knownSum + newSum * odds);
-    final mix = context.length < 2 ? .14 : .06;
+    final trial = backoffSum == 0
+        ? 0.0
+        : knownSum == 0
+        ? 1.0
+        : newSum * odds / (knownSum + newSum * odds);
+    final baseline = newSum / (knownSum + newSum);
+    final mass = _gain[bucket] > .01 && useOffsets ? trial : baseline;
+    final mix = context.length < 2 ? .10 : .04;
     final changedId = shifted == null ? -1 : names.indexOf(shifted);
     final shiftWeight = changedId > -1 && changedId != origin ? .50 : 0.0;
-    for (var i=0; i<prior.length; i++) {
-      if (i==origin) continue;
+    for (var i = 0; i < prior.length; i++) {
+      if (i == origin) continue;
       final p = out[i] == 0
-          ? (1.0-mass) * prior[i] / math.max(knownSum, 1e-30)
-          : mass * ((1-mix) * prior[i] / math.max(newSum, 1e-30) + mix * out[i] / backoffSum);
-      out[i] = (1-shiftWeight)*p + (i==changedId ? shiftWeight : 0);
+          ? (1.0 - mass) * prior[i] / math.max(knownSum, 1e-30)
+          : mass * ((1 - mix) * prior[i] / math.max(newSum, 1e-30) + mix * out[i] / backoffSum);
+      out[i] = (1 - shiftWeight) * p + (i == changedId ? shiftWeight : 0);
     }
-    return IntentEstimate(out, mass * (1-shiftWeight), familiar, context.length, shifted);
+    return IntentEstimate(out, mass * (1 - shiftWeight), baseline, trial, familiar, context.length, shifted);
   }
 }
 
 class IntentEstimate {
-  const IntentEstimate(this.probabilities, this.novelMass, this.familiar, this.support, this.shifted);
+  const IntentEstimate(this.probabilities, this.novelMass, this.baselineMass, this.trialMass, this.familiar, this.support, this.shifted);
   final Float32List probabilities;
-  final double novelMass;
+  final double novelMass, baselineMass, trialMass;
   final bool familiar;
   final int support;
   final String? shifted;

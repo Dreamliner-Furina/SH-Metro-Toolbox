@@ -908,7 +908,7 @@ class InputBox extends StatelessWidget {
   );
 }
 
-// MARK: - 滑动确认轨道（高危删除二次确认，防误触；减弱动态效果时降级为按钮）
+// MARK: - 滑动确认轨道（高危删除二次确认，防误触；辅助导航时提供按钮，减弱动态效果时保留拖动）
 
 class SlideToConfirm extends StatefulWidget {
   const SlideToConfirm({super.key, required this.label, required this.onConfirmed, this.glyph = G.trash});
