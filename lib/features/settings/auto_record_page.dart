@@ -71,6 +71,10 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
     final ctl = ToolboxScope.read(context);
     final ev = AutoCaptureRawEvent(timestamp: DateTime.now().millisecondsSinceEpoch, packageName: 'local.simulator', text: text);
     final parsed = ctl.transitParser.parse(ev);
+    if (!ctl.multiCity && parsed.cityId != 'SH') {
+      setState(() => _simResult = '已忽略外地通知。如需跨城识别，请在设置中开启多城市。');
+      return;
+    }
     final sync = ctl.ingestAutoCaptureEvents([ev], preview: true);
     final cityName = ctl.cityAtlas.cityName(parsed.cityId);
     final desc = switch (parsed.kind) {
@@ -105,9 +109,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
 
     return AppPage(
       title: '自动记录与定位',
-      subtitle: !ctl.multiCity
-          ? '上海站点离线匹配 · 仅在本机处理'
-          : '全国 ${ctl.cityAtlas.cities.length} 城 · ${ctl.cityAtlas.totalStationCount} 站离线坐标 · 极低功耗',
+      subtitle: !ctl.multiCity ? '上海站点离线匹配 · 仅在本机处理' : '全国 ${ctl.cityAtlas.cities.length} 城 · ${ctl.cityAtlas.totalStationCount} 站离线坐标',
       showBack: true,
       children: [
         AppCard(
@@ -329,7 +331,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
                 Text(
                   '1. 打开「快捷指令」→「自动化」→「+」→「交易」，仅勾选你的交通卡并设为「立即运行」。\n'
                   '2. 新建空白自动化 → 可选先加「获取当前位置」→ 再搜索动作「记录轨交/公交行程」（原生 AppIntent），绑定交易金额、商户与经纬度。\n'
-                  '3. 刷卡瞬间后台静默写入本地队列，零后台耗电；缺站名时自动按同票价推荐历史常用路线。',
+                  '3. 刷卡瞬间后台静默写入本地队列；缺站名时自动按同票价推荐历史常用路线。',
                   style: AppText.footnote.copyWith(color: c.label2, height: 1.55),
                 ),
                 const SizedBox(height: Gap.x3),
@@ -407,7 +409,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
               InputBox(controller: _simController, hint: '或粘贴手机真实弹出的通知正文测试解析'),
               const SizedBox(height: Gap.x2),
               MorphButton(
-                label: '解析并测试入账',
+                label: '预览解析结果',
                 tone: ButtonTone.secondary,
                 onPressed: () {
                   _runSimulation(_simController.text);

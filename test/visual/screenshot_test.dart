@@ -1,6 +1,7 @@
 // 视觉自检（手动运行）：SCREENSHOTS=1 flutter test test/visual --update-goldens
 // 在 393×852 逻辑像素（iPhone 15 / 常见安卓机）下，渲染四个主页面的浅色与深色截图。
 import 'dart:io';
+
 import 'package:sh_metro_toolbox/widgets/page.dart';
 import 'package:sh_metro_toolbox/features/policy/policy_page.dart';
 import 'package:sh_metro_toolbox/features/ride_log/ride_log_page.dart';
@@ -42,6 +43,7 @@ void main() {
       final ctl = ToolboxController.inMemory(
         File('assets/data/shmetro_compact.json').readAsStringSync(),
         File('assets/data/shmetro_full_map.json').readAsStringSync(),
+        atlasJson: File('assets/data/sh_stations.json').readAsStringSync(),
       );
       ctl.setColorScheme(dark ? AppColorSchemeMode.dark : AppColorSchemeMode.light);
       await tester.pumpWidget(ToolboxApp(controller: ctl));
@@ -101,17 +103,37 @@ void main() {
       }
       ctl.setReduceMotion(true);
       await tester.pumpAndSettle();
-      for (final (name,page) in const <(String,Widget)>[
-        ('settings',SettingsPage()),('planner',PlannerPage()),('archive',ArchivePage()),
-        ('ride',RideLogPage()),('backup',BackupPage()),('policy',PolicyPage()),('auto',AutoRecordPage()),
+      for (final (name, page) in const <(String, Widget)>[
+        ('settings', SettingsPage()),
+        ('planner', PlannerPage()),
+        ('archive', ArchivePage()),
+        ('ride', RideLogPage()),
+        ('backup', BackupPage()),
+        ('policy', PolicyPage()),
+        ('auto', AutoRecordPage()),
       ]) {
         pushPage<void>(tester.element(find.text('车辆').last), (_) => page);
         await tester.pumpAndSettle();
-        expect(find.byType(page.runtimeType),findsOneWidget);
+        expect(find.byType(page.runtimeType), findsOneWidget);
+        if (name == 'archive') {
+          final images = tester.widgetList<Image>(find.byType(Image)).toList();
+          final ctx = tester.element(find.byType(page.runtimeType));
+          await tester.runAsync(() => Future.wait(images.map((img) => precacheImage(img.image, ctx))));
+        }
+        await tester.pump(const Duration(milliseconds: 450));
         await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/${name}_${dark ? 'dark' : 'light'}.png'));
         Navigator.of(tester.element(find.byType(page.runtimeType))).pop();
         await tester.pumpAndSettle();
       }
+      expect(ctl.multiCity, isFalse);
+      expect(ctl.cityAtlas.cities.single.id, 'SH');
+      expect(await tester.runAsync(() => ctl.setMultiCity(true)), isTrue);
+      await tester.pumpAndSettle();
+      expect(ctl.cityAtlas.cities.length, greaterThan(1));
+      await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/cities_${dark ? 'dark' : 'light'}.png'));
+      expect(await ctl.setMultiCity(false), isTrue);
+      await tester.pumpAndSettle();
+      expect(ctl.cityAtlas.cities.single.id, 'SH');
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 3));
     }

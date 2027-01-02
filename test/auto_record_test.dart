@@ -11,6 +11,7 @@ import 'package:sh_metro_toolbox/state/toolbox_controller.dart';
 ToolboxController _makeController() => ToolboxController.inMemory(
   File('assets/data/shmetro_compact.json').readAsStringSync(),
   File('assets/data/shmetro_full_map.json').readAsStringSync(),
+  multiCity: true,
   atlasJson: File('assets/data/china_metro_stations.json').readAsStringSync(),
 );
 

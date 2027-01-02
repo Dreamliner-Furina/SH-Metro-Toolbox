@@ -101,6 +101,7 @@ class AmieHybridRanker {
     int now, {
     List<double>? phaseTrace,
     List<double>? transitTrace,
+    List<Float32List>? components,
   }) {
     final id = neural.nameToId[origin];
     if (id == null) return raw;
@@ -109,7 +110,10 @@ class AmieHybridRanker {
     final phase =
         neural.weights.residual?.predict(raw, history, id, now, neural.nameToId, neural.lineMasks, phaseTrace: phaseTrace, buffer: stats) ??
         raw;
-    return decoder?.mix(phase, stats!, history, id, now, neural.nameToId, neural.lineMasks, transitTrace) ?? phase;
+    if (decoder == null) return phase;
+    final standalone = components == null ? null : Float32List(phase.length);
+    if (standalone != null) components!.addAll([phase, standalone]);
+    return decoder.mix(phase, stats!, history, id, now, neural.nameToId, neural.lineMasks, transitTrace, standalone);
   }
 
   /// Strictly causal gradient-free incremental replay (Bayesian conjugate + Fixed-Share + z_user tracking).
@@ -421,9 +425,10 @@ class AmieHybridRanker {
     // Stage 3: Expected-Utility Selective Decision (Active Abstention!)
     final raw = fused;
     final contextTimer = Stopwatch()..start();
+    final components = captureTrace ? <Float32List>[] : null;
     final transit = captureTrace ? <double>[] : null;
     final phase = captureTrace ? <double>[] : null;
-    fused = _context(raw, recent, originName, nowMs, phaseTrace: phase, transitTrace: transit);
+    fused = _context(raw, recent, originName, nowMs, phaseTrace: phase, transitTrace: transit, components: components);
     final contextUs = contextTimer.elapsedMicroseconds;
     final topNames = _topNames(fused, limit: 6);
     final topProb = topNames.isEmpty ? 0.0 : fused[neural.nameToId[topNames.first]!].toDouble();
@@ -457,10 +462,11 @@ class AmieHybridRanker {
     }
 
     // Build full real CandidateBreakdown for AMIE Observatory
-    final displayOrder = stationOrder(finalScores).take(6).toList();
-    for (final tn in topNames.take(3)) {
-      if (!displayOrder.contains(tn) && displayOrder.length < 6) displayOrder.add(tn);
-    }
+    final displayOrder = captureTrace ? stationOrder(finalScores).take(6).toList() : <String>[];
+    if (captureTrace)
+      for (final tn in topNames.take(3)) {
+        if (!displayOrder.contains(tn) && displayOrder.length < 6) displayOrder.add(tn);
+      }
 
     final candidates = <CandidateBreakdown>[];
     for (final name in displayOrder) {
@@ -487,8 +493,10 @@ class AmieHybridRanker {
       );
     }
 
-    final memLabels = nRes == null ? const <String>[] : [for (final sid in nRes.memoryStationIds) neural.stationNames[sid]];
-    final memAges = nRes == null ? const <double>[] : [for (final a in nRes.memoryAgesDays) a.toDouble()];
+    final memLabels = !captureTrace || nRes == null
+        ? const <String>[]
+        : [for (final sid in nRes.memoryStationIds) neural.stationNames[sid]];
+    final memAges = !captureTrace || nRes == null ? const <double>[] : [for (final a in nRes.memoryAgesDays) a.toDouble()];
     final totalUs = contextUs + fast.latencyMicros + (nRes?.latencyMicros ?? 0);
 
     final obs = PredictionObservation(
@@ -512,6 +520,7 @@ class AmieHybridRanker {
               historyStale ? 0 : bayes.driftCooldown,
               contextUs,
               transit ?? const [],
+              components ?? const [],
             )
           : null,
       sourceLabel: routePath.code,

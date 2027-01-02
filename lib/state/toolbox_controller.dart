@@ -60,7 +60,7 @@ class NationalFootprintSummary {
 
 class ToolboxController extends ChangeNotifier {
   ToolboxController._(this.network, this.fullMap, this.cityAtlas, this._file)
-    : _localAtlas = cityAtlas,
+    : _localAtlas = cityAtlas.shanghaiOnly(),
       engine = CommuteEngine(network, fullMap),
       transitParser = TransitNotificationParser(fullMap, cityAtlas);
 
@@ -76,6 +76,7 @@ class ToolboxController extends ChangeNotifier {
     if (_switchingCities || _disposed) return false;
     _switchingCities = true;
     try {
+      if (enabled == multiCity && enabled == _state.preferences.multiCity) return true;
       final local = _localAtlas;
       final next = enabled
           ? CityStationAtlas.fromJsonString(await rootBundle.loadString('assets/data/china_metro_stations.json', cache: false))
@@ -89,7 +90,7 @@ class ToolboxController extends ChangeNotifier {
       _commit(
         (d) => d.copyWith(
           preferences: d.preferences.copyWith(multiCity: enabled),
-          autoCaptureContext: const AutoCaptureContext(),
+          autoCaptureContext: enabled ? d.autoCaptureContext : const AutoCaptureContext(),
         ),
       );
       return true;
@@ -319,11 +320,12 @@ class ToolboxController extends ChangeNotifier {
   void _invalidateLearning({bool append = false, bool correction = false}) {
     _seed = append && learningEnabled && (_ranker?.historySize ?? 96) < 96 ? _ranker : null;
     _v3Seed = append && learningEnabled && (_v3Ranker?.historySize ?? 96) < 96 ? _v3Ranker : null;
-    final reuse = correction && learningEnabled && !_learningPaused && (_amieRanker?.canCorrectLatest(trainingTrips) ?? false);
+    final tripsNow = trainingTrips;
+    final reuse = correction && learningEnabled && !_learningPaused && (_amieRanker?.canCorrectLatest(tripsNow) ?? false);
     _amieSeed = reuse || (append && learningEnabled && (_amieRanker?.historySize ?? 96) < 96) ? _amieRanker : null;
     _revision++;
     _ranker = null;
-    if (_amieWeights != null && !_learningPaused && (!learningEnabled || trainingTrips.isEmpty || !append)) {
+    if (_amieWeights != null && !_learningPaused && (!learningEnabled || tripsNow.isEmpty || !append)) {
       _amieRanker = AmieHybridRanker.create(
         weights: _amieWeights!,
         stationNames: _shStationNames,
@@ -333,7 +335,7 @@ class ToolboxController extends ChangeNotifier {
         adaptPersonal: false,
       );
     }
-    if (_v3Weights != null && !_learningPaused && (!learningEnabled || trainingTrips.isEmpty || !append)) {
+    if (_v3Weights != null && !_learningPaused && (!learningEnabled || tripsNow.isEmpty || !append)) {
       _v3Ranker = TripTransformerV3Ranker.create(
         weights: _v3Weights!,
         stationNames: _shStationNames,
@@ -344,7 +346,6 @@ class ToolboxController extends ChangeNotifier {
       );
     }
     trainingFailed = false;
-    final tripsNow = trainingTrips;
     final needAmie = learningEnabled && !_learningPaused && _amieWeights != null && tripsNow.isNotEmpty;
     final needV3 = learningEnabled && !_learningPaused && _amieWeights == null && _v3Weights != null && tripsNow.isNotEmpty;
     // Skip redundant V2 backprop Isolate when AMIE or V3 is active (V2 stays available as fallback).
@@ -620,7 +621,7 @@ class ToolboxController extends ChangeNotifier {
       v3Ranker: (useModel && _state.preferences.neuralRanking) ? _v3Ranker : null,
       captureTrace: telemetry.collecting,
       amieRanker: useModel ? _amieRanker : null,
-      onV3Observation: useModel ? telemetry.recordInference : null,
+      onV3Observation: useModel && telemetry.collecting ? telemetry.recordInference : null,
       includeQueries: includeQueries,
       data: _state,
       network: network,
@@ -689,14 +690,20 @@ class ToolboxController extends ChangeNotifier {
     String compactJson,
     String fullJson, {
     String? atlasJson,
+    bool multiCity = false,
     Uint8List? amieWeightsBytes,
     Uint8List? v3WeightsBytes,
   }) {
     MetroFleetDatabase.ensureIndexed();
     final atlas = atlasJson != null ? CityStationAtlas.fromJsonString(atlasJson) : CityStationAtlas.empty();
-    final c = ToolboxController._(MetroCompactNetwork(compactJson), MetroFullMapNetwork(fullJson), atlas, null);
+    final c = ToolboxController._(
+      MetroCompactNetwork(compactJson),
+      MetroFullMapNetwork(fullJson),
+      multiCity ? atlas : atlas.shanghaiOnly(),
+      null,
+    );
     if (amieWeightsBytes != null) c.attachAmieWeights(amieWeightsBytes);
-    if(atlas.cities.length>1) c._state=c._state.copyWith(preferences:c._state.preferences.copyWith(multiCity:true));
+    if (multiCity && atlas.cities.length > 1) c._state = c._state.copyWith(preferences: c._state.preferences.copyWith(multiCity: true));
     if (v3WeightsBytes != null) c.attachV3Weights(v3WeightsBytes);
     return c;
   }

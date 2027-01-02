@@ -26,3 +26,22 @@ def shift_users(g, start=93000, n=120):
         if seq:
             users.append(('shift', seed, seq))
     return users
+
+
+def perturb_users(g, start=149000, n=120):
+    """Stress only. Permute all node labels, drop rides and shift daily clocks."""
+    from data_gen import build_split_sequences
+    rng = random.Random(55331)
+    nodes = list(range(g['n_stations']))
+    rng.shuffle(nodes)
+    users = []
+    for kind, uid, seq in build_split_sequences(g, start, n, 80):
+        rng = random.Random(uid+300000)
+        # One clock offset per user, one unscheduled absence at a variable date.
+        offset = rng.randrange(-180,181)*60000
+        pause = rng.randrange(12,50)
+        end = rng.randint(8,22) if kind=='tourist' else len(seq)
+        user = [(nodes[a],nodes[b],t+offset+int(i>=pause)*46*86400000)
+                for i,(a,b,t) in enumerate(seq[:end]) if rng.random() > .25]
+        users.append((kind,uid,user))
+    return users

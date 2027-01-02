@@ -185,7 +185,11 @@ abstract final class CityFleetDatabase {
       for (final series in entry.value) ...{series.id: entry.key, series.modelCode: entry.key},
   };
 
-  static String cityForModel(String code) => _cityByModel[code.trim().toUpperCase()] ?? 'SH';
+  static String cityForModel(String code) {
+    final id = code.trim().toUpperCase();
+    if (id.isEmpty || (id.codeUnitAt(0) >= 48 && id.codeUnitAt(0) <= 57)) return 'SH';
+    return _cityByModel[id] ?? 'SH';
+  }
 
   static final _extraNumbers = {
     for (final entry in _extraCities.entries)

@@ -146,11 +146,13 @@ class AmieTrace {
     this.cooldown,
     this.contextMicros, [
     this.transit = const [],
+    this.components = const [],
   ]);
   final Float32List raw, probabilities, fast, bayes, episodic, prior;
   final Float32List? neural, explore, repeat, z;
   final List<Float32List> states;
   final List<double> phase, transit;
+  final List<Float32List> components;
   final int cooldown, contextMicros;
 }
 
@@ -293,6 +295,7 @@ class NeuralTelemetryBus {
   }
 
   void recordInference(PredictionObservation obs) {
+    if (!collecting) return;
     lastObservation = obs;
     if (collecting) {
       _frames.insert(0, obs);

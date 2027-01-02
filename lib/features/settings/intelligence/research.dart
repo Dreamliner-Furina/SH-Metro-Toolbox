@@ -52,20 +52,39 @@ class _ResearchState extends State<ResearchView> {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if(report['transit'] case final Map transit)...[
+          if (report['transit'] case final Map transit) ...[
             title('Transit  /  合成用户 · Dart AOT'),
-            for(final split in ['final','shift2']) ...[
-              line([split=='final'?'新用户':'压力用户','Phase24','Transit','样本'],color:p.ink2),
-              for(final (metric,label) in [('top1','Top‑1'),('unseen5','未见 Top‑5'),('nll','NLL ↓'),('ece','ECE‑5 ↓')])
-                line([label,for(final model in ['phase','current'])
-                  metric=='top1'||metric=='unseen5'?fmtPct(transit[split][model][metric],2):transit[split][model][metric].toStringAsFixed(4),
-                  transit[split]['current'][metric=='unseen5'?'unseenN':'n'].toString()]),
+            for (final split in ['final', 'shift2', 'perturb']) ...[
+              line([
+                split == 'final'
+                    ? '新用户'
+                    : split == 'shift2'
+                    ? '压力用户'
+                    : '站名置换',
+                'Phase24',
+                'Transit',
+                '样本',
+              ], color: p.ink2),
+              for (final (metric, label) in [('top1', 'Top‑1'), ('unseen5', '未见 Top‑5'), ('nll', 'NLL ↓'), ('ece', 'ECE‑5 ↓')])
+                line([
+                  label,
+                  for (final model in ['phase', 'current'])
+                    metric == 'top1' || metric == 'unseen5'
+                        ? fmtPct(transit[split][model][metric], 2)
+                        : transit[split][model][metric].toStringAsFixed(4),
+                  transit[split]['current'][metric == 'unseen5' ? 'unseenN' : 'n'].toString(),
+                ]),
             ],
             title('端点记忆  /  验证集 NLL'),
-            Text('合成训练 1,160 人 · 验证 112 人 · 亮线为 48 维，灰线为 8 维',style:AppText.caption.copyWith(color:p.ink2)),
-            SizedBox(height:132,child:CustomPaint(painter:_TrainingPlot(p,[
-              for(final model in ['memory','small']) {'name':model,'nll':report['training'][model]},
-            ],'memory'))),
+            Text('合成训练 1,160 人 · 验证 112 人 · 亮线为 48 维，灰线为 8 维', style: AppText.caption.copyWith(color: p.ink2)),
+            SizedBox(
+              height: 132,
+              child: CustomPaint(
+                painter: _TrainingPlot(p, [
+                  for (final model in ['memory', 'small']) {'name': model, 'nll': report['training'][model]},
+                ], 'memory'),
+              ),
+            ),
           ],
           title('历史训练  /  Phase 验证集 NLL'),
           line([current, 'H ${focus["hidden"]}', 'η ${focus["lr"]}', '${focus["loss"].toStringAsFixed(4)}'], color: p.explore.line),
@@ -160,16 +179,24 @@ class _TrainingPlot extends CustomPainter {
       );
       text((hi - i * (hi - lo) / 3).toStringAsFixed(3), 0, y);
     }
-    final epochs=runs.map((r)=>(r['nll'] as List).length).reduce(math.max);
-    for (var i = 0; i < epochs; i += epochs>11?5:2) {
-      text(epochs>11?'E${i+1}':i == 0 ? 'PRE' : 'E$i', 38 + i * (size.width - 58) / (epochs-1), size.height - 14);
+    final epochs = runs.map((r) => (r['nll'] as List).length).reduce(math.max);
+    for (var i = 0; i < epochs; i += epochs > 11 ? 5 : 2) {
+      text(
+        epochs > 11
+            ? 'E${i + 1}'
+            : i == 0
+            ? 'PRE'
+            : 'E$i',
+        38 + i * (size.width - 58) / (epochs - 1),
+        size.height - 14,
+      );
     }
     for (final active in [false, true]) {
       for (final r in runs.where((r) => (r['name'] == current) == active)) {
         final values = (r['nll'] as List).cast<double>();
         final path = Path();
         for (final (i, v) in values.indexed) {
-          final x = 41 + (i + epochs - values.length) * (size.width - 58) / (epochs-1);
+          final x = 41 + (i + epochs - values.length) * (size.width - 58) / (epochs - 1);
           final y = 8 + height * (hi - v) / (hi - lo);
           if (i == 0) {
             path.moveTo(x, y);

@@ -2,10 +2,12 @@
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
+
 import 'package:sh_metro_toolbox/data/engine/amie_engine.dart';
 import 'package:sh_metro_toolbox/data/engine/amie_hybrid_ranker.dart';
 import 'package:sh_metro_toolbox/data/engine/local_destination_ranker.dart';
 import 'package:sh_metro_toolbox/data/network/metro_network.dart';
+
 import 'benchmark_v3.dart' show printStat;
 import 'evaluate.dart' show stress;
 
@@ -36,14 +38,14 @@ Future<void> main(List<String> args) async {
     final seq = stress(47, scenario);
     final trips = seq.take(96).toList().reversed.toList();
     final ranker = await fit(w, names, masks, lines, trips, null);
-    final prefix=trips.skip(1).toList();
-    final seed=await fit(w,names,masks,lines,prefix,null);
-    for(var i=-1;i<5;i++){
-      final timer=Stopwatch()..start();
-      final next=await fit(w,names,masks,lines,trips,seed);
-      final us=timer.elapsedMicroseconds;
-      if(i>=0) (samples['append95']??=[]).add(us);
-      witness+=next.bayes.bayesUpdates;
+    final prefix = trips.skip(1).toList();
+    final seed = await fit(w, names, masks, lines, prefix, null);
+    for (var i = -1; i < 5; i++) {
+      final timer = Stopwatch()..start();
+      final next = await fit(w, names, masks, lines, trips, seed);
+      final us = timer.elapsedMicroseconds;
+      if (i >= 0) (samples['append95'] ??= []).add(us);
+      witness += next.bayes.bayesUpdates;
     }
     for (final offset in [0, 47, -1]) {
       final key = offset == 0
@@ -71,8 +73,8 @@ Future<void> main(List<String> args) async {
       witness += ranker.rank(trips, names[i], seq[96].time + i * 60000).length;
       (samples['variable_query'] ??= []).add(timer.elapsedMicroseconds);
       timer.reset();
-      witness+=ranker.predictWithObservation(trips,names[i],seq[96].time+i*60000).scores.length;
-      (samples['full_trace']??=[]).add(timer.elapsedMicroseconds);
+      witness += ranker.predictWithObservation(trips, names[i], seq[96].time + i * 60000).scores.length;
+      (samples['full_trace'] ??= []).add(timer.elapsedMicroseconds);
     }
   }
   samples.forEach(printStat);

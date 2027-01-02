@@ -5,7 +5,7 @@ import subprocess as sp
 import json
 import argparse
 
-from shift import shift_users
+from shift import shift_users, perturb_users
 from data_gen import build_split_sequences
 from graph_features import load_metro_graph
 
@@ -13,6 +13,7 @@ BASE = "0835f92a849c148459a6da7ff98b6a4322744f3b"
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build/amie"
 SPLITS = {
+    "perturb": (149000, 120),
     "shift": (93000, 120),
     "shift2": (131000, 120),
     "final": (127000,120,100),
@@ -70,7 +71,7 @@ def prepare(version):
 
 def corpus(split, graph):
     path = OUT / (split + ".json")
-    users = shift_users(graph, *SPLITS[split]) if split.startswith("shift") else build_split_sequences(graph, *SPLITS[split])
+    users = perturb_users(graph) if split=="perturb" else shift_users(graph, *SPLITS[split]) if split.startswith("shift") else build_split_sequences(graph, *SPLITS[split])
     assert all(all(a[2] < b[2] for a, b in zip(seq, seq[1:])) for _, _, seq in users)
     path.write_text(
         json.dumps(dict(names=graph["station_names"], masks=graph["line_masks"].tolist(), users=users))

@@ -499,16 +499,18 @@ class _HomePageState extends State<HomePage> {
               ],
             ),
           ),
-        const SizedBox(height: Gap.x3),
-        MorphButton(
-          label: '登记乘车',
-          tone: (pass.isRegistered || hasMilestonesOnly) ? ButtonTone.primary : ButtonTone.secondary,
-          glyph: G.plus,
-          onPressed: () async {
-            await pushPage(context, (_) => const RideLogPage());
-            return false;
-          },
-        ),
+        if (pass.isRegistered || hasMilestonesOnly) ...[
+          const SizedBox(height: Gap.x3),
+          MorphButton(
+            label: '登记乘车',
+            tone: ButtonTone.primary,
+            glyph: G.plus,
+            onPressed: () async {
+              await pushPage(context, (_) => const RideLogPage());
+              return false;
+            },
+          ),
+        ],
         if (last != null) ...[
           SectionLabel(
             '最近行程',

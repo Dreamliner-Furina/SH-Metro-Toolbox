@@ -65,19 +65,22 @@ class _TheatreState extends State<InferenceTheatre> {
             (id == null || id < 0 ? w.nStations : id) * w.dModel + w.dModel,
           );
     Widget rule() => Container(height: 1, color: p.gridStrong, margin: const EdgeInsets.symmetric(vertical: 12));
-    Widget key(String left, String right, Color color) => Row(
-      children: [
-        Expanded(
-          child: Text(
-            left,
-            style: AppText.caption.copyWith(color: p.ink2, fontWeight: FontWeight.w600),
+    Widget key(String left, String right, Color color) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              left,
+              style: AppText.caption.copyWith(color: p.ink2, fontWeight: FontWeight.w600),
+            ),
           ),
-        ),
-        Flexible(
-          flex: 2,
-          child: Text(right, textAlign: TextAlign.end, style: din(12, color, ls: .25)),
-        ),
-      ],
+          Flexible(
+            flex: 2,
+            child: Text(right, textAlign: TextAlign.end, style: din(12, color, ls: .25)),
+          ),
+        ],
+      ),
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -192,7 +195,7 @@ class _TheatreState extends State<InferenceTheatre> {
                 ),
               ),
             ),
-            key('检索系数', '6 roles  /  line  /  Δ km', p.ink2),
+            key('检索系数', '6 node  /  line  /  Δ km', p.ink2),
             _Raster([t.transit.sublist(1)], height: 24, signed: true),
             key('混合权重', 'Transit  75%     Phase  25%', p.ink),
           ],
@@ -232,7 +235,7 @@ class _TheatreState extends State<InferenceTheatre> {
             Pressable(
               onTap: () => setState(() => station = i),
               child: SizedBox(
-                height: 32,
+                height: 44,
                 child: Row(
                   children: [
                     SizedBox(
@@ -265,6 +268,7 @@ class _TheatreState extends State<InferenceTheatre> {
               ('Explore', t.explore, p.explore.line),
               ('ANP', t.neural, p.neural.line),
               ('融合', t.raw, p.ink2),
+              if (t.components.length == 2) ...[('Phase24', t.components[0], p.memory.line), ('Transit', t.components[1], p.explore.line)],
               ('最终概率', t.probabilities, p.ink),
             ])
               if (values != null)

@@ -71,6 +71,9 @@ class CityStationAtlas {
     return CityStationAtlas._(list);
   }
 
+  CityStationAtlas shanghaiOnly() =>
+      cities.length == 1 && cities.first.id == 'SH' ? this : CityStationAtlas._(cities.where((c) => c.id == 'SH').toList());
+
   factory CityStationAtlas.empty() => CityStationAtlas._(const []);
 
   final List<MetroCity> cities;

@@ -64,17 +64,15 @@ class ToolboxApp extends StatelessWidget {
                 AppColorSchemeMode.system => platformDark,
               };
               final wide = size.width >= 840;
+              final palette = dark ? AppColors.dark(seed) : AppColors.light(seed);
               return ViewScope(
                 size: size,
                 isMobile: size.width < 600,
                 child: AppTheme(
-                  colors: dark ? AppColors.dark(seed) : AppColors.light(seed),
+                  colors: palette,
                   reduceMotion: prefs.reduceMotion || MediaQuery.disableAnimationsOf(context),
                   child: DefaultTextStyle.merge(
-                    style: AppText.body.copyWith(
-                      color: (dark ? AppColors.dark(seed) : AppColors.light(seed)).label,
-                      decoration: TextDecoration.none,
-                    ),
+                    style: AppText.body.copyWith(color: palette.label, decoration: TextDecoration.none),
                     child: Toaster(
                       bottomOffset: wide ? 0 : NavigationDock.insetOf(context) - MediaQuery.paddingOf(context).bottom,
                       child: child!,
