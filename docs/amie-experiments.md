@@ -1,3 +1,5 @@
+> 本页保留历史实现及当时的实验口径。当前开发版请先读 [Transit 架构、数据划分与复现](amie-transit.md) 和 [当前模型卡](amie-model-card.md)。
+
 # AMIE Experiment Registry & Verification Report
 
 All experiments were executed reproducibly via PyTorch (`ml/`) and Dart AOT (`tool/benchmark_v3.dart`) on GitHub Actions CI runners. **No numbers are fabricated or interpolated.** Synthetic benchmarks are explicitly distinguished from real-world passenger performance, and Linux x86-64 Dart AOT measurements are explicitly distinguished from physical mobile hardware.

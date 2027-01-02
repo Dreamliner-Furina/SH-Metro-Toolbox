@@ -26,7 +26,7 @@ SPLITS = {
 }
 
 
-def prepare(version):
+def prepare(version, checkpoint=None):
     tmp = OUT / version
     dst = tmp / "lib/data/engine"
     dst.mkdir(parents=True, exist_ok=True)
@@ -42,7 +42,11 @@ def prepare(version):
         if version != "current" and (f.name == "transit.dart" or (version != "phase" and f.name == "amie_residual.dart")):
             continue
         (dst / f.name).write_bytes(source(f.relative_to(ROOT)))
-    (tmp / "model.bin").write_bytes(source("assets/models/amie_foundation.bin"))
+    if checkpoint is not None and version != "current":
+        raise ValueError("Only current may override its weights")
+    (tmp / "model.bin").write_bytes(
+        checkpoint.read_bytes() if checkpoint else source("assets/models/amie_foundation.bin")
+    )
     # Instrumentation only: retain the array immediately before utility/rule guards.
     path = dst / "amie_hybrid_ranker.dart"
     code = path.read_text()
@@ -71,7 +75,9 @@ def prepare(version):
 
 def corpus(split, graph):
     path = OUT / (split + ".json")
-    users = perturb_users(graph) if split=="perturb" else shift_users(graph, *SPLITS[split]) if split.startswith("shift") else build_split_sequences(graph, *SPLITS[split])
+    generator = (perturb_users if split == "perturb" else
+                 shift_users if split.startswith("shift") else build_split_sequences)
+    users = generator(graph, *SPLITS[split])
     assert all(all(a[2] < b[2] for a, b in zip(seq, seq[1:])) for _, _, seq in users)
     path.write_text(
         json.dumps(dict(names=graph["station_names"], masks=graph["line_masks"].tolist(), users=users))
@@ -83,8 +89,9 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("version", choices=["base", "fixed", "phase", "current"])
     p.add_argument("splits", nargs="+", choices=SPLITS)
+    p.add_argument("--checkpoint", type=Path)
     a = p.parse_args()
-    tmp = prepare(a.version)
+    tmp = prepare(a.version, a.checkpoint)
     graph = load_metro_graph(ROOT)
     for split in a.splits:
         path = corpus(split, graph)

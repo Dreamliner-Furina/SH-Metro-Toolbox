@@ -1,3 +1,5 @@
+> 本页保留历史实现及当时的实验口径。当前开发版请先读 [Transit 架构、数据划分与复现](amie-transit.md) 和 [当前模型卡](amie-model-card.md)。
+
 # 本机选站研究交接
 
 > 本页保留研究基线 `85c0fd1` 的原始记录。当前实现、保留种子和局限见[第二阶段研究报告](intent-engine.md)。旧实验请用 `TZ=Asia/Shanghai dart tool/replay_commute.dart`，以便合成日期与上海时钟对齐。

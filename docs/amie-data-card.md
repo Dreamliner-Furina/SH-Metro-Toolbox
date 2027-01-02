@@ -1,3 +1,5 @@
+> 本页保留历史实现及当时的实验口径。当前开发版请先读 [Transit 架构、数据划分与复现](amie-transit.md) 和 [当前模型卡](amie-model-card.md)。
+
 # AMIE Data Card — Shanghai Metro Graph & Synthetic Trajectory Corpus
 
 ## 1. Real Topological & Public Prior Grounding

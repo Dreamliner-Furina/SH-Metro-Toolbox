@@ -1,3 +1,5 @@
+> 本页保留历史实现及当时的实验口径。当前开发版请先读 [Transit 架构、数据划分与复现](amie-transit.md) 和 [当前模型卡](amie-model-card.md)。
+
 # 本机交互引擎研究报告 · 第二阶段
 
 研究分支 `research/trip-transformer`。对照版本为 [main 437997f](https://github.com/zy839971925-zyy/SH-Metro-Toolbox/tree/437997f) 和[第一版研究 85c0fd1](local-learning.md)。本次没有采集乘客数据、导入外部权重或接入云端推理。
