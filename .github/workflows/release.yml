@@ -1,400 +1,93 @@
-name: Release Android APK & iOS IPA
+name: Release APK & IPA
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: [ 'v*' ]
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (e.g. v1.0.0)'
+        description: 'Release tag name (e.g. v2.1.0)'
         required: true
-        default: 'v1.0.0'
+        default: 'v2.1.0'
 
 permissions:
-  contents: write
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
-  build-android:
-    name: Build Android Release APK
+  android:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Determine release tag
-        id: meta
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.tag }}"
-          else
-            TAG="${GITHUB_REF_NAME}"
-          fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-
-      - name: Decode Android release keystore (if configured)
-        id: keystore
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Decode keystore (optional)
         env:
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "${{ runner.temp }}/release.jks"
-            echo "path=${{ runner.temp }}/release.jks" >> "$GITHUB_OUTPUT"
-            echo "Using repository release signing keystore."
-          else
-            echo "path=" >> "$GITHUB_OUTPUT"
-            echo "No release keystore secret set; falling back to default signing."
+            echo "$KEYSTORE_B64" | base64 -d > android/app/release.jks
+            cat > android/key.properties <<PROPS
+          storeFile=release.jks
+          storePassword=$STORE_PASS
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASS
+          PROPS
           fi
-
-      - name: Run unit tests & build R8 Release APK
-        working-directory: android
-        env:
-          ANDROID_KEYSTORE_FILE: ${{ steps.keystore.outputs.path }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleRelease --no-daemon
-
-      - name: Package & verify Android APK
-        run: |
-          mkdir -p dist
-          TAG="${{ steps.meta.outputs.tag }}"
-          OUT="dist/SH-Metro-Toolbox-${TAG}-android.apk"
-          cp android/app/build/outputs/apk/release/app-release.apk "$OUT"
-          ls -lh "$OUT"
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -n 1)
-          "$APKSIGNER" verify --verbose "$OUT"
-          (cd dist && sha256sum "$(basename "$OUT")" > "SH-Metro-Toolbox-${TAG}-android.apk.sha256")
-
-      - name: Upload Android Release artifact
-        uses: actions/upload-artifact@v4
+      - run: flutter pub get
+      - run: flutter build apk --release --target-platform android-arm64
+      - run: |
+          mv build/app/outputs/flutter-apk/app-release.apk "SH-Metro-Toolbox-${TAG}-android-arm64.apk"
+      - uses: actions/upload-artifact@v4
         with:
-          name: release-android
-          path: dist/
+          name: android
+          path: SH-Metro-Toolbox-*-android-arm64.apk
+          if-no-files-found: error
 
-  build-ios:
-    name: Build iOS Unsigned IPA
-    runs-on: macos-26
+  ios:
+    runs-on: macos-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Determine release tag & version
-        id: meta
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.tag }}"
-          else
-            TAG="${GITHUB_REF_NAME}"
-          fi
-          VER="${TAG#v}"
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "version=${VER}" >> "$GITHUB_OUTPUT"
-
-      - name: Inspect Xcode toolchain
-        run: |
-          ls -d /Applications/Xcode*.app || true
-          BEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)
-          if [ -n "$BEST_XCODE" ]; then
-            sudo xcode-select -s "$BEST_XCODE/Contents/Developer"
-          fi
-          xcodebuild -version
-          swift --version
-
-      - name: Build iOS Release app bundle (arm64)
-        env:
-          MARKETING_VER: ${{ steps.meta.outputs.version }}
-        run: |
-          set -euo pipefail
-          rm -rf build_ios build_ci_ios
-
-          if xcodebuild -list -project "地铁票价计算器.xcodeproj" >/dev/null 2>&1; then
-            echo "Building directly from native project.xcproj..."
-            xcodebuild \
-              -project "地铁票价计算器.xcodeproj" \
-              -target "地铁票价计算器" \
-              -configuration Release \
-              -sdk iphoneos \
-              -destination "generic/platform=iOS" \
-              -derivedDataPath build_ios \
-              IPHONEOS_DEPLOYMENT_TARGET=18.0 \
-              MARKETING_VERSION="${MARKETING_VER}" \
-              CURRENT_PROJECT_VERSION=1 \
-              CODE_SIGNING_ALLOWED=NO \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGN_IDENTITY="" \
-              DEVELOPMENT_TEAM="" \
-              PROVISIONING_PROFILE_SPECIFIER="" \
-              build
-          else
-            echo "Runner Xcode requires classic pbxproj; generating clean CI project via XcodeGen..."
-            if ! command -v xcodegen >/dev/null 2>&1; then
-              brew install xcodegen
-            fi
-
-            mkdir -p build_ci_ios
-            cp -R "地铁票价计算器/Assets.xcassets" "build_ci_ios/Assets.xcassets"
-            mkdir -p "build_ci_ios/Assets.xcassets/AppIcon.appiconset"
-
-            # Composite genuine 1024x1024 AppIcon from AppIcon.icon layers (fill #DAE8F3 + body + livery + lineart)
-            swift - <<'SWIFT'
-          import AppKit
-          import Foundation
-
-          let size = NSSize(width: 1024, height: 1024)
-          guard let rep = NSBitmapImageRep(
-              bitmapDataPlanes: nil,
-              pixelsWide: 1024,
-              pixelsHigh: 1024,
-              bitsPerSample: 8,
-              samplesPerPixel: 4,
-              hasAlpha: true,
-              isPlanar: false,
-              colorSpaceName: .deviceRGB,
-              bytesPerRow: 0,
-              bitsPerPixel: 0
-          ) else {
-              fatalError("Failed to allocate bitmap")
-          }
-          rep.size = size
-
-          NSGraphicsContext.saveGraphicsState()
-          NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-          NSColor(srgbRed: 0.85490, green: 0.90980, blue: 0.95294, alpha: 1.0).setFill()
-          NSRect(origin: .zero, size: size).fill()
-
-          let baseDir = "地铁票价计算器/AppIcon.icon/Assets"
-          for name in ["02A01-body.png", "02A01-livery.png", "02A01-lineart.png"] {
-              let path = "\(baseDir)/\(name)"
-              if let img = NSImage(contentsOfFile: path) {
-                  img.draw(in: NSRect(origin: .zero, size: size), from: .zero, operation: .sourceOver, fraction: 1.0)
-              } else {
-                  fatalError("Missing AppIcon layer: \(path)")
-              }
-          }
-          NSGraphicsContext.restoreGraphicsState()
-
-          guard let pngData = rep.representation(using: .png, properties: [:]) else {
-              fatalError("Failed to encode PNG")
-          }
-          try pngData.write(to: URL(fileURLWithPath: "build_ci_ios/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"))
-          print("Composited 1024x1024 AppIcon-1024.png successfully.")
-          SWIFT
-
-            cat > "build_ci_ios/Assets.xcassets/AppIcon.appiconset/Contents.json" <<'JSON'
-          {
-            "images" : [
-              {
-                "filename" : "AppIcon-1024.png",
-                "idiom" : "universal",
-                "platform" : "ios",
-                "size" : "1024x1024"
-              }
-            ],
-            "info" : {
-              "author" : "xcode",
-              "version" : 1
-            }
-          }
-          JSON
-
-            cat > build_ci_ios/project.yml <<YAML
-          name: SHMetroToolbox
-          options:
-            deploymentTarget:
-              iOS: "18.0"
-          targets:
-            地铁票价计算器:
-              type: application
-              platform: iOS
-              sources:
-                - path: ../地铁票价计算器
-                  excludes:
-                    - AppIcon.icon
-                    - AppIcon.icon/**
-                    - Assets.xcassets
-                    - Assets.xcassets/**
-                    - TrainHeads
-                    - TrainHeads/**
-                    - Fonts
-                    - Fonts/**
-                - path: ../地铁票价计算器/Fonts
-                  type: group
-                  buildPhase: resources
-                - path: ../地铁票价计算器/TrainHeads
-                  type: folder
-                  buildPhase: resources
-                - path: Assets.xcassets
-              settings:
-                base:
-                  PRODUCT_NAME: "地铁票价计算器"
-                  PRODUCT_BUNDLE_IDENTIFIER: "com.local.ODJK4BJO.ShanghaiMetroFare"
-                  MARKETING_VERSION: "${MARKETING_VER}"
-                  CURRENT_PROJECT_VERSION: "1"
-                  IPHONEOS_DEPLOYMENT_TARGET: "18.0"
-                  TARGETED_DEVICE_FAMILY: "1,2"
-                  GENERATE_INFOPLIST_FILE: "YES"
-                  INFOPLIST_FILE: "../Info.plist"
-                  INFOPLIST_KEY_CFBundleDisplayName: "申通工具箱"
-                  INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
-                  INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: "YES"
-                  INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
-                  INFOPLIST_KEY_UIStatusBarStyle: "UIStatusBarStyleDefault"
-                  INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-                  INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
-                  ASSETCATALOG_COMPILER_APPICON_NAME: "AppIcon"
-                  ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: "AccentColor"
-                  SWIFT_VERSION: "5.0"
-                  SWIFT_APPROACHABLE_CONCURRENCY: "YES"
-                  SWIFT_DEFAULT_ACTOR_ISOLATION: "MainActor"
-                  SWIFT_COMPILATION_MODE: "wholemodule"
-                  CODE_SIGNING_ALLOWED: "NO"
-                  CODE_SIGNING_REQUIRED: "NO"
-                  CODE_SIGN_IDENTITY: ""
-                  DEVELOPMENT_TEAM: ""
-          YAML
-
-            xcodegen generate --spec build_ci_ios/project.yml --project build_ci_ios
-            xcodebuild \
-              -project build_ci_ios/SHMetroToolbox.xcodeproj \
-              -target "地铁票价计算器" \
-              -configuration Release \
-              -sdk iphoneos \
-              -destination "generic/platform=iOS" \
-              -derivedDataPath build_ios \
-              CODE_SIGNING_ALLOWED=NO \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGN_IDENTITY="" \
-              DEVELOPMENT_TEAM="" \
-              PROVISIONING_PROFILE_SPECIFIER="" \
-              build
-          fi
-
-      - name: Verify iOS app bundle & package unsigned IPA
-        run: |
-          set -euo pipefail
-          TAG="${{ steps.meta.outputs.tag }}"
-          APP_PATH="build_ios/Build/Products/Release-iphoneos/地铁票价计算器.app"
-          test -d "$APP_PATH"
-
-          echo "=== Verifying compiled Mach-O binary & bundled assets ==="
-          file "$APP_PATH/地铁票价计算器" | tee /dev/stderr | grep -q "arm64"
-          test -f "$APP_PATH/shmetro_compact.json"
-          test -f "$APP_PATH/shmetro_full_map.json"
-          test -f "$APP_PATH/Assets.car"
-          for font in Panel12RelayIndustrialR8-Regular.ttf D-DIN.ttf D-DIN-Bold.ttf; do
-            if [ ! -f "$APP_PATH/$font" ] && [ ! -f "$APP_PATH/Fonts/$font" ]; then
-              echo "ERROR: Missing font $font in .app bundle!"
-              exit 1
-            fi
-          done
-          HEAD_COUNT=$(find "$APP_PATH" -name '*.png' \( -path '*/TrainHeads/*' -o -name '01A*.png' -o -name 'CRH6A.png' \) | wc -l | tr -d ' ')
-          echo "Train head PNG count in bundle: $HEAD_COUNT"
-          test -f "$APP_PATH/TrainHeads/CRH6A.png" -o -f "$APP_PATH/CRH6A.png"
-          test -f "$APP_PATH/TrainHeads/12A01.png" -o -f "$APP_PATH/12A01.png"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP_PATH/Info.plist"
-          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Info.plist"
-          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP_PATH/Info.plist"
-
-          rm -rf build_ipa dist
-          mkdir -p build_ipa/Payload dist
-          cp -R "$APP_PATH" "build_ipa/Payload/"
-          find build_ipa -name '.DS_Store' -delete
-          OUT="dist/SH-Metro-Toolbox-${TAG}-ios-unsigned.ipa"
-          (cd build_ipa && zip -qry "../$OUT" Payload)
-          ls -lh "$OUT"
-          (cd dist && shasum -a 256 "$(basename "$OUT")" > "SH-Metro-Toolbox-${TAG}-ios-unsigned.ipa.sha256")
-
-      - name: Upload iOS Release artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+      - run: |
+          mkdir -p Payload && cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr "SH-Metro-Toolbox-${TAG}-ios-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v4
         with:
-          name: release-ios
-          path: dist/
+          name: ios
+          path: SH-Metro-Toolbox-*-ios-unsigned.ipa
+          if-no-files-found: error
 
-  publish-release:
-    name: Publish GitHub Release
+  publish:
+    needs: [android, ios]
     runs-on: ubuntu-latest
-    needs: [build-android, build-ios]
+    permissions:
+      contents: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Download build artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          path: release_staging
-
-      - name: Prepare Release assets & notes
-        id: prep
-        run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="${{ github.event.inputs.tag }}"
-          else
-            TAG="${GITHUB_REF_NAME}"
-          fi
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-
-          mkdir -p release_assets
-          cp release_staging/release-android/*.apk release_assets/
-          cp release_staging/release-ios/*.ipa release_assets/
-          cat release_staging/release-android/*.sha256 release_staging/release-ios/*.sha256 > release_assets/SHA256SUMS.txt
-
-          APK_FILE=$(basename release_assets/*-android.apk)
-          IPA_FILE=$(basename release_assets/*-ios-unsigned.ipa)
-          APK_SIZE=$(du -h "release_assets/${APK_FILE}" | cut -f1)
-          IPA_SIZE=$(du -h "release_assets/${IPA_FILE}" | cut -f1)
-
-          cat > release_notes.md <<EOF
-          ## 申通工具箱（SH Metro Toolbox）${TAG}
-
-          上海轨道交通离线通勤与轨交迷工具箱，原生适配 **Android（Jetpack Compose）** 与 **iOS（SwiftUI）** 双端，采用**扁平化上海地铁继电联锁调度台风格**。
-
-          ### 直接下载安装包
-
-          | 平台 | 文件名 | 大小 | 安装说明 |
-          | --- | --- | --- | --- |
-          | **Android**（8.0+ / API 26+） | \`${APK_FILE}\` | ${APK_SIZE} | 已启用 R8 体积优化与正式签名，下载后**直接安装**即可 |
-          | **iOS**（18.0+ / arm64 真机） | \`${IPA_FILE}\` | ${IPA_SIZE} | 未签名 IPA，支持 **TrollStore（巨魔商店）** 永久直装，或使用 **AltStore / SideStore / Sideloadly / 爱思助手** 自签安装 |
-
-          ### 本版核心亮点
-
-          - **2026.12.01 最新票价与次卡精算**：19 线 415 站最短路径算路、4 档电子计次票（35/45/60/90 次）、满 90 元 9 折、120 分钟公交↔地铁换乘优惠与首页 44 次月度次卡参考省额。
-          - **已购次卡追踪与到期留存卡**：实时展示剩余次数、有效天数与「次卡乘车花费（次卡价 + 公交支出）」，支持乘车记录编辑、多线路自动拓扑排序并同步点亮全路网打卡。
-          - **24 线全路网探索打卡**：覆盖全部 24 条线路（含 22 号线崇明线、磁浮线、机场联络线、南汇线、金山铁路，共 435 站 / 530 区间），支持环线、Y 型支线与线路代表色探索度（0%–100%）总览。
-          - **57 款在役车型全车头立绘打卡库**：收录 57 种在役车型、1,315 列列车（不含已退役车与非官方别称），全系 57/57 配备 384px 高清透明车头立绘（含更新后的 12 号线与金山铁路 \`CRH6A\`、9 号线 \`0952\` 红头涂装），支持车厢号/车号自动识别。
-          - **100% 离线与跨平台互通**：本地沙盒存储，零联网、零广告，通过单文件 \`申通工具箱备份.json\` 在 iOS 与 Android 间无缝迁移全部记录。
-
-          ### SHA-256 校验值
-
-          \`\`\`text
-          $(cat release_assets/SHA256SUMS.txt)
-          \`\`\`
-          EOF
-
-      - name: Create or update GitHub Release
+          merge-multiple: true
+          path: dist
+      - name: Publish both platforms
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${{ steps.prep.outputs.tag }}"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release edit "$TAG" \
-              --title "申通工具箱 ${TAG}（Android APK + iOS IPA）" \
-              --notes-file release_notes.md
-            gh release upload "$TAG" release_assets/* --clobber
-          else
-            gh release create "$TAG" release_assets/* \
-              --title "申通工具箱 ${TAG}（Android APK + iOS IPA）" \
-              --notes-file release_notes.md
-          fi
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+([.-][a-zA-Z0-9.-]+)?$ ]]
+          notes=(--generate-notes)
+          if [[ -f "docs/releases/$TAG.md" ]]; then notes=(--notes-file "docs/releases/$TAG.md"); fi
+          extra=()
+          if [[ "$TAG" == *-* ]]; then extra+=(--prerelease); fi
+          (cd dist && sha256sum *.apk *.ipa > SHA256SUMS.txt)
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "申通工具箱 $TAG" "${notes[@]}" "${extra[@]}" dist/*

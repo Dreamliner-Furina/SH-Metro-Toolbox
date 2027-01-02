@@ -1,0 +1,9 @@
+shift n=1920 top1=1872 top5=1888 picker1=1872 picker5=1891 NLL=0.1312 noveltyBrier=0.00907
+all n=10220 top1=8772 top5=9621 picker1=8759 picker5=9545 NLL=0.5700 noveltyBrier=0.02805
+unseen n=390 top1=5 top5=50 picker1=16 picker5=104 NLL=5.9338 noveltyBrier=0.40818
+cold n=600 top1=406 top5=453 picker1=405 picker5=461 NLL=1.7431 noveltyBrier=0.09451
+move n=1920 top1=1841 top5=1892 picker1=1839 picker5=1894 NLL=0.2472 noveltyBrier=0.01976
+calendar n=1920 top1=1882 top5=1892 picker1=1881 picker5=1894 NLL=0.1015 noveltyBrier=0.00289
+wander n=1920 top1=1156 top5=1616 picker1=1154 picker5=1554 NLL=1.3457 noveltyBrier=0.05069
+errands n=1920 top1=1649 top5=1816 picker1=1650 picker5=1829 NLL=0.7232 noveltyBrier=0.04391
+sparse n=620 top1=372 top5=517 picker1=363 picker5=483 NLL=1.5025 noveltyBrier=0.07122

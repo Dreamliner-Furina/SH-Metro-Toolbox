@@ -1,0 +1,10 @@
+first fit including lazy network index 29841us
+fit96 n=40 p50=27223us p95=47569us
+memory96 n=40 p50=5232us p95=9022us
+append96 n=40 p50=279us p95=908us
+rank n=800 p50=71us p95=169us
+rule n=800 p50=12us p95=16us
+workerFit n=40 p50=27423us p95=35356us
+workerAppend n=40 p50=755us p95=2080us
+witness=13140 processMaxRSS=26238976
+frozen old gate n=1064 fp32=950 quantized={8: 950, 4: 949} top1Changes={8: 0, 4: 1}

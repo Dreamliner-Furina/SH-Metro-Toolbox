@@ -1,0 +1,66 @@
+name: Transit Android and visual review
+on:
+  push:
+    branches: [dev/amie-transit-memory]
+    paths: ['android/**', 'lib/**', 'assets/**', 'test/visual/**', '.github/workflows/transit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          cache: true
+      - run: flutter pub get
+      - id: scope
+        run: |
+          if [[ "${{ github.event_name }}" == push ]] && git diff --quiet "${{ github.event.before }}" HEAD -- lib assets tool test pubspec.yaml pubspec.lock; then
+            echo 'package_only=true' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.scope.outputs.package_only != 'true'
+        run: flutter test test/trip_transformer_v3_test.dart --plain-name 'Phase posterior'
+      - if: steps.scope.outputs.package_only != 'true'
+        name: Profile both revisions on the same runner
+        run: |
+          export TZ=Asia/Shanghai
+          base=a7125f201d873fc93ceccd4ecbfe62d95467832d
+          git show "$base":assets/models/amie_foundation.bin > build/previous.bin
+          git restore --source="$base" --worktree lib/data/engine
+          dart compile exe tool/amie_update.dart -o build/base_profile
+          git restore --source=HEAD --worktree lib/data/engine
+          dart compile exe tool/amie_update.dart -o build/profile
+          build/base_profile build/previous.bin | tee build/previous.txt
+          build/profile | tee build/transit.txt
+      - if: steps.scope.outputs.package_only != 'true'
+        name: Render pages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+          CJK_FONT=/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc SCREENSHOTS=1 flutter test test/visual --update-goldens --reporter expanded
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.scope.outputs.package_only != 'true'
+        with:
+          name: screens-and-timings
+          path: |
+            test/visual/goldens/*.png
+            build/*.txt
+      - name: Build isolated preview APK
+        env:
+          SH_METRO_PREVIEW: '1'
+        run: flutter build apk --release --target-platform android-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: transit-arm64
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
