@@ -50,6 +50,8 @@ def prepare(version, checkpoint=None):
         return sp.check_output(["git", "show", f"{ref}:{path}"], cwd=ROOT)
 
     for f in (ROOT / "lib/data/engine").glob("*.dart"):
+        if version not in ("current", "single") and f.name == "apex.dart":
+            continue
         if version not in ("current", "transit", "single") and (
             f.name == "transit.dart" or (version != "phase" and f.name == "amie_residual.dart")
         ):

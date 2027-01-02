@@ -14,6 +14,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'amie_residual.dart';
+import 'apex.dart';
 import 'transit.dart';
 import 'local_destination_ranker.dart' show Trip, shanghaiClock, workingDay;
 import 'neural_telemetry.dart';
@@ -24,6 +25,7 @@ class AmieFoundationWeights {
     required this.modelName,
     required this.residual,
     required this.transit,
+    required this.apex,
     required this.version,
     required this.dtype,
     required this.nStations,
@@ -84,6 +86,7 @@ class AmieFoundationWeights {
 
   final String modelName;
   final Transit? transit;
+  final ApexEngine? apex;
   final AmieResidual? residual;
   final int version;
   final String dtype;
@@ -182,6 +185,88 @@ class AmieFoundationWeights {
       return t;
     }
 
+    final u8Tables = <String, Uint8List>{};
+    for (final item in ((header['tables'] as List?) ?? const []).cast<Map<String, dynamic>>()) {
+      final name = item['name'] as String;
+      final numel = item['numel'] as int;
+      final offset = blobStart + (item['offset'] as int);
+      if (numel < 0 || offset < blobStart || offset + numel > bytes.length) {
+        throw FormatException('AMIE u8 table $name out of bounds (offset=$offset numel=$numel)');
+      }
+      u8Tables[name] = Uint8List.fromList(Uint8List.sublistView(bytes, offset, offset + numel));
+    }
+
+    Uint8List reqU8(String name, int expectedLen) {
+      final t = u8Tables[name] ?? (throw FormatException('Missing AMIE table: $name'));
+      if (t.length != expectedLen) {
+        throw FormatException('AMIE table $name length=${t.length}, expected=$expectedLen');
+      }
+      return t;
+    }
+
+    ApexEngine? apexEngine;
+    final apexCfg = header['apex_config'] as Map<String, dynamic>?;
+    if (apexCfg != null) {
+      final axVer = (apexCfg['version'] as int?) ?? 3;
+      final isV4 = axVer >= 4;
+      final dm = apexCfg['d_mem'] as int;
+      final nH = apexCfg['n_heads'] as int;
+      final nL = apexCfg['n_set_layers'] as int;
+      final dg1 = apexCfg['d_geo1'] as int;
+      final dg2 = apexCfg['d_geo2'] as int;
+      final dg = apexCfg['d_gate'] as int;
+      final gFull = isV4 ? ApexEngine.geoFullDimV4 : ApexEngine.geoFullDim;
+      final gRad = isV4 ? ApexEngine.geoRadDimV4 : ApexEngine.geoRadDim;
+      final gTopo = isV4 ? ApexEngine.geoTopoDimV4 : ApexEngine.geoTopoDim;
+      apexEngine = ApexEngine(
+        nodes: req('apex.nodes', nStations * 16),
+        refs: req('apex.refs', 5),
+        kmU8: reqU8('apex.km_u8', nStations * nStations),
+        hxU8: reqU8('apex.hop_xfer_u8', nStations * nStations),
+        rkU8: reqU8('apex.rank_u8', nStations * nStations),
+        rdU8: reqU8('apex.rad_u8', nStations * nStations),
+        gW1: req('apex.g_w1', ApexEngine.qGeoDim * dg1),
+        gB1: req('apex.g_b1', dg1),
+        gW2: req('apex.g_w2', dg1 * dg2),
+        gB2: req('apex.g_b2', dg2),
+        gRoleW: req('apex.g_role_w', dg2 * gFull),
+        gRoleB: req('apex.g_role_b', gFull),
+        gRadW: req('apex.g_rad_w', dg2 * gRad),
+        gRadB: req('apex.g_rad_b', gRad),
+        gTopoW: req('apex.g_topo_w', dg2 * gTopo),
+        gTopoB: req('apex.g_topo_b', gTopo),
+        gSpW: req('apex.g_sp_w', dg2 * 4),
+        gSpB: req('apex.g_sp_b', 4),
+        gTauW: isV4 ? req('apex.g_tau_w', dg2 * 3) : null,
+        gTauB: isV4 ? req('apex.g_tau_b', 3) : null,
+        mWx1: req('apex.m_wx1', ApexEngine.candTotalDim * dm),
+        mWq1: req('apex.m_wq1', ApexEngine.qBehavDim * dm),
+        mB1: req('apex.m_b1', dm),
+        mOutRn: req('apex.m_out_rn', dm),
+        mScore: req('apex.m_score', dm),
+        mTauW: isV4 ? req('apex.m_tau_w', dm + ApexEngine.qBehavDim) : null,
+        mTauB: isV4 ? req('apex.m_tau_b', 1) : null,
+        gtW1: req('apex.gt_w1', (dm + ApexEngine.qBehavDim + 9) * dg),
+        gtB1: req('apex.gt_b1', dg),
+        gtW2: req('apex.gt_w2', dg * 3),
+        gtB2: req('apex.gt_b2', 3),
+        setLayerMaps: [
+          for (var l = 0; l < nL; l++)
+            {
+              'rn': req('apex.s${l}_rn', dm),
+              'watt': req('apex.s${l}_watt', dm * nH),
+              'wset': req('apex.s${l}_wset', (3 * dm + ApexEngine.qBehavDim) * dm),
+              'bset': req('apex.s${l}_bset', dm),
+              'w2a': req('apex.s${l}_w2a', dm * dm),
+              'w2d': req('apex.s${l}_w2d', dm * dm),
+              'w2z': req('apex.s${l}_w2z', dm * dm),
+              'b2': req('apex.s${l}_b2', dm),
+              'w2o': req('apex.s${l}_w2o', dm * dm),
+            },
+        ],
+      );
+    }
+
     final width = header['context_width'] as int? ?? 0;
     if (width < 0 ||
         width > 128 ||
@@ -194,6 +279,7 @@ class AmieFoundationWeights {
       throw const FormatException('Incomplete Transit checkpoint');
     }
     return AmieFoundationWeights._(
+      apex: apexEngine,
       transit: tensors.containsKey('transit.memory')
           ? Transit(
               req('transit.nodes', 415 * 6),
@@ -417,7 +503,38 @@ class AmieFoundationWeights {
     );
     final r = residual;
     final t = transit;
+    final ax = apex;
     return [
+      if (ax != null) ...[
+        group('Apex 空间图谱与先验', '415 × 16 + refs', [ax.nodes, ax.refs]),
+        group('Apex 四路空间元解码', '76 → ${ax.dGeo1} → ${ax.dGeo2} → 4 Experts', [
+          ax.gW1,
+          ax.gB1,
+          ax.gW2,
+          ax.gB2,
+          ax.gRoleW,
+          ax.gRoleB,
+          ax.gRadW,
+          ax.gRadB,
+          ax.gTopoW,
+          ax.gTopoB,
+          ax.gSpW,
+          ax.gSpB,
+          if (ax.gTauW != null) ax.gTauW!,
+          if (ax.gTauB != null) ax.gTauB!,
+        ]),
+        group('Apex 竞争 Set-Transformer', '${ax.setLayers.length}L · ${ax.nHeads}H · d=${ax.dMem}', [
+          ax.mWx1,
+          ax.mWq1,
+          ax.mB1,
+          for (final l in ax.setLayers) ...[l.rn, l.watt, l.wset, l.bset, l.w2a, l.w2d, l.w2z, l.b2, l.w2o],
+          ax.mOutRn,
+          ax.mScore,
+          if (ax.mTauW != null) ax.mTauW!,
+          if (ax.mTauB != null) ax.mTauB!,
+        ]),
+        group('Apex 三路 EPR 融合门控', '${ax.dMem + 55} → ${ax.dGate} → 3', [ax.gtW1, ax.gtB1, ax.gtW2, ax.gtB2]),
+      ],
       if (t != null) ...[
         group('路网与地标', '415 × (6 + 8)', [t.nodes, t.landmarks]),
         if (t.encoder case final e?) group('集合编码', '45 → 12', [e]),

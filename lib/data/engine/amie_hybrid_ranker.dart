@@ -165,49 +165,76 @@ class AmieHybridRanker {
         final fastEligible = past.length >= 6 && fast.fastExitEligible;
 
         Float32List finalProbs;
+        Float32List raw;
         double repeatGate = 0.0;
         var latUs = fast.latencyMicros;
-        if (fastEligible) {
-          finalProbs = fast.pFast;
-          repeatGate = 1.0;
-        } else {
-          final nRes = neural.infer(past, trip.from, trip.time, captureAttention: false);
-          latUs += nRes.latencyMicros;
-          repeatGate = nRes.repeatGate;
-          lastZUserNorm = nRes.zUserNorm;
-          lastZUserHead8 = [for (var k = 0; k < math.min(8, nRes.zUser.length); k++) nRes.zUser[k].toDouble()];
-          zUserNormHistory.add(lastZUserNorm);
-          if (zUserNormHistory.length > 64) zUserNormHistory.removeAt(0);
+        final apexEngine = neural.weights.apex;
+        final fromId = neural.nameToId[trip.from];
 
-          if (past.length <= 3) {
-            finalProbs = nRes.probs;
-          } else {
-            finalProbs = Float32List(nRes.probs.length);
-            for (var s = 0; s < finalProbs.length; s++) {
-              finalProbs[s] = wBayes * fast.pFast[s] + wNeural * nRes.probs[s];
+        if (apexEngine != null && fromId != null) {
+          final apexTimer = Stopwatch()..start();
+          final aRes = apexEngine.predict(past, fromId, trip.time, neural.nameToId, neural.lineMasks);
+          apexTimer.stop();
+          latUs += apexTimer.elapsedMicroseconds;
+          finalProbs = aRes.probs;
+          raw = finalProbs;
+          repeatGate = aRes.repeatGate;
+          if (past.length > 3 && tId != null) {
+            final lb = (-math.log(math.max(1e-5, fast.pFast[tId].toDouble()))).clamp(0.0, 6.0);
+            final ln = (-math.log(math.max(1e-5, finalProbs[tId].toDouble()))).clamp(0.0, 6.0);
+            var nb = wBayes * math.exp(-0.30 * lb);
+            var nn = wNeural * math.exp(-0.30 * ln);
+            final sm = nb + nn;
+            if (sm > 0) {
+              nb /= sm;
+              nn /= sm;
+              wBayes = 0.94 * nb + 0.06 * 0.30;
+              wNeural = 0.94 * nn + 0.06 * 0.70;
             }
-            // Fixed-Share online expert update (zero backprop!)
-            if (tId != null) {
-              final lb = (-math.log(math.max(1e-5, fast.pFast[tId].toDouble()))).clamp(0.0, 6.0);
-              final ln = (-math.log(math.max(1e-5, nRes.probs[tId].toDouble()))).clamp(0.0, 6.0);
-              var nb = wBayes * math.exp(-0.30 * lb);
-              var nn = wNeural * math.exp(-0.30 * ln);
-              final sm = nb + nn;
-              if (sm > 0) {
-                nb /= sm;
-                nn /= sm;
-                wBayes = 0.94 * nb + 0.06 * 0.30;
-                wNeural = 0.94 * nn + 0.06 * 0.70;
+          }
+        } else {
+          if (fastEligible) {
+            finalProbs = fast.pFast;
+            repeatGate = 1.0;
+          } else {
+            final nRes = neural.infer(past, trip.from, trip.time, captureAttention: false);
+            latUs += nRes.latencyMicros;
+            repeatGate = nRes.repeatGate;
+            lastZUserNorm = nRes.zUserNorm;
+            lastZUserHead8 = [for (var k = 0; k < math.min(8, nRes.zUser.length); k++) nRes.zUser[k].toDouble()];
+            zUserNormHistory.add(lastZUserNorm);
+            if (zUserNormHistory.length > 64) zUserNormHistory.removeAt(0);
+
+            if (past.length <= 3) {
+              finalProbs = nRes.probs;
+            } else {
+              finalProbs = Float32List(nRes.probs.length);
+              for (var s = 0; s < finalProbs.length; s++) {
+                finalProbs[s] = wBayes * fast.pFast[s] + wNeural * nRes.probs[s];
+              }
+              // Fixed-Share online expert update (zero backprop!)
+              if (tId != null) {
+                final lb = (-math.log(math.max(1e-5, fast.pFast[tId].toDouble()))).clamp(0.0, 6.0);
+                final ln = (-math.log(math.max(1e-5, nRes.probs[tId].toDouble()))).clamp(0.0, 6.0);
+                var nb = wBayes * math.exp(-0.30 * lb);
+                var nn = wNeural * math.exp(-0.30 * ln);
+                final sm = nb + nn;
+                if (sm > 0) {
+                  nb /= sm;
+                  nn /= sm;
+                  wBayes = 0.94 * nb + 0.06 * 0.30;
+                  wNeural = 0.94 * nn + 0.06 * 0.70;
+                }
               }
             }
           }
-        }
 
-        // Keep drift detection upstream of the residual (same inputs as training).
-        final raw = finalProbs;
-        final contextTimer = Stopwatch()..start();
-        finalProbs = _context(raw, past, trip.from, trip.time);
-        latUs += contextTimer.elapsedMicroseconds;
+          // Keep drift detection upstream of the residual (same inputs as training).
+          raw = finalProbs;
+          final contextTimer = Stopwatch()..start();
+          finalProbs = _context(raw, past, trip.from, trip.time);
+          latUs += contextTimer.elapsedMicroseconds;
+        }
         final topNames = _topNames(finalProbs, limit: 5);
         final v3Hit = topNames.isNotEmpty && topNames.first == trip.to;
         final ruleHit = ruleOrd.isNotEmpty && ruleOrd.first == trip.to;
@@ -400,45 +427,83 @@ class AmieHybridRanker {
     final canFastExit = !historyStale && recent.length >= 6 && fast.fastExitEligible;
     AmieNeuralResult? nRes;
     late Float32List fused;
+    late Float32List raw;
     late AmieComputePath routePath;
     late String routeReason;
     double repeatGate;
-
-    if (canFastExit) {
-      fastExitCount++;
-      fused = fast.pFast;
-      routePath = AmieComputePath.fastExit;
-      routeReason = '后验峰值 ${(fast.maxProb * 100).toStringAsFixed(0)}% ≥ 86% 且熵 ${fast.entropy.toStringAsFixed(2)} ≤ 0.55，快速通道提前退出';
-      repeatGate = 1.0;
-    } else {
-      nRes = neural.infer(recent, originName, nowMs, captureAttention: captureTrace);
-      lastZUserNorm = nRes.zUserNorm;
-      lastZUserHead8 = [for (var k = 0; k < math.min(8, nRes.zUser.length); k++) nRes.zUser[k].toDouble()];
-      repeatGate = nRes.repeatGate;
-      routePath = AmieComputePath.neuralDeep;
-      if (recent.isEmpty) {
-        fused = nRes.probs;
-        routeReason = '零历史冷启动（N=0），路由至 AMIE 415 站图谱探索头';
-      } else if (recent.length <= 3 || historyStale) {
-        fused = nRes.probs;
-        routeReason = historyStale ? '历史变更同步中，使用无状态 AMIE 神经通道即时推理' : '少样本阶段（N=${recent.length} ≤ 3），路由至元训练无梯度 ANP + Repeat–Explore';
-      } else {
-        fused = Float32List(nRes.probs.length);
-        for (var s = 0; s < fused.length; s++) {
-          fused[s] = wBayes * fast.pFast[s] + wNeural * nRes.probs[s];
-        }
-        routeReason = '后验熵 ${fast.entropy.toStringAsFixed(2)} 需深度消歧，路由至 AMIE 神经通道并执行 Fixed-Share 融合';
-      }
-    }
-
-    // Stage 3: Expected-Utility Selective Decision (Active Abstention!)
-    final raw = fused;
-    final contextTimer = Stopwatch()..start();
     final components = captureTrace ? <Float32List>[] : null;
     final transit = captureTrace ? <double>[] : null;
     final phase = captureTrace ? <double>[] : null;
-    fused = _context(raw, recent, originName, nowMs, phaseTrace: phase, transitTrace: transit, components: components);
-    final contextUs = contextTimer.elapsedMicroseconds;
+    int contextUs = 0;
+    Float32List? apexExplore, apexRepeat;
+
+    final apexEngine = neural.weights.apex;
+    final originId = originName == null ? null : neural.nameToId[originName];
+
+    if (apexEngine != null && originId != null) {
+      final contextTimer = Stopwatch()..start();
+      final aRes = apexEngine.predict(
+        recent,
+        originId,
+        nowMs,
+        neural.nameToId,
+        neural.lineMasks,
+        phaseTrace: phase,
+        transitTrace: transit,
+      );
+      contextTimer.stop();
+      contextUs = contextTimer.elapsedMicroseconds;
+      fused = aRes.probs;
+      raw = fast.pFast;
+      apexExplore = aRes.pSpatial;
+      apexRepeat = aRes.pMem;
+      if (components != null) components.addAll([fast.pFast, aRes.probs]);
+      repeatGate = aRes.repeatGate;
+      if (canFastExit) {
+        fastExitCount++;
+        routePath = AmieComputePath.fastExit;
+        routeReason = '后验峰值 ${(fast.maxProb * 100).toStringAsFixed(0)}% ≥ 86% 且熵 ${fast.entropy.toStringAsFixed(2)} ≤ 0.55，Apex 贝叶斯快速路径';
+      } else {
+        routePath = AmieComputePath.neuralDeep;
+        routeReason = recent.isEmpty
+            ? '零历史冷启动（N=0），路由至 AMIE-Apex 四路空间元解码器'
+            : 'AMIE-Apex 周期 BMA + 变点检测 + 竞争 Set-Transformer 统一推理';
+      }
+    } else {
+      if (canFastExit) {
+        fastExitCount++;
+        fused = fast.pFast;
+        routePath = AmieComputePath.fastExit;
+        routeReason = '后验峰值 ${(fast.maxProb * 100).toStringAsFixed(0)}% ≥ 86% 且熵 ${fast.entropy.toStringAsFixed(2)} ≤ 0.55，快速通道提前退出';
+        repeatGate = 1.0;
+      } else {
+        nRes = neural.infer(recent, originName, nowMs, captureAttention: captureTrace);
+        lastZUserNorm = nRes.zUserNorm;
+        lastZUserHead8 = [for (var k = 0; k < math.min(8, nRes.zUser.length); k++) nRes.zUser[k].toDouble()];
+        repeatGate = nRes.repeatGate;
+        routePath = AmieComputePath.neuralDeep;
+        if (recent.isEmpty) {
+          fused = nRes.probs;
+          routeReason = '零历史冷启动（N=0），路由至 AMIE 415 站图谱探索头';
+        } else if (recent.length <= 3 || historyStale) {
+          fused = nRes.probs;
+          routeReason = historyStale ? '历史变更同步中，使用无状态 AMIE 神经通道即时推理' : '少样本阶段（N=${recent.length} ≤ 3），路由至元训练无梯度 ANP + Repeat–Explore';
+        } else {
+          fused = Float32List(nRes.probs.length);
+          for (var s = 0; s < fused.length; s++) {
+            fused[s] = wBayes * fast.pFast[s] + wNeural * nRes.probs[s];
+          }
+          routeReason = '后验熵 ${fast.entropy.toStringAsFixed(2)} 需深度消歧，路由至 AMIE 神经通道并执行 Fixed-Share 融合';
+        }
+      }
+
+      raw = fused;
+      final contextTimer = Stopwatch()..start();
+      fused = _context(raw, recent, originName, nowMs, phaseTrace: phase, transitTrace: transit, components: components);
+      contextUs = contextTimer.elapsedMicroseconds;
+    }
+
+    // Stage 3: Expected-Utility Selective Decision (Active Abstention!)
     final topNames = _topNames(fused, limit: 6);
     final topProb = topNames.isEmpty ? 0.0 : fused[neural.nameToId[topNames.first]!].toDouble();
     final rawUtility = AmieBayesEpisodicEngine.evaluateUtility(calibratedTopProb: topProb, isColdStart: recent.length < 4);
@@ -466,7 +531,7 @@ class AmieHybridRanker {
       routePath = AmieComputePath.abstain;
       fallbackReason = utility.reason;
       finalScores = base;
-      if (originName != null && neural.weights.transit?.stack != null && base.isNotEmpty) {
+      if (originName != null && (neural.weights.transit?.stack != null || apexEngine != null) && base.isNotEmpty) {
         finalScores = _alternatives(base, fused, topNames);
         if (!identical(base, finalScores)) fallbackReason = '${utility.reason}，其余位置按条件概率补充';
       }
@@ -485,8 +550,8 @@ class AmieHybridRanker {
     for (final name in displayOrder) {
       final sid = neural.nameToId[name];
       final pF = sid == null ? 0.0 : fused[sid].toDouble();
-      final pExp = (nRes != null && sid != null) ? nRes.pExplore[sid].toDouble() : 0.0;
-      final pRep = (nRes != null && sid != null) ? nRes.pRepeat[sid].toDouble() : 0.0;
+      final pExp = sid == null ? 0.0 : (apexExplore?[sid] ?? nRes?.pExplore[sid] ?? 0.0).toDouble();
+      final pRep = sid == null ? 0.0 : (apexRepeat?[sid] ?? nRes?.pRepeat[sid] ?? 0.0).toDouble();
       final c = finalScores[name];
       candidates.add(
         CandidateBreakdown(
@@ -525,8 +590,8 @@ class AmieHybridRanker {
               fast.pEpisodic,
               fast.pPrior,
               nRes?.probs,
-              nRes?.pExplore,
-              nRes?.pRepeat,
+              apexExplore ?? nRes?.pExplore,
+              apexRepeat ?? nRes?.pRepeat,
               nRes?.zUser,
               nRes?.states ?? const [],
               phase ?? const [],

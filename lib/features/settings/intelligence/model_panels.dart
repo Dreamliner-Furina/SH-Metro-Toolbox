@@ -528,6 +528,14 @@ class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
     }
 
     return [
+      if (w.apex case final ax?) ...[
+        t('Apex 集合记忆', 'W_MEM', ax.mWx1, ax.mWx1.length ~/ ax.dMem),
+        t('Apex 竞争注意力', 'W_SET', ax.setLayers.first.wset, ax.setLayers.first.wset.length ~/ ax.dMem),
+        t('Apex 空间解码', 'W_GEO', ax.gW1, ax.gW1.length ~/ ax.dGeo1),
+        t('Apex 角色专家', 'W_ROLE', ax.gRoleW, ax.dGeo2),
+        t('Apex EPR 门控', 'W_GATE', ax.gtW1, ax.gtW1.length ~/ ax.dGate),
+        t('Apex 路网节点', 'NODES', ax.nodes, 415),
+      ],
       if (w.transit case final a?) ...[
         if (a.encoder case final e?) t('集合编码', 'W_SET', e, 45),
         if (a.stack case final g?) t('条件融合', 'W_MIX', g, 16),
