@@ -8,7 +8,6 @@ import 'package:sh_metro_toolbox/data/engine/amie_hybrid_ranker.dart';
 import 'package:sh_metro_toolbox/data/engine/local_destination_ranker.dart';
 import 'package:sh_metro_toolbox/data/fleet/fleet_database.dart';
 import 'package:sh_metro_toolbox/data/fleet/fleet_encyclopedia.dart';
-import 'package:sh_metro_toolbox/data/models/models.dart';
 import 'package:sh_metro_toolbox/data/network/metro_network.dart';
 import 'package:sh_metro_toolbox/state/toolbox_controller.dart';
 
@@ -55,14 +54,30 @@ void main() {
 
     final t1 = DateTime.utc(2026, 5, 11, 0, 30).millisecondsSinceEpoch; // Monday 08:30 CST
     final t2 = DateTime.utc(2026, 5, 11, 10, 15).millisecondsSinceEpoch; // Monday 18:15 CST
-    ctl.logPassRide(originName: '人民广场', destName: '张江高科', date: t1, note: '绝密个人备注');
-    ctl.logPassRide(originName: '张江高科', destName: '人民广场', date: t2);
+    ctl.addRideRecord(
+      originName: '人民广场',
+      destName: '张江高科',
+      singleFare: 4,
+      hasBusBefore: false,
+      hasBusAfter: false,
+      busFare: 2.0,
+      dateMillis: t1,
+    );
+    ctl.addRideRecord(
+      originName: '张江高科',
+      destName: '人民广场',
+      singleFare: 4,
+      hasBusBefore: false,
+      hasBusAfter: false,
+      busFare: 2.0,
+      dateMillis: t2,
+    );
 
     final ds = ctl.encodeModelTrainingDataset(includeArchivedPasses: true, anonymizeDates: false);
     expect(ds.tripCount, 2);
     expect(ds.shanghaiTripCount, 2);
     expect(ds.uniqueStations, 2);
-    expect(ds.json.contains('绝密个人备注'), isFalse);
+    expect(ds.json.contains('singleFare'), isFalse);
 
     final doc = jsonDecode(ds.json) as Map<String, dynamic>;
     expect(doc['schema'], 'amie_trip_dataset_v1');

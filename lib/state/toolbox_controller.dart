@@ -1698,8 +1698,8 @@ class ToolboxController extends ChangeNotifier {
           'historySize': amie.historySize,
           'bayesUpdates': amie.bayes.bayesUpdates,
           'driftEvents': amie.bayes.driftEvents,
-          'destHitRate': amie.amieEndVsRule.updates == 0 ? null : double.parse((amie.amieEndVsRule.modelHits / amie.amieEndVsRule.updates).toStringAsFixed(4)),
-          'ruleHitRate': amie.amieEndVsRule.updates == 0 ? null : double.parse((amie.amieEndVsRule.ruleHits / amie.amieEndVsRule.updates).toStringAsFixed(4)),
+          'destHitRate': amie.amieEndVsRule.samples == 0 ? null : double.parse((amie.amieEndVsRule.learnedFirst / amie.amieEndVsRule.samples).toStringAsFixed(4)),
+          'ruleHitRate': amie.amieEndVsRule.samples == 0 ? null : double.parse((amie.amieEndVsRule.ruleFirst / amie.amieEndVsRule.samples).toStringAsFixed(4)),
         },
       'trips': rows,
     };
