@@ -32,6 +32,8 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   bool _advancedOpen = false;
+  bool _appearanceOpen = false;
+  bool _dataOpen = false;
   bool _loadingCities = false;
 
   Future<void> _switchCities(ToolboxController ctl) async {
@@ -61,6 +63,14 @@ class _SettingsPageState extends State<SettingsPage> {
     final prefs = ctl.state.preferences;
     final c = context.c;
     final duration = context.reduceMotion ? Duration.zero : Motion.base;
+    Widget arrow(bool expanded) => AnimatedRotation(
+      turns: expanded ? 0.5 : 0, duration: duration,
+      child: GlyphIcon(G.chevronDown, size: 16, color: c.label2),
+    );
+    Widget disclosure(bool open, Widget Function() build) => AnimatedSize(
+      duration: duration, curve: Motion.standard, alignment: Alignment.topCenter,
+      child: open ? Padding(padding: const EdgeInsets.only(top: 8), child: build()) : const SizedBox(width: double.infinity),
+    );
     final systemReduced = MediaQuery.disableAnimationsOf(context);
     final rides = ctl.state.monthlyRides;
     final info = !prefs.personalized
@@ -90,35 +100,37 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             Preference(
               G.home,
-              '常去地点（家 / 公司 / 学校）',
+              '常去地点',
               () => openSavedPlacesSheet(context),
               subtitle: ctl.state.savedPlaces.isEmpty
-                  ? '设置后提升首页直达与冷启动 AI 预测'
-                  : ctl.state.savedPlaces.take(3).map((p) => '${p.label}·${p.stationName}').join('  '),
+                  ? '选站时优先推荐'
+                  : '已设定 ${ctl.state.savedPlaces.length} 个地点',
               tone: prism.GlyphTone.connection,
             ),
             Preference(
               G.fare,
-              '自动记录行程（实验性）',
+              '自动记账',
               () => pushPage(context, (_) => const AutoRecordPage()),
-              subtitle: prefs.autoRecordEnabled ? '已开启 · ${prefs.autoRecordMode.title}' : '已关闭 · 通知与定位',
+              subtitle: prefs.autoRecordEnabled ? '已开启 · ${prefs.autoRecordMode.title}' : '已关闭 · 点此配置',
               tone: prism.GlyphTone.data,
             ),
             Preference(
               G.info,
               '权限管理',
               () => pushPage(context, (_) => const PermissionsPage()),
-              subtitle: '统一管理定位、通知使用权与离线 AI 状态',
+              subtitle: '定位、通知与离线推荐',
               tone: prism.GlyphTone.system,
             ),
-            Preference(
-              G.repeat,
-              '登记后自动返回',
-              () => ctl.setAutoPopAfterRideLog(!prefs.autoPopAfterRideLog),
-              value: prefs.autoPopAfterRideLog,
-            ),
           ], first: true),
-          const prism.ListHeader(title: '外观', padding: EdgeInsets.fromLTRB(4, 20, 4, 8)),
+          PreferenceGroup('个性化', [
+            Preference(
+              G.gear, '外观与交互',
+              () => setState(() => _appearanceOpen = !_appearanceOpen),
+              subtitle: '${prefs.colorScheme.title} · ${prefs.relayPalette.title}',
+              trailing: arrow(_appearanceOpen),
+            ),
+          ]),
+          disclosure(_appearanceOpen, () => Column(children: [
           SettingsSurface(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -157,7 +169,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
-          PreferenceGroup('交互与偏好', [
+          PreferenceGroup('交互', [
             Preference(G.dot, '触感反馈', () => ctl.setHapticEnabled(!prefs.hapticEnabled), value: prefs.hapticEnabled),
             Preference(
               G.expand,
@@ -167,26 +179,23 @@ class _SettingsPageState extends State<SettingsPage> {
               value: prefs.reduceMotion,
             ),
             Preference(
+              G.repeat,
+              '登记后自动返回',
+              () => ctl.setAutoPopAfterRideLog(!prefs.autoPopAfterRideLog),
+              value: prefs.autoPopAfterRideLog,
+            ),
+          ]),
+          ])),
+          PreferenceGroup('出行偏好', [
+            Preference(
               G.home,
               '首页与月度估算',
               () => setState(() => _advancedOpen = !_advancedOpen),
               subtitle: '${prefs.trainLivery.title} · 每月 $rides 次',
-              trailing: AnimatedRotation(
-                turns: _advancedOpen ? 0.5 : 0,
-                duration: duration,
-                child: GlyphIcon(G.chevronDown, size: 16, color: c.label2),
-              ),
+              trailing: arrow(_advancedOpen),
             ),
           ]),
-          AnimatedSize(
-            duration: duration,
-            curve: Motion.standard,
-            alignment: Alignment.topCenter,
-            child: !_advancedOpen
-                ? const SizedBox(width: double.infinity)
-                : Padding(
-                    padding: const EdgeInsets.only(top: 8),
-                    child: SettingsSurface(
+          disclosure(_advancedOpen, () => SettingsSurface(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
@@ -218,8 +227,13 @@ class _SettingsPageState extends State<SettingsPage> {
                         ],
                       ),
                     ),
-                  ),
           ),
+          PreferenceGroup('更多', [
+            Preference(G.info, '票价与次卡规则', () => pushPage(context, (_) => const PolicyPage()), tone: prism.GlyphTone.system),
+            Preference(G.sync, '数据与实验功能', () => setState(() => _dataOpen = !_dataOpen),
+              subtitle: '备份、导出、多城市与重置', trailing: arrow(_dataOpen)),
+          ]),
+          disclosure(_dataOpen, () => Column(children: [
           PreferenceGroup('实验功能', [
             Preference(
               G.map,
@@ -235,7 +249,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   : '跨城识站与车辆打卡。关闭后保留外地记录。',
             ),
           ]),
-          PreferenceGroup('数据与规则', [
+          PreferenceGroup('数据管理', [
             Preference(
               G.sync,
               '本机备份与跨设备同步',
@@ -243,12 +257,12 @@ class _SettingsPageState extends State<SettingsPage> {
               subtitle: '手动导入或导出 JSON 文件',
               tone: prism.GlyphTone.data,
             ),
-            Preference(G.info, '票价与次卡规则', () => pushPage(context, (_) => const PolicyPage()), tone: prism.GlyphTone.system),
           ]),
           PreferenceGroup('重置', [Preference(G.trash, '清除全部数据', () => _clear(ctl), danger: true, tone: prism.GlyphTone.system)]),
+          ])),
           const SizedBox(height: Gap.x6),
           Text(
-            '申通工具箱',
+            '申通工具箱  ·  2.9.0',
             textAlign: TextAlign.center,
             style: AppText.footnote.copyWith(color: c.label3),
           ),

@@ -140,7 +140,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
               ),
               const SizedBox(height: Gap.x2),
               Text(
-                prefs.autoRecordMode == AutoRecordMode.auto ? '完整起讫站直接入账并点亮路网（支持撤销），缺站名自动降级待确认。' : '捕获行程先汇总到首页待确认卡，点一下再入账。',
+                prefs.autoRecordMode == AutoRecordMode.auto ? '明确的进出站记录自动入账，可撤销。缺站名、定位推测或外部链接需在首页确认。' : '捕获行程先汇总到首页待确认卡，点一下再入账。',
                 style: AppText.footnote.copyWith(color: c.label2, height: 1.4),
               ),
               const SizedBox(height: Gap.x2),
@@ -321,7 +321,7 @@ class _AutoRecordPageState extends State<AutoRecordPage> with WidgetsBindingObse
                 Text(
                   '1. 打开「快捷指令」→「自动化」→「+」→「交易」，仅勾选你的交通卡并设为「立即运行」。\n'
                   '2. 新建空白自动化 → 可选先加「获取当前位置」→ 再搜索动作「记录轨交/公交行程」（原生 AppIntent），绑定交易金额、商户与经纬度。\n'
-                  '3. 刷卡瞬间后台静默写入本地队列；缺站名时自动按同票价推荐历史常用路线。',
+                  '3. 触发后先在本机排队，下次打开应用时入账。可单独传入进站或出站车站。只有金额时请在首页补全。',
                   style: AppText.footnote.copyWith(color: c.label2, height: 1.55),
                 ),
                 const SizedBox(height: Gap.x3),

@@ -975,7 +975,7 @@ class _PanelEntranceState extends State<PanelEntrance> with SingleTickerProvider
         animation: _c,
         builder: (_, child) {
           final v = _c.value;
-          if (v >= .999 && !_c.isAnimating) return child!;
+          // Keep the wrapper tree stable so descendants retain their controllers.
           return Opacity(
             opacity: (v / .6).clamp(0.0, 1.0),
             child: Transform.translate(

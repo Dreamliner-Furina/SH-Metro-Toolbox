@@ -120,7 +120,7 @@ class CommuteMentalModel {
     final all = <PassRideRecord>[];
     void collect(Iterable<PassRideRecord> list) {
       for (final r in list) {
-        if (r.date <= data.preferences.learnAfter || r.syntheticReturn || r.cityId != 'SH') continue;
+        if (r.date > now || r.date <= data.preferences.learnAfter || r.syntheticReturn || r.cityId != 'SH') continue;
         if (r.originName == r.destName || net.stationID(r.originName) == null || net.stationID(r.destName) == null) continue;
         final k = '${r.date}|${r.originName}|${r.destName}';
         if (seen.add(k)) all.add(r);
@@ -131,7 +131,7 @@ class CommuteMentalModel {
     for (final p in data.archivedPasses) {
       collect(p.rideLogs);
     }
-    if (all.isEmpty) return data.longTermMemory;
+    if (all.isEmpty) return const LongTermMobilityMemory();
 
     final od = <String, double>{};
     final slots = <String, Map<String, double>>{};
@@ -211,7 +211,7 @@ class CommuteMentalModel {
     }
 
     final recent = history(data, network, cityId, nowMs);
-    final ltMem = data.longTermMemory;
+    final ltMem = (data.longTermMemory.lastUpdatedAt ?? 0) > nowMs ? const LongTermMobilityMemory() : data.longTermMemory;
     Scores historic;
     if (cityId == 'SH' && amieRanker != null && data.preferences.personalized) {
       final out = amieRanker.predictWithObservation(

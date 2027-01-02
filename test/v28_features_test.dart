@@ -233,8 +233,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Home shows first-use guide card explaining AI is ON & permissions/auto-record are user opt-in
-    await tester.scrollUntilVisible(find.text('欢迎使用 · 权限与 AI 说明'), 220, scrollable: find.byType(Scrollable).first);
-    expect(find.text('欢迎使用 · 权限与 AI 说明'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('按需开启自动记录'), 220, scrollable: find.byType(Scrollable).first);
+    expect(find.text('按需开启自动记录'), findsOneWidget);
     await tester.tap(find.text('前往权限管理'));
     await tester.pumpAndSettle();
 
@@ -250,7 +250,7 @@ void main() {
     await tester.tap(find.text('知道了'));
     await tester.pumpAndSettle();
     expect(ctl.state.preferences.onboardingHintDismissed, isTrue);
-    expect(find.text('欢迎使用 · 权限与 AI 说明'), findsNothing);
+    expect(find.text('按需开启自动记录'), findsNothing);
   });
 
   test('Saved places (home/work/school), persistent long-term memory & explicit station semantic search integrate with predictions', () {

@@ -70,6 +70,15 @@ class _StationPickerState extends State<_StationPicker> {
   }
 
   int? _line;
+  StationSemanticKind? _intent;
+  static const _purposes = {
+    StationSemanticKind.hub: '赶车',
+    StationSemanticKind.commercial: '逛街',
+    StationSemanticKind.tourism: '游玩',
+    StationSemanticKind.medical: '就医',
+    StationSemanticKind.university: '去高校',
+    StationSemanticKind.exhibition: '看展',
+  };
 
   late final _preferred = _suggestions();
   late final _generation = ToolboxScope.read(context).session.generation;
@@ -81,7 +90,7 @@ class _StationPickerState extends State<_StationPicker> {
     _submitted = true;
     final ctl = ToolboxScope.read(context);
     if (ctl.learningEnabled && ctl.session.generation == _generation && widget.purpose != PickContext.via && name != widget.current) {
-      ctl.session.select(_key, name, _preferred.keys.toList(), filtered: _q.trim().isNotEmpty || _line != null);
+      ctl.session.select(_key, name, _preferred.keys.toList(), filtered: _q.trim().isNotEmpty || _line != null || _intent != null);
       if (widget.purpose == PickContext.fare) {
         ctl.observe(widget.isOrigin ? Interaction.origin : Interaction.destination);
       }
@@ -179,6 +188,11 @@ class _StationPickerState extends State<_StationPicker> {
       results.removeWhere((s) => smartTagByName.containsKey(s.name));
       results.insertAll(0, preferred);
     }
+    // Explicit intent stays in this picker only. Filter the complete network,
+    // preserving personal ordering inside the matching station set.
+    if (_intent case final kind?) {
+      results.removeWhere((s) => ShanghaiStationSemantics.of(s.name)?.hasKind(kind) != true);
+    }
     return SheetBody(
       title: widget.title,
       child: SizedBox(
@@ -202,6 +216,19 @@ class _StationPickerState extends State<_StationPicker> {
               selected: {?_line},
               onTap: (id) => _change(() => _line = _line == id ? null : id),
             ),
+            if (!widget.isOrigin && widget.origin != null && widget.purpose == PickContext.fare &&
+                (_intent != null || (_q.isEmpty && MediaQuery.viewInsetsOf(context).bottom == 0)))
+              SizedBox(height: Gap.hit, child: ListView(
+                scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: Gap.page),
+                children: [
+                  for (final e in _purposes.entries)
+                    Padding(padding: const EdgeInsets.only(right: Gap.x2), child: Center(child: PillButton(
+                      label: _intent == e.key ? '${e.value} ×' : e.value,
+                      tone: _intent == e.key ? ButtonTone.primary : ButtonTone.secondary,
+                      onTap: () => _change(() => _intent = _intent == e.key ? null : e.key),
+                    ))),
+                ],
+              )),
             Expanded(
               child: results.isEmpty
                   ? Center(
@@ -210,7 +237,9 @@ class _StationPickerState extends State<_StationPicker> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Text('没有匹配的车站', style: AppText.body.copyWith(color: c.label)),
-                            if (_line != null)
+                            if (_intent != null)
+                              PillButton(label: '清除出行目的', onTap: () => _change(() => _intent = null))
+                            else if (_line != null)
                               PillButton(label: '搜索全部线路', onTap: () => _change(() => _line = null))
                             else
                               Text('试试站名或拼音首字母', style: AppText.footnote.copyWith(color: c.label2)),

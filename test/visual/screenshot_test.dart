@@ -90,6 +90,14 @@ void main() {
             await tester.pump(const Duration(milliseconds: 80));
           }
         }
+        if (i == 2) {
+          await tester.ensureVisible(find.text('路网图'));
+          await tester.tap(find.text('路网图'));
+          for (var k=0;k<20;k++) { await tester.pump(const Duration(milliseconds:80)); }
+          await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/network_${dark ? 'dark' : 'light'}.png'));
+          await tester.tap(find.text('线路打卡'));
+          for (var k=0;k<18;k++) { await tester.pump(const Duration(milliseconds:80)); }
+        }
         if (i == 3) {
           final images = tester.widgetList<Image>(find.byType(Image)).toList();
           final context = tester.element(find.byType(ToolboxApp));
@@ -122,6 +130,14 @@ void main() {
         }
         await tester.pump(const Duration(milliseconds: 450));
         await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/${name}_${dark ? 'dark' : 'light'}.png'));
+        if (name == 'settings') {
+          final dialog = confirmRemoval(tester.element(find.byType(SettingsPage)), '清除全部本机数据', message:'将清空所有城市的次卡、行程、留存卡、路网与车辆打卡。外观偏好会保留。建议先导出备份。');
+          await tester.pumpAndSettle();
+          await expectLater(find.byType(ToolboxApp), matchesGoldenFile('goldens/confirm_${dark ? 'dark' : 'light'}.png'));
+          await tester.tap(find.text('取消'));
+          await tester.pumpAndSettle();
+          expect(await dialog, isFalse);
+        }
         Navigator.of(tester.element(find.byType(page.runtimeType))).pop();
         await tester.pumpAndSettle();
       }

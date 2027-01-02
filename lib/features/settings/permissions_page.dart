@@ -282,7 +282,7 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
                   title: '快捷指令交易自动化',
                   badge: prefs.autoRecordEnabled ? '待快捷指令触发' : '未开启',
                   badgeColor: prefs.autoRecordEnabled ? c.accentText : c.label3,
-                  description: '在 iPhone「快捷指令」中绑定 Apple Pay 交通卡刷卡触发，通过本机 AppIntents / shmetro:// 静默入账。',
+                  description: '在 iPhone「快捷指令」中绑定 Apple Pay 交通卡刷卡触发，使用原生动作记录，外部链接需在首页确认。',
                 ),
                 const SizedBox(height: Gap.x2),
                 Row(

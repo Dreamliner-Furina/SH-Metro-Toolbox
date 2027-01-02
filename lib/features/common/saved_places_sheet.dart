@@ -1,5 +1,5 @@
 // 常去地点管理弹窗：支持设定「家」「公司」「学校」及任意自定义常去车站。
-// 设定后自动联动首页 1 键直达、选站置顶标签与 AMIE-Apex 冷启动时空预测。
+// 设定后自动联动选站置顶标签与 AMIE-Apex 冷启动时空预测。
 
 import 'package:flutter/widgets.dart';
 
@@ -80,7 +80,7 @@ class _SavedPlacesSheetState extends State<_SavedPlacesSheet> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '设定常去地点后，首页可 1 键直达，AMIE 端侧模型也会结合早晚高峰与节假日为您优先预测通勤/回家路线。',
+              '常去地点只在本机保存。选站时会结合出发站和时段推荐，可随时修改或移除。',
               style: AppText.footnote.copyWith(color: c.label2, height: 1.45),
             ),
             const SizedBox(height: Gap.x3),

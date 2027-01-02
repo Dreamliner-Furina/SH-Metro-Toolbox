@@ -13,6 +13,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'amie_engine.dart';
+import 'intent_calibration.dart';
 import 'amie_fast_path.dart';
 import 'local_destination_ranker.dart';
 import 'neural_telemetry.dart';
@@ -25,6 +26,7 @@ class AmieHybridRanker {
   final AmieBayesEpisodicEngine bayes;
   final Map<String, int> lineMaskMap;
 
+  final _intent = IntentCalibration();
   final List<Trip> _past = [];
   int historySize = 0;
   int lastAdaptMicros = 0;
@@ -99,6 +101,7 @@ class AmieHybridRanker {
       ..cumulativeUtility = cumulativeUtility
       ..lastZUserNorm = lastZUserNorm
       ..lastZUserHead8 = lastZUserHead8;
+    copy._intent.restore(_intent);
     copy._onlineOdBias.addAll(_onlineOdBias);
     copy._past.addAll(_past);
     copy.zUserNormHistory.addAll(zUserNormHistory);
@@ -333,9 +336,13 @@ class AmieHybridRanker {
         if (apexEngine != null && fromId != null) {
           final apexTimer = Stopwatch()..start();
           final aRes = apexEngine.predict(past, fromId, trip.time, neural.nameToId, neural.lineMasks);
+          finalProbs = onlineRsiActive ? _applyOnlineRsi(aRes.probs, fast.pFast, fromId) : aRes.probs;
+          final visited = <String>{for(final t in past) ...[t.from,t.to]};
+          final estimate = _calibrate(finalProbs, past, fromId, trip.time, visited);
+          finalProbs = estimate.probabilities;
           apexTimer.stop();
           latUs += apexTimer.elapsedMicroseconds;
-          finalProbs = onlineRsiActive ? _applyOnlineRsi(aRes.probs, fast.pFast, fromId) : aRes.probs;
+          if (tId != null) _intent.observe(estimate, !visited.contains(trip.to));
           raw = aRes.probs;
           repeatGate = aRes.repeatGate;
           if (past.length >= 6 && tId != null) {
@@ -469,6 +476,15 @@ class AmieHybridRanker {
     return [for (final i in ord) neural.stationNames[ids[i]]];
   }
 
+  IntentEstimate _calibrate(Float32List prior, List<Trip> history, int origin, int now, Set<String> visited,
+      {bool stale = false, Map<String, double> affinity = const {}}) {
+    final semantic = ShanghaiStationSemantics.modulateExploration(
+      probs: prior, stationNames: neural.stationNames, originId: origin, nowMs: now, visitedStations: visited,
+      isColdStart: history.length < 4, longTermKindAffinity: affinity);
+    return _intent.estimate(prior: semantic, names: neural.stationNames, masks: neural.lineMasks,
+      origin: origin, history: history, visited: visited, now: now, useOffsets: !stale);
+  }
+
   /// Dynamic-routed observable prediction for both UI recommendation and AMIE Observatory.
   ({Scores scores, PredictionObservation observation}) predictWithObservation(
     List<Trip> recent,
@@ -599,6 +615,7 @@ class AmieHybridRanker {
     final phase = captureTrace ? <double>[] : null;
     int contextUs = 0;
     Float32List? apexExplore, apexRepeat;
+    IntentEstimate? intent;
 
     final apexEngine = neural.weights.apex;
     final originId = originName == null ? null : neural.nameToId[originName];
@@ -616,18 +633,11 @@ class AmieHybridRanker {
       );
       final useRsi = !historyStale && onlineRsiActive;
       final baseFused = useRsi ? _applyOnlineRsi(aRes.probs, fast.pFast, originId) : aRes.probs;
-      fused = ShanghaiStationSemantics.modulateExploration(
-        probs: baseFused,
-        stationNames: neural.stationNames,
-        originId: originId,
-        nowMs: nowMs,
-        visitedStations: visited,
-        isColdStart: recent.length < 4,
-        longTermKindAffinity: longTermKindAffinity,
-      );
+      intent = _calibrate(baseFused, recent, originId, nowMs, visited, stale: historyStale, affinity: longTermKindAffinity);
+      fused = intent.probabilities;
       contextTimer.stop();
       contextUs = contextTimer.elapsedMicroseconds;
-      raw = fast.pFast;
+      raw = aRes.probs;
       apexExplore = aRes.pSpatial;
       apexRepeat = aRes.pMem;
       if (components != null) components.addAll([fast.pFast, fused]);
@@ -713,6 +723,33 @@ class AmieHybridRanker {
       }
     } else {
       finalScores = _mergeIntoScores(base, fused, repeatGate, isColdStart: recent.length < 12);
+    }
+
+    if (intent != null) {
+      routeReason += ' · 同时段 ${intent.support} 天 · 新站概率 ${(intent.novelMass*100).toStringAsFixed(1)}%';
+      final shifted = intent.shifted;
+      if (shifted != null && !historyStale && routePath != AmieComputePath.ruleFallback && !utility.abstained &&
+          topNames.firstOrNull == shifted && !base.values.any((e)=>e.priority >= 100)) {
+        final peak = finalScores.values.fold<double>(0, (v,c)=>math.max(v,c.score));
+        finalScores[shifted] = (score: peak + .01, reason:'近期通勤变化',priority:89);
+      }
+      // Keep an exploration slot when the binary posterior supports novelty
+      // but the mass is split across hundreds of individual stations.
+      if (intent.novelMass >= .12 && routePath != AmieComputePath.ruleFallback) {
+        final order = stationOrder(finalScores);
+        final freeSlots = math.max(0, 5-order.length);
+        final reserve = intent.novelMass > .55 && !order.take(5).any((s)=>!visited.contains(s));
+        final slots = math.max(freeSlots, reserve ? 1 : 0);
+        if (slots>0) {
+          final pool = _topNames(fused, limit: math.min(fused.length, visited.length+10));
+          var score = order.isEmpty ? 3.5 : freeSlots>0 ? math.min(3.5,finalScores[order.last]!.score*.95)
+            : math.min(finalScores[order[4]]!.score + .001, finalScores[order.first]!.score*.95);
+          for (final name in pool.where((s)=>!visited.contains(s) && !finalScores.containsKey(s)).take(slots)) {
+            finalScores[name] = (score: score, reason:'新站候选',priority:36);
+            score *= .88;
+          }
+        }
+      }
     }
 
     // Build full real CandidateBreakdown for AMIE Observatory
@@ -905,6 +942,7 @@ class AmieHybridRanker {
     'deployParams': neural.weights.totalParams,
     'gradientBackpropParams': 0,
     'adaptationMode': 'Zero-Gradient (Hierarchical Bayesian + Episodic + ANP + Self-Guarded Online RSI)',
+    'noveltyLogOdds': _intent.offsets,
     'onlineRsi': {
       'active': onlineRsiActive,
       'steps': onlineRsiSteps,

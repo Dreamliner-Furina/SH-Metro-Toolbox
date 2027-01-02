@@ -33,13 +33,16 @@ class MainActivity : FlutterActivity() {
         val data = intent?.data ?: return
         val scheme = if (packageName.endsWith(".transit")) "shmetro-transit" else "shmetro"
         if (data.scheme != scheme || data.host != "auto-log") return
+        val cfg = AutoCaptureStore.readConfig(applicationContext)
+        if (!cfg.enabled) return
         val parts = mutableListOf<String>()
         data.getQueryParameter("origin")?.takeIf { it.isNotBlank() }?.let { parts.add("进站：$it") }
         data.getQueryParameter("dest")?.takeIf { it.isNotBlank() }?.let { parts.add("出站：$it") }
         data.getQueryParameter("text")?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
         data.getQueryParameter("amount")?.takeIf { it.isNotBlank() }?.let { parts.add("扣款 ¥$it") }
         if (parts.isNotEmpty()) {
-            val loc = LowDrainLocationHelper.bestLastKnown(applicationContext)
+            if (parts.size == 1 && data.getQueryParameter("amount") != null) parts.add(0, "地铁")
+            val loc = if (cfg.locationAssist) LowDrainLocationHelper.bestLastKnown(applicationContext) else null
             AutoCaptureStore.appendCaptured(
                 context = applicationContext,
                 timestamp = System.currentTimeMillis(),

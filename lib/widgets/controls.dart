@@ -933,6 +933,7 @@ class _SlideToConfirmState extends State<SlideToConfirm> with SingleTickerProvid
 
   void _snapBack() {
     _halfHaptic = false;
+    if (context.reduceMotion) { _pos.value = 0; return; }
     _pos.animateWith(SpringSimulation(Motion.snappy, _pos.value, 0, 0));
   }
 
@@ -940,6 +941,7 @@ class _SlideToConfirmState extends State<SlideToConfirm> with SingleTickerProvid
     if (_confirmed) return;
     _confirmed = true;
     Haptic.confirm();
+    if (context.reduceMotion) { widget.onConfirmed(); return; }
     _pos.animateWith(SpringSimulation(Motion.snappy, _pos.value, 1, 0));
     Future<void>.delayed(const Duration(milliseconds: 140), () {
       if (mounted) widget.onConfirmed();
@@ -949,9 +951,9 @@ class _SlideToConfirmState extends State<SlideToConfirm> with SingleTickerProvid
   @override
   Widget build(BuildContext context) {
     final c = context.c;
-    if (context.reduceMotion) {
+    if (MediaQuery.accessibleNavigationOf(context)) {
       return MorphButton(
-        label: widget.label,
+        label: widget.label.replaceFirst('滑动', ''),
         glyph: widget.glyph,
         tone: ButtonTone.danger,
         onPressed: () {
@@ -992,8 +994,7 @@ class _SlideToConfirmState extends State<SlideToConfirm> with SingleTickerProvid
             },
             onHorizontalDragEnd: (d) {
               if (_confirmed) return;
-              final vx = d.primaryVelocity ?? 0;
-              if (_pos.value >= 0.82 || (_pos.value >= 0.58 && vx > 420)) {
+              if (_pos.value >= 0.82) {
                 _complete();
               } else {
                 _snapBack();
@@ -1029,20 +1030,20 @@ class _SlideToConfirmState extends State<SlideToConfirm> with SingleTickerProvid
                         Opacity(
                           opacity: (1 - t * 1.45).clamp(0.0, 1.0),
                           child: Padding(
-                            padding: const EdgeInsets.only(left: thumb * 0.65),
+                            padding: const EdgeInsets.only(left: thumb + 6, right: 12),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(widget.label, style: AppText.bodyStrong.copyWith(color: c.danger)),
+                                Flexible(child: FittedBox(fit: BoxFit.scaleDown, child: Text(widget.label, style: AppText.bodyStrong.copyWith(color: c.danger)))),
                                 const SizedBox(width: 6),
                                 GlyphIcon(G.arrowRight, size: 16, color: c.danger.withValues(alpha: 0.72)),
                               ],
                             ),
                           ),
                         ),
-                        if (t > 0.75)
+                        if (t >= 0.82)
                           Opacity(
-                            opacity: ((t - 0.75) / 0.25).clamp(0.0, 1.0),
+                            opacity: 1,
                             child: Text('松手确认', style: AppText.bodyStrong.copyWith(color: onLineColor(c.danger))),
                           ),
                         Positioned(

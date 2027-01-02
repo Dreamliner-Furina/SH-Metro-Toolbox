@@ -1,0 +1,31 @@
+name: Verify UI
+on:
+  push:
+    branches: ['dev/intent-290']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+        id: analyze
+      - run: flutter test --reporter expanded
+        if: always()
+      - name: Render UI
+        if: always()
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+          CJK_FONT=/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc SCREENSHOTS=1 flutter test test/visual/screenshot_test.dart --update-goldens --reporter expanded
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-review
+          path: test/visual/goldens/*.png

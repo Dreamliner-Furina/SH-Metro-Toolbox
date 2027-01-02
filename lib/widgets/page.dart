@@ -6,7 +6,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
-import 'package:prism_ui/prism_ui.dart' show CardPageRoute, showSheet;
+import 'package:prism_ui/prism_ui.dart' show CardPageRoute, showSheet, showFloatingDialog, AlertDialog;
 
 import '../design/glyphs.dart';
 import '../design/tokens.dart';
@@ -25,6 +25,7 @@ class AppPage extends StatefulWidget {
     this.header,
     this.floatingBottom,
     this.revealKey,
+    this.retainPanels = false,
     this.maxWidth = LayoutToken.maxPage,
   });
 
@@ -37,6 +38,7 @@ class AppPage extends StatefulWidget {
   final Widget? header; // 标题下方的固定区域（如线路选择条）
   final Widget? floatingBottom; // 悬浮于底栏上方的操作条（如批量打卡状态条）
   final Object? revealKey;
+  final bool retainPanels;
   final double maxWidth;
 
   @override
@@ -49,7 +51,9 @@ class _AppPageState extends State<AppPage> {
   bool _entering = true;
 
   // Recycled slivers should be visible immediately when scrolling back.
-  Widget _item(int i) => Entrance(index: _entering ? i : 5, child: widget.children[i]);
+  Widget _item(int i) => widget.retainPanels
+    ? _RetainedPanel(child: widget.children[i])
+    : Entrance(index: _entering ? i : 5, child: widget.children[i]);
 
   @override
   void initState() {
@@ -221,6 +225,25 @@ class _AppPageState extends State<AppPage> {
   }
 }
 
+// Keep only mounted panels in the current tab. Their animations and baked
+// images survive sliver recycling, and are released on tab change or pop.
+class _RetainedPanel extends StatefulWidget {
+  const _RetainedPanel({required this.child});
+  final Widget child;
+  @override
+  State<_RetainedPanel> createState() => _RetainedPanelState();
+}
+
+class _RetainedPanelState extends State<_RetainedPanel> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
+  }
+}
+
 /// 子页面推入：prism 的卡片路由（iOS 式视差推入 + 边缘手势返回）。
 Future<T?> pushPage<T>(BuildContext context, WidgetBuilder builder) {
   final toaster = Toaster.maybeOf(context);
@@ -273,120 +296,37 @@ Future<T?> openSheet<T>(BuildContext context, WidgetBuilder builder) {
 Future<bool> confirmRemoval(BuildContext context, String action, {String? message, String confirmLabel = '滑动确认清除'}) async {
   final toaster = Toaster.maybeOf(context);
   toaster?.pushOverlay(isModal: true);
-  final reduce = context.reduceMotion;
-  final result = await showGeneralDialog<bool>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: '关闭',
-    barrierColor: const Color(0x73000000),
-    transitionDuration: reduce ? Duration.zero : const Duration(milliseconds: 260),
-    transitionBuilder: (ctx, anim, _, child) {
-      if (reduce) return child;
-      final curved = CurvedAnimation(parent: anim, curve: Motion.emphasized, reverseCurve: Motion.exit);
-      return FadeTransition(
-        opacity: curved,
-        child: SlideTransition(
-          position: Tween<Offset>(begin: const Offset(0, 0.14), end: Offset.zero).animate(curved),
-          child: child,
-        ),
-      );
-    },
-    pageBuilder: (ctx, _, _) {
-      final c = ctx.c;
-      return SafeArea(
-        child: Align(
-          alignment: Alignment.bottomCenter,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(Gap.x3, Gap.x4, Gap.x3, Gap.x3),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: c.elev1,
-                  shape: squircle(Radii.sheet) as OutlinedBorder,
-                  shadows: [
-                    BoxShadow(
-                      color: c.isDark ? const Color(0x77000000) : const Color(0x220E2238),
-                      blurRadius: 28,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: ClipRSuperellipse(
-                  borderRadius: BorderRadius.circular(Radii.sheet),
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(Gap.x5, Gap.x4, Gap.x4, Gap.x4),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Container(
-                              width: 34,
-                              height: 34,
-                              decoration: ShapeDecoration(
-                                color: c.danger.withValues(alpha: c.isDark ? 0.20 : 0.11),
-                                shape: squircle(11) as OutlinedBorder,
-                              ),
-                              child: Center(child: GlyphIcon(G.trash, size: 18, color: c.danger)),
-                            ),
-                            const SizedBox(width: Gap.x3),
-                            Expanded(
-                              child: Text(
-                                '$action？',
-                                style: AppText.headline.copyWith(color: c.label),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            Pressable(
-                              onTap: () => Navigator.of(ctx).pop(false),
-                              semanticLabel: '关闭',
-                              child: SizedBox.square(
-                                dimension: Gap.hit,
-                                child: Center(
-                                  child: Container(
-                                    width: 30,
-                                    height: 30,
-                                    decoration: BoxDecoration(color: c.elev2, shape: BoxShape.circle),
-                                    child: Center(child: GlyphIcon(G.close, size: 14, color: c.label2)),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (message != null && message.isNotEmpty) ...[
-                          const SizedBox(height: Gap.x1),
-                          Padding(
-                            padding: const EdgeInsets.only(right: Gap.x2),
-                            child: Text(message, style: AppText.footnote.copyWith(color: c.label2, height: 1.45)),
-                          ),
-                        ],
-                        const SizedBox(height: Gap.x4),
-                        SlideToConfirm(label: confirmLabel, onConfirmed: () => Navigator.of(ctx).pop(true)),
-                        const SizedBox(height: Gap.x2),
-                        MorphButton(
-                          label: '取消',
-                          tone: ButtonTone.secondary,
-                          onPressed: () {
-                            Navigator.of(ctx).pop(false);
-                            return false;
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-    },
-  ).whenComplete(() => toaster?.popOverlay(isModal: true));
+  final alert = Builder(builder: (ctx) {
+    final c = ctx.c;
+    void finish(bool confirmed) {
+      if (ModalRoute.of(ctx)?.isCurrent == true) Navigator.of(ctx).pop(confirmed);
+    }
+    return AlertDialog(
+      title: '$action？',
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+      child: SizedBox(
+        width: 300,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (message != null && message.isNotEmpty)
+            Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 18),
+              child: Text(message, style: AppText.footnote.copyWith(color: c.label2, height: 1.45))),
+          SlideToConfirm(label: confirmLabel, onConfirmed: () => finish(true)),
+          const SizedBox(height: Gap.x2),
+          MorphButton(label: '取消', tone: ButtonTone.secondary, onPressed: () {
+            finish(false);
+            return false;
+          }),
+        ]),
+      ),
+    );
+  });
+  final result = await (context.reduceMotion
+      ? showGeneralDialog<bool>(
+          context: context, barrierDismissible: true, barrierLabel: '取消',
+          barrierColor: const Color(0x66000000), transitionDuration: Duration.zero,
+          pageBuilder: (_, _, _) => SafeArea(child: alert))
+      : showFloatingDialog<bool>(context: context, child: alert)
+    ).whenComplete(() => toaster?.popOverlay(isModal: true));
   return result ?? false;
 }
 

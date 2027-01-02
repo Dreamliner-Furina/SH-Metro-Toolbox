@@ -15,8 +15,7 @@ import android.service.notification.StatusBarNotification
  */
 class MetroNotificationListener : NotificationListenerService() {
 
-    private var lastSignature: String = ""
-    private var lastSignatureAt: Long = 0L
+    private val recentlySeen = LinkedHashMap<String, Long>()
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
@@ -38,37 +37,42 @@ class MetroNotificationListener : NotificationListenerService() {
 
         val isDedicated = pkg in DEDICATED_TRANSIT_PACKAGES
         val isGeneralPay = pkg in GENERAL_PAYMENT_PACKAGES
-        if (!isDedicated && !isGeneralPay && pkg in IGNORED_CHAT_OR_BROWSER_PACKAGES) return
+        if (!isDedicated && !isGeneralPay) return
 
         val notification = sbn.notification ?: return
-        val combinedText = extractAllText(notification)
+        if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        val combinedText = runCatching { extractAllText(notification) }.getOrNull() ?: return
         if (combinedText.isBlank()) return
 
-        val matches = when {
-            isDedicated -> DEDICATED_TRANSIT_REGEX.containsMatchIn(combinedText)
-            isGeneralPay -> GENERAL_PAY_TRANSIT_REGEX.containsMatchIn(combinedText) && PAYMENT_OR_RIDE_REGEX.containsMatchIn(combinedText)
-            else -> STRONG_FALLBACK_REGEX.containsMatchIn(combinedText)
-        }
-        if (!matches) return
+        // A payment alone (or a chat mentioning a station) is insufficient.
+        if (!PAYMENT_OR_RIDE_REGEX.containsMatchIn(combinedText)) return
+        if (isGeneralPay || pkg == "com.android.systemui") {
+            if (!GENERAL_PAY_TRANSIT_REGEX.containsMatchIn(combinedText)) return
+        } else if (!DEDICATED_TRANSIT_REGEX.containsMatchIn(combinedText)) return
 
         val now = System.currentTimeMillis()
-        val sig = "$pkg|${combinedText.take(180)}"
-        if (sig == lastSignature && now - lastSignatureAt < 20_000L) return
-        lastSignature = sig
-        lastSignatureAt = now
+        val sig = "$pkg|$combinedText"
+        val elapsed = android.os.SystemClock.elapsedRealtime()
+        recentlySeen.entries.removeAll { elapsed - it.value > 30_000L }
+        if (recentlySeen.containsKey(sig)) return
+        if (recentlySeen.size >= 32) recentlySeen.remove(recentlySeen.keys.first())
+        recentlySeen[sig] = elapsed
 
         val ts = if (sbn.postTime > 0L) sbn.postTime else now
         val shouldAttachLocation = cfg.locationAssist && LowDrainLocationHelper.hasForegroundPermission(applicationContext)
         if (shouldAttachLocation) {
             LowDrainLocationHelper.fetchQuickFix(applicationContext, allowFreshNetwork = true, timeoutMs = 3000L) { loc ->
+                val latest = AutoCaptureStore.readConfig(applicationContext)
+                if (!latest.enabled) return@fetchQuickFix
+                val fix = loc?.takeIf { latest.locationAssist }
                 AutoCaptureStore.appendCaptured(
                     context = applicationContext,
                     timestamp = ts,
                     pkg = pkg,
                     text = combinedText,
-                    lat = loc?.latitude,
-                    lon = loc?.longitude,
-                    acc = loc?.accuracy,
+                    lat = fix?.latitude,
+                    lon = fix?.longitude,
+                    acc = fix?.accuracy,
                     kind = "notif",
                 )
             }
@@ -152,20 +156,8 @@ class MetroNotificationListener : NotificationListenerService() {
             "com.tencent.mm",
         )
 
-        private val IGNORED_CHAT_OR_BROWSER_PACKAGES = setOf(
-            "com.tencent.mobileqq",
-            "com.sina.weibo",
-            "com.xingin.xhs",
-            "com.ss.android.ugc.aweme",
-            "com.android.chrome",
-            "com.android.browser",
-            "com.miui.browser",
-            "com.zhihu.android",
-            "tv.danmaku.bili",
-        )
-
         private val DEDICATED_TRANSIT_REGEX = Regex(
-            "(行程进行中|进站|出站|地铁|轨交|轨道交通|申通|大都会|交通卡|公交车|公交|巴士|刷卡|乘车|扣款|消费|实付|支付|¥|￥|\\d+(?:\\.\\d{1,2})?元)"
+            "(行程进行中|进站|出站|地铁|轨交|轨道交通|申通|大都会|交通卡|公交车|公交|巴士|刷卡|乘车|入站|行程结束|行程完成|一卡通|交通联合)"
         )
 
         private val GENERAL_PAY_TRANSIT_REGEX = Regex(
@@ -173,11 +165,8 @@ class MetroNotificationListener : NotificationListenerService() {
         )
 
         private val PAYMENT_OR_RIDE_REGEX = Regex(
-            "(扣款|消费|实付|支付|付款|支出|行程进行中|进站|出站|¥|￥|\\d+(?:\\.\\d{1,2})?元)"
+            "(扣款|消费|实付|支付|付款|支出|行程进行中|行程结束|行程完成|进站|入站|出站|刷卡成功|¥|￥|\\d+(?:\\.\\d{1,2})?元)"
         )
 
-        private val STRONG_FALLBACK_REGEX = Regex(
-            "(行程进行中|上海交通卡|上海公共交通卡|上海地铁|北京地铁|广州地铁|深圳地铁|杭州地铁|贵阳地铁|贵阳轨道|南京地铁|苏州轨道|成都地铁|武汉地铁|重庆轨道|申通地铁|(?:公交车.{0,12}(?:扣款|消费|元|¥))|(?:进站.{0,20}出站))"
-        )
     }
 }

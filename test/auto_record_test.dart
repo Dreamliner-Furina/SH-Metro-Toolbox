@@ -238,7 +238,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 1) 进入设置 -> 自动记录行程（实验性），模拟出站通知
+    // 1) 进入设置 -> 自动记账，模拟出站通知
     await tester.tap(find.bySemanticsLabel('设置'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('出行智能'), 200, scrollable: find.byType(Scrollable).last);
@@ -247,8 +247,8 @@ void main() {
     expect(find.text('图谱嵌入'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.text('自动记录行程（实验性）'), 200, scrollable: find.byType(Scrollable).last);
-    await tester.tap(find.text('自动记录行程（实验性）'));
+    await tester.scrollUntilVisible(find.text('自动记账'), 200, scrollable: find.byType(Scrollable).last);
+    await tester.tap(find.text('自动记账'));
     await tester.pumpAndSettle();
 
     expect(find.text('开启自动统计记录'), findsOneWidget);

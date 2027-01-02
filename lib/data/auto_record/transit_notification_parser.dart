@@ -108,16 +108,20 @@ class TransitNotificationParser {
   static final _lineNameNoise = RegExp(r'(?:轨道交通|地铁)?\s*(?:\d{1,2}|浦江|磁浮|金山|市域机场|S\d+)\s*(?:号线|线)');
   static final _amountWithCurrency = RegExp(r'(?:扣款|消费|实付|支付|付款|金额|票价|交易|扣除|支出)?[\s:：]*[¥￥]\s*(\d+(?:\.\d{1,2})?)');
   static final _amountWithYuan = RegExp(r'(?:扣款|消费|实付|支付|付款|金额|票价|交易|扣除|支出)?[\s:：]*(\d+(?:\.\d{1,2})?)\s*元');
-  static final _amountAfterVerb = RegExp(r'(?:扣款|消费|实付|支付|付款|交易|扣除|支出)[\s:：¥￥]*(\d+(?:\.\d{1,2})?)');
+  static final _paid = RegExp(r'(?:实付|实际扣款|实际支付|实扣|最终支付)(?:金额)?[\s:：¥￥]*(\d+(?:\.\d{1,2})?)(?![\d.])');
+  static final _amountAfterVerb = RegExp(r'(?:扣款|消费|支付|付款|交易|扣除|支出)(?:金额|成功)?[\s:：¥￥]*(\d+(?:\.\d{1,2})?)(?![\d.])');
   static final _busRouteCue = RegExp(r'(?:\d{1,4}\s*路|公交车|上海公交|北京公交|广州公交|深圳公交|杭州公交|巴士|奉贤BRT|BRT|有轨电车)');
-  static final _entryCue = RegExp(r'(?:行程进行中|进站成功|刷卡进站|已进站|乘车中|入站)');
-  static final _exitCue = RegExp(r'(?:出站|扣款|消费|实付|支付|付款|支出|交易成功|刷卡成功|行程结束|已完成|结算)');
+  static final _entryCue = RegExp(r'(?:行程进行中|进站成功|刷卡进站|已进站|乘车中|入站|进站[：:]|进站站点|进站站名)');
+  static final _exitCue = RegExp(r'(?:出站|扣款|消费|实付|支付|付款|支出|交易成功|刷卡成功|行程结束|行程完成|已完成|结算)');
   static final _metroCue = RegExp(r'(?:地铁|轨道交通|轨交|申通|大都会|随申行|乘车码|磁浮|市域|进站|出站|行程进行中|羊城通|深圳通|天府通|京津冀|亿通行|杭州通|金陵通|苏e行|武汉通|渝畅行)');
   static final _explicitOrigin = RegExp(r'(?:进站|起点|出发|上车|从)[\s:：]*([^\s,，。；;→\-—到至]{2,14})');
   static final _explicitDest = RegExp(r'(?:出站|终点|到达|下车|到|至)[\s:：]*([^\s,，。；;→\-—]{2,14})');
 
   ParsedTransitEvent parse(AutoCaptureRawEvent raw) {
-    if (raw.isLocationPing && raw.lat != null && raw.lon != null) {
+    final validFix = raw.lat != null && raw.lon != null &&
+        raw.lat!.abs() <= 90 && raw.lon!.abs() <= 180 &&
+        (raw.accuracy == null || (raw.accuracy! > 0 && raw.accuracy! <= 550));
+    if (raw.isLocationPing && validFix) {
       final near = atlas.nearestStation(raw.lat!, raw.lon!, maxDistanceMeters: 550.0);
       if (near == null) {
         return ParsedTransitEvent(kind: ParsedTransitKind.ignored, timestamp: raw.timestamp, sourcePackage: raw.packageName);
@@ -138,7 +142,7 @@ class TransitNotificationParser {
     if (normalized.isEmpty) {
       return ParsedTransitEvent(kind: ParsedTransitKind.ignored, timestamp: raw.timestamp, sourcePackage: raw.packageName);
     }
-    if (RegExp(r'支付失败|扣款失败|交易失败|进站失败|出站失败|已退款|退款成功|已撤销|支付取消|余额不足|未扣款|待支付').hasMatch(normalized)) {
+    if (RegExp(r'(?:支付|扣款|交易|进站|入站|出站|刷卡)\s*(?:失败|取消|异常|未完成)|退款|退票|撤销|余额不足|未扣款|待支付|待扣款|待付款|未出站|请出站|预计扣款|预计支付|预估车费|预计票价|行程规划|路线推荐').hasMatch(normalized)) {
       return ParsedTransitEvent(kind: ParsedTransitKind.ignored, timestamp: raw.timestamp, sourcePackage: raw.packageName);
     }
     final summary = normalized.length > 110 ? '${normalized.substring(0, 110)}…' : normalized;
@@ -146,14 +150,14 @@ class TransitNotificationParser {
 
     // 三级城市消歧：1) 通知显式城市/交通卡名 -> 2) 附带经纬度 -> 3) 双站联合命中（优先上海）
     final textCity = CityStationAtlas.detectCityFromText(normalized);
-    final locCity = (raw.lat != null && raw.lon != null) ? atlas.detectCity(raw.lat!, raw.lon!)?.id : null;
+    final locCity = validFix ? atlas.detectCity(raw.lat!, raw.lon!)?.id : null;
     final preferredCity = textCity ?? locCity;
 
     final (matchedCity, stations) = _resolveCityAndStations(normalized, preferredCity);
     final effectiveCity = preferredCity ?? matchedCity ?? 'SH';
 
     // 若附带经纬度但通知缺站名，尝试用瞬时网络定位补出当前站（650m 内）
-    final nearby = (raw.lat != null && raw.lon != null)
+    final nearby = validFix
         ? atlas.nearestStation(raw.lat!, raw.lon!, maxDistanceMeters: 650.0, preferredCityId: preferredCity)
         : null;
 
@@ -161,6 +165,11 @@ class TransitNotificationParser {
     final isBus = _busRouteCue.hasMatch(normalized) && !normalized.contains('地铁') && !normalized.contains('出站');
     final hasExit = _exitCue.hasMatch(normalized);
     final hasEntry = _entryCue.hasMatch(normalized);
+    final explicitExit = normalized.contains('出站') || normalized.contains('行程结束') || normalized.contains('行程完成');
+    // "支付宝" and "微信支付" are source labels, not proof of a completed ride.
+    if (!hasEntry && !isBus && !explicitExit && amount == null && !RegExp('结算成功|交易成功|扣款成功').hasMatch(normalized)) {
+      return ParsedTransitEvent(kind: ParsedTransitKind.ignored, timestamp: raw.timestamp);
+    }
     // Route alerts, suggested trips and incomplete entry messages are not payments.
     if (stations.length >= 2 && !isBus && hasExit && (!hasEntry || amount != null || normalized.contains('出站'))) {
       var origin = stations[0];
@@ -169,6 +178,10 @@ class TransitNotificationParser {
       if (labeled != null) {
         origin = labeled.$1;
         dest = labeled.$2;
+      }
+      if (labeled == null && stations.toSet().length > 2) {
+        return ParsedTransitEvent(kind: ParsedTransitKind.metroExit, timestamp: raw.timestamp,
+          cityId: effectiveCity, deductedAmount: amount, sourcePackage: raw.packageName, rawSummary: summary);
       }
       if (origin != dest) {
         return ParsedTransitEvent(
@@ -201,7 +214,7 @@ class TransitNotificationParser {
     }
 
     // 3) 进站 / 行程进行中（若附带进站瞬时定位，即便通知只写了「行程进行中」也能立刻补出进站站名！）
-    if (hasEntry && (amount == null || amount == 0) && !normalized.contains('出站')) {
+    if (hasEntry && (amount == null || amount == 0) && !explicitExit) {
       return ParsedTransitEvent(
         kind: ParsedTransitKind.metroEntry,
         timestamp: raw.timestamp,
@@ -213,6 +226,11 @@ class TransitNotificationParser {
         sourcePackage: raw.packageName,
         rawSummary: summary,
       );
+    }
+
+    if (hasEntry && !explicitExit && stations.length == 1 && amount != null) {
+      return ParsedTransitEvent(kind: ParsedTransitKind.metroExit, timestamp: raw.timestamp, cityId: effectiveCity,
+        originName: stations.first, deductedAmount: amount, sourcePackage: raw.packageName, rawSummary: summary);
     }
 
     // 4) 出站仅含 1 个地铁站名 + 扣款/出站词
@@ -282,7 +300,7 @@ class TransitNotificationParser {
 
   double? _extractFareAmount(String text) {
     final cleaned = text.replaceAll(_balanceNoise, ' ');
-    for (final re in [_amountAfterVerb, _amountWithCurrency, _amountWithYuan]) {
+    for (final re in [_paid, _amountAfterVerb, _amountWithCurrency, _amountWithYuan]) {
       final m = re.firstMatch(cleaned);
       if (m != null) {
         final v = double.tryParse(m.group(1)!);

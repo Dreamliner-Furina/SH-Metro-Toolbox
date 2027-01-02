@@ -537,11 +537,11 @@ class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
         t('Apex 路网节点', 'NODES', ax.nodes, 415),
       ],
       if (w.transit case final a?) ...[
-        if (a.encoder case final e?) t('集合编码', 'W_SET', e, 45),
+        if (a.encoder case final e?) t('集合编码', 'T_SET', e, 45),
         if (a.stack case final g?) t('条件融合', 'W_MIX', g, 16),
-        t('端点记忆', 'W_MEM', a.memory, a.memory.length ~/ 48),
+        t('端点记忆', 'T_MEM', a.memory, a.memory.length ~/ 48),
         t('地标距离', 'KM', a.landmarks, 415),
-        t('路网查询', 'W_GEO', a.query, a.query.length ~/ 16),
+        t('路网查询', 'T_GEO', a.query, a.query.length ~/ 16),
         t('路网读出', 'W_KEY', a.key, 16),
       ],
       if (w.residual case final r?) t('残差校准', 'W_CTX', r.inputWeights, r.hidden),
@@ -598,10 +598,8 @@ class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
     }
     if (w == null) return const SizedBox.shrink();
     final list = _items ??= _tensors(w);
-    for (final t in list) {
-      _ensure(t, p);
-    }
     final cur = list[_sel.clamp(0, list.length - 1)];
+    _ensure(cur, p);
     final st = _stats.putIfAbsent(cur.code, () => WeightStats(cur.data));
 
     return InstrumentPanel(
@@ -635,7 +633,7 @@ class _WeightMicroscopePanelState extends State<WeightMicroscopePanel> {
                     child: ScaleTransition(scale: Tween(begin: 1.08, end: 1.0).animate(a), child: c),
                   ),
                   child: KeyedSubtree(
-                    key: ValueKey('${cur.code}-${_cache[cur.code] != null}'),
+                    key: ValueKey(cur.code),
                     child: CustomPaint(
                       foregroundPainter: HudFramePainter(
                         p,

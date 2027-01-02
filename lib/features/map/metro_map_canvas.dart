@@ -1,10 +1,5 @@
-// 24 线全路网 2D 拓扑点亮地图（高性能视口直绘 + 上海市地理底图 + 零闪烁三档 LOD 标签）：
-// - 底层融入与 2400×1920 拓扑精准对齐的上海市矢量底图（陆地、长江口/东海、黄浦江、苏州河、崇明岛、长兴岛、淀山湖、滴水湖及柔化区域水印）；
-// - 共线区段（3/4 号线、2/10 号线）采用两端锚定站心的斜切双轨，彻底杜绝站点处断线；
-// - 预缓存 530 段路径、435 站 TextPainter 及三档世界坐标 LOD 防重叠集合，拖动与缩放全程零重建、零标签闪烁跳动；
-// - HUD 采用轻量半透明实体浮层（不叠加实时折射着色器），彻底消除拖动时的 GPU 掉帧与闪烁；
-// - 增量双指/单指手势追踪，增减手指零跳变；同心圆角（16dp 嵌于 24dp 卡片 8dp 边距）+ 即时触感反馈。
-
+// Offline schematic. Pre-layout glyphs once, then resolve label collisions
+// in logical pixels at the actual camera scale.
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show setEquals;
@@ -75,97 +70,59 @@ class _PreparedLabel {
   const _PreparedLabel({
     required this.stationId,
     required this.pos,
-    required this.side,
-    required this.minLod,
+    required this.sides,
+    required this.minScale,
     required this.fillPainter,
     required this.haloPainter,
-    required this.width,
-    required this.height,
   });
 
   final int stationId;
   final Offset pos;
-  final _LabelSide side;
-  final int minLod; // 0 = 全景即显, 1 = 中景显示, 2 = 放大详情显示
+  final List<_LabelSide> sides;
+  final double minScale;
   final TextPainter fillPainter;
   final TextPainter haloPainter;
-  final double width;
-  final double height;
 }
 
-/// 上海市矢量底图（坐标与 shmetro_full_map.json 2400×1920 拓扑精准对齐，100% 离线零像素失真）。
+/// Schematic landmarks aligned with the station diagram, not GPS coordinates.
 abstract final class _ShanghaiBasemap {
   static const mainland = <Offset>[
-    Offset(-240, -240),
-    Offset(1460, -240),
-    Offset(1495, 115),
-    Offset(1585, 225),
-    Offset(1735, 285),
-    Offset(1845, 335),
-    Offset(1955, 515),
-    Offset(2165, 745),
-    Offset(2235, 1040),
-    Offset(2335, 1380),
-    Offset(2340, 1620),
-    Offset(2295, 1840),
-    Offset(2190, 1935),
-    Offset(1760, 1955),
-    Offset(1240, 1955),
-    Offset(820, 1965),
-    Offset(290, 1965),
-    Offset(-240, 1965),
+    Offset(-1800,-1800), Offset(1090,-1800), Offset(1420,-150),
+    Offset(1500,116), Offset(1570,218), Offset(1620,242),
+    Offset(1710,288), Offset(1870,350), Offset(1970,514),
+    Offset(2130,688), Offset(2170,784), Offset(2248,925),
+    Offset(2280,1080), Offset(2278,1250), Offset(2310,1420),
+    Offset(2280,1590), Offset(2260,1740), Offset(2226,1884),
+    Offset(2120,1912), Offset(1860,1915), Offset(1420,1930),
+    Offset(1170,1924), Offset(900,1902), Offset(650,1898),
+    Offset(340,1925), Offset(168,2010), Offset(-1800,2450),
   ];
-
   static const changxing = <Offset>[
-    Offset(1845, 405),
-    Offset(1945, 372),
-    Offset(2065, 388),
-    Offset(2125, 445),
-    Offset(2055, 486),
-    Offset(1920, 466),
-    Offset(1852, 438),
+    Offset(1780,291), Offset(1880,278), Offset(1960,302),
+    Offset(2110,382), Offset(2150,429), Offset(2054,443),
+    Offset(1930,390), Offset(1820,338),
   ];
-
   static const chongming = <Offset>[
-    Offset(1655, 132),
-    Offset(1915, 76),
-    Offset(2225, 72),
-    Offset(2355, 145),
-    Offset(2288, 255),
-    Offset(2135, 326),
-    Offset(1945, 288),
-    Offset(1735, 218),
+    Offset(1590,95), Offset(1750,28), Offset(2020,14), Offset(2186,36),
+    Offset(2398,78), Offset(2490,155), Offset(2340,248),
+    Offset(2180,272), Offset(1960,215), Offset(1775,160),
   ];
-
   static const huangpu = <Offset>[
-    Offset(-120, 1712),
-    Offset(250, 1706),
-    Offset(595, 1696),
-    Offset(860, 1680),
-    Offset(1022, 1618),
-    Offset(1066, 1480),
-    Offset(1076, 1306),
-    Offset(1148, 1174),
-    Offset(1254, 1124),
-    Offset(1332, 1064),
-    Offset(1318, 920),
-    Offset(1320, 835),
-    Offset(1396, 794),
-    Offset(1532, 814),
-    Offset(1656, 742),
-    Offset(1686, 560),
-    Offset(1655, 360),
-    Offset(1612, 235),
+    Offset(-260,1620), Offset(142,1680), Offset(270,1690),
+    Offset(392,1708), Offset(576,1698), Offset(710,1710),
+    Offset(896,1685), Offset(1036,1614), Offset(1060,1510),
+    Offset(1040,1415), Offset(1074,1330), Offset(1060,1265),
+    Offset(1048,1200), Offset(1130,1168), Offset(1220,1158),
+    Offset(1310,1120), Offset(1340,1062), Offset(1320,990),
+    Offset(1304,880), Offset(1318,800), Offset(1400,790),
+    Offset(1500,858), Offset(1615,820), Offset(1670,752),
+    Offset(1668,654), Offset(1630,570), Offset(1600,452),
+    Offset(1626,346), Offset(1588,262), Offset(1594,197),
   ];
-
   static const suzhou = <Offset>[
-    Offset(-120, 810),
-    Offset(320, 800),
-    Offset(620, 785),
-    Offset(830, 746),
-    Offset(1035, 748),
-    Offset(1182, 770),
-    Offset(1318, 825),
+    Offset(-200,768), Offset(312,810), Offset(470,782), Offset(556,800),
+    Offset(626,750), Offset(756,778), Offset(846,714), Offset(960,752),
+    Offset(1050,730), Offset(1120,788), Offset(1196,776), Offset(1316,820),
   ];
 
   static const dianshan = <Offset>[
@@ -181,11 +138,10 @@ abstract final class _ShanghaiBasemap {
   static const dishuiRadius = 29.0;
 
   static const areaLabels = <(String, Offset, bool)>[
-    ('黄浦江', Offset(1470, 778), true),
-    ('长江口', Offset(1820, 295), true),
+    ('黄浦江', Offset(1430, 803), true),
+    ('长江口', Offset(1740, 227), true),
     ('东海', Offset(2305, 920), true),
     ('淀山湖', Offset(58, 1052), true),
-    ('滴水湖', Offset(2178, 1868), true),
     ('浦东新区', Offset(1820, 1280), false),
     ('崇明岛', Offset(2010, 175), false),
     ('嘉定', Offset(390, 260), false),
@@ -213,6 +169,10 @@ class _MapRenderCache {
         if (hsl.lightness > 0.56) {
           return hsl.withLightness(0.44).toColor();
         }
+      }
+      if (isDark) {
+        final hsl = HSLColor.fromColor(col);
+        if (hsl.lightness < .60) return hsl.withLightness(.63).toColor();
       }
       return col;
     }
@@ -271,7 +231,7 @@ class _MapRenderCache {
         return lc != 0 ? lc : a.id.compareTo(b.id);
       });
 
-    final haloColor = isDark ? const Color(0xEB141C27) : const Color(0xF2F5F7FA);
+    final haloColor = isDark ? const Color(0xF5161E28) : const Color(0xF7FAF9F6);
 
     TextPainter buildFill(String text, double size, FontWeight weight, Color color) => TextPainter(
       text: TextSpan(
@@ -328,11 +288,6 @@ class _MapRenderCache {
     selectedFill = <int, TextPainter>{};
     selectedHalo = <int, TextPainter>{};
 
-    // 离线预计算三档世界空间防重叠标签布局（拖动平移 0 碰撞运算、0 闪烁、0 翻边！）
-    // 参考代表缩放：LOD0=0.17 (全览), LOD1=0.38 (中景), LOD2=0.82 (细节)
-    final placedLod0 = <Rect>[];
-    final placedLod1 = <Rect>[];
-    final placedLod2 = <Rect>[];
     final builtLabels = <_PreparedLabel>[];
 
     List<_LabelSide> preferredSides(int sid) {
@@ -348,101 +303,20 @@ class _MapRenderCache {
           : const [_LabelSide.right, _LabelSide.left, _LabelSide.bottom, _LabelSide.top];
     }
 
-    Rect worldRect(Offset pos, _LabelSide side, double wPx, double hPx, double refScale) {
-      final w = wPx / refScale;
-      final h = hPx / refScale;
-      final gap = 10.0 / refScale;
-      return switch (side) {
-        _LabelSide.right => Rect.fromLTWH(pos.dx + gap, pos.dy - h / 2, w, h),
-        _LabelSide.left => Rect.fromLTWH(pos.dx - gap - w, pos.dy - h / 2, w, h),
-        _LabelSide.bottom => Rect.fromLTWH(pos.dx - w / 2, pos.dy + gap, w, h),
-        _LabelSide.top => Rect.fromLTWH(pos.dx - w / 2, pos.dy - gap - h, w, h),
-      };
-    }
-
-    bool fits(List<Rect> placed, Rect r, double pad) {
-      final inflated = r.inflate(pad);
-      for (final o in placed) {
-        if (inflated.overlaps(o)) return false;
-      }
-      return true;
-    }
-
+    const anchors = {'人民广场','上海火车站','虹桥火车站','世纪大道','徐家汇','滴水湖','嘉定北','花桥','浦东1号2号航站楼','莘庄','金山卫','奉贤新城','裕安','东方绿舟'};
     for (final st in stationsByPriority) {
-      final isMajor = st.lineIDs.length >= 3;
-      final fs = isMajor ? 11.8 : (st.isTransfer ? 11.0 : 10.4);
-      final fw = isMajor ? FontWeight.w700 : (st.isTransfer ? FontWeight.w600 : FontWeight.w500);
-      final fill = buildFill(st.name, fs, fw, isMajor ? labelColor : (st.isTransfer ? labelColor : label2Color));
-      final halo = buildHalo(st.name, fs, fw);
-      selectedFill[st.id] = buildFill(st.name, 12.6, FontWeight.w700, accentText);
-      selectedHalo[st.id] = buildHalo(st.name, 12.6, FontWeight.w700);
-
-      final pos = Offset(st.x, st.y);
-      final sides = preferredSides(st.id);
-      _LabelSide? chosenSide;
-      int? minLod;
-
-      // 尝试放入 LOD0（仅核心多线枢纽或关键终点）
-      final lod0Eligible = isMajor || const {'滴水湖', '嘉定北', '花桥', '浦东1号2号航站楼', '莘庄', '金山卫', '奉贤新城', '裕安', '东方绿舟'}.contains(st.name);
-      if (lod0Eligible) {
-        for (final s in sides) {
-          final r0 = worldRect(pos, s, fill.width, fill.height, 0.17);
-          if (fits(placedLod0, r0, 26)) {
-            placedLod0.add(r0);
-            placedLod1.add(worldRect(pos, s, fill.width, fill.height, 0.38));
-            placedLod2.add(worldRect(pos, s, fill.width, fill.height, 0.82));
-            chosenSide = s;
-            minLod = 0;
-            break;
-          }
-        }
-      }
-
-      // 尝试放入 LOD1（换乘站与较疏离站点）
-      if (minLod == null && (st.isTransfer || lod0Eligible)) {
-        for (final s in sides) {
-          final r1 = worldRect(pos, s, fill.width, fill.height, 0.38);
-          if (fits(placedLod1, r1, 14)) {
-            placedLod1.add(r1);
-            placedLod2.add(worldRect(pos, s, fill.width, fill.height, 0.82));
-            chosenSide = s;
-            minLod = 1;
-            break;
-          }
-        }
-      }
-
-      // 尝试放入 LOD2（全部站点）
-      if (minLod == null) {
-        for (final s in sides) {
-          final r2 = worldRect(pos, s, fill.width, fill.height, 0.82);
-          if (fits(placedLod2, r2, 6)) {
-            placedLod2.add(r2);
-            chosenSide = s;
-            minLod = 2;
-            break;
-          }
-        }
-      }
-
-      // 极密处兜底仍在深度放大时可见
-      chosenSide ??= sides.first;
-      minLod ??= 3;
-
-      builtLabels.add(
-        _PreparedLabel(
-          stationId: st.id,
-          pos: pos,
-          side: chosenSide,
-          minLod: minLod,
-          fillPainter: fill,
-          haloPainter: halo,
-          width: fill.width,
-          height: fill.height,
-        ),
-      );
+      final major = anchors.contains(st.name) || st.lineIDs.length >= 3;
+      final fs = major ? 12.5 : st.isTransfer ? 12.0 : 11.5;
+      final fw = major ? FontWeight.w700 : FontWeight.w500;
+      selectedFill[st.id] = buildFill(st.name, 14, FontWeight.w700, accentText);
+      selectedHalo[st.id] = buildHalo(st.name, 14, FontWeight.w700);
+      builtLabels.add(_PreparedLabel(
+        stationId: st.id, pos: Offset(st.x, st.y), sides: preferredSides(st.id),
+        minScale: anchors.contains(st.name) ? 0 : major ? .23 : st.isTransfer ? .34 : .55,
+        fillPainter: buildFill(st.name, fs, fw, labelColor),
+        haloPainter: buildHalo(st.name, fs, fw),
+      ));
     }
-
     labels = builtLabels;
   }
 
@@ -455,6 +329,8 @@ class _MapRenderCache {
   late final List<_PreparedSegment> segments;
   late final List<FullMapStation> stationsByPriority;
   late final List<_PreparedLabel> labels;
+  // Share the exact painted hit targets with the tap handler.
+  final labelHits = <int,Rect>{};
   late final List<(TextPainter, Offset)> areaLabelPainters;
   late final Map<int, TextPainter> selectedFill;
   late final Map<int, TextPainter> selectedHalo;
@@ -704,6 +580,13 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
 
   void _handleTapAt(Offset localPos, MetroFullMapNetwork fm) {
     final cam = _camera.value;
+    for (final entry in _cache?.labelHits.entries ?? const <MapEntry<int,Rect>>[]) {
+      if (entry.value.contains(localPos)) {
+        Haptic.tap();
+        setState(() => _selectedStationId = entry.key);
+        return;
+      }
+    }
     final worldPt = (localPos - cam.offset) / cam.scale;
     final hitRadiusWorld = (26.0 / cam.scale).clamp(18.0, 95.0);
     final visited = _litOnly ? _visitedStationIds(fm) : null;
@@ -787,7 +670,7 @@ class _MetroMapCanvasState extends State<MetroMapCanvas> with SingleTickerProvid
         return Stack(
           fit: StackFit.expand,
           children: [
-            ColoredBox(color: c.isDark ? const Color(0xFF0B131E) : const Color(0xFFDDEBF7)),
+            ColoredBox(color: c.isDark ? const Color(0xFF102F46) : const Color(0xFFD0E7F1)),
             RawGestureDetector(
               behavior: HitTestBehavior.opaque,
               gestures: <Type, GestureRecognizerFactory>{
@@ -1258,12 +1141,12 @@ class _ViewportMetroPainter extends CustomPainter {
 
   void _paintBasemap(Canvas canvas, Size size, double scale, double ox, double oy) {
     final dark = colors.isDark;
-    final landFill = Paint()..color = dark ? const Color(0xFF141C27) : const Color(0xFFF5F7FA);
+    final landFill = Paint()..color = dark ? const Color(0xFF161E28) : const Color(0xFFFAF9F6);
     final coastStroke = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.2
       ..color = dark ? const Color(0xFF24384F) : const Color(0xFFC5D8EC);
-    final waterFill = Paint()..color = dark ? const Color(0xFF132438) : const Color(0xFFCFE2F4);
+    final waterFill = Paint()..color = dark ? const Color(0xFF102F46) : const Color(0xFFD0E7F1);
 
     // 陆地与长兴岛、崇明岛
     for (final poly in const [_ShanghaiBasemap.mainland, _ShanghaiBasemap.changxing, _ShanghaiBasemap.chongming]) {
@@ -1277,16 +1160,16 @@ class _ViewportMetroPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = (28.0 * scale).clamp(4.0, 26.0)
-      ..color = dark ? const Color(0xFF132438) : const Color(0xFFCFE2F4);
+      ..strokeWidth = (22.0 * scale).clamp(3.0, 35.0)
+      ..color = dark ? const Color(0xFF102F46) : const Color(0xFFD0E7F1);
     canvas.drawPath(_smoothPoly(_ShanghaiBasemap.huangpu, scale, ox, oy), huangpuPaint);
 
     final suzhouPaint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = (12.0 * scale).clamp(2.0, 12.0)
-      ..color = dark ? const Color(0xFF132438) : const Color(0xFFCFE2F4);
+      ..strokeWidth = (9.0 * scale).clamp(1.5, 16.0)
+      ..color = dark ? const Color(0xFF102F46) : const Color(0xFFD0E7F1);
     canvas.drawPath(_smoothPoly(_ShanghaiBasemap.suzhou, scale, ox, oy), suzhouPaint);
 
     // 淀山湖 & 滴水湖
@@ -1299,13 +1182,6 @@ class _ViewportMetroPainter extends CustomPainter {
     canvas.drawCircle(dc, dr, waterFill);
     canvas.drawCircle(dc, dr, coastStroke);
 
-    // 柔化区域与水系水印（不抢轨交线路风头）
-    for (final (tp, worldPos) in cache.areaLabelPainters) {
-      final sx = worldPos.dx * scale + ox - tp.width / 2;
-      final sy = worldPos.dy * scale + oy - tp.height / 2;
-      if (sx + tp.width < -20 || sx > size.width + 20 || sy + tp.height < -20 || sy > size.height + 20) continue;
-      tp.paint(canvas, Offset(sx, sy));
-    }
   }
 
   @override
@@ -1316,6 +1192,8 @@ class _ViewportMetroPainter extends CustomPainter {
     final oy = cam.offset.dy;
     final zoomRatio = fitScale > 0 ? scale / fitScale : 1.0;
 
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
     // 1) 上海市矢量地理底图
     if (showBasemap) {
       _paintBasemap(canvas, size, scale, ox, oy);
@@ -1327,9 +1205,9 @@ class _ViewportMetroPainter extends CustomPainter {
     final minY = -54.0, maxY = size.height + 54.0;
 
     // 屏幕空间清晰视觉层级：未点亮柔和清晰、已点亮白/深底描边 + 饱和高亮
-    final unlitW = (1.9 + zoomRatio * 0.42).clamp(1.9, 3.8);
-    final litW = (3.2 + zoomRatio * 0.65).clamp(3.2, 5.8);
-    final casingW = litW + 3.0;
+    final unlitW = (1.05 + scale * 3.4).clamp(1.4, 3.8);
+    final litW = (2.2 + scale * 5).clamp(2.8, 5.8);
+    final casingW = litW + (scale < .3 ? 1.5 : 3.0);
 
     final unlitPaint = Paint()
       ..style = PaintingStyle.stroke
@@ -1381,7 +1259,7 @@ class _ViewportMetroPainter extends CustomPainter {
     }
 
     // 2) 未点亮底网
-    final unlitAlpha = litOnly ? (colors.isDark ? 0.11 : 0.09) : (colors.isDark ? 0.42 : 0.46);
+    final unlitAlpha = litOnly ? (colors.isDark ? 0.11 : 0.09) : (checked.isEmpty ? .94 : .72);
     final litSegments = <_PreparedSegment>[];
     for (final seg in cache.segments) {
       if (!segVisible(seg.points)) continue;
@@ -1403,12 +1281,13 @@ class _ViewportMetroPainter extends CustomPainter {
     }
 
     // 4) 车站节点
-    final dotR = (2.1 + zoomRatio * 0.50).clamp(2.0, 4.4);
-    final hubR = (3.4 + zoomRatio * 0.68).clamp(3.3, 6.2);
+    final dotR = (1.0 + scale * 4.0).clamp(1.5, 4.4);
+    final hubR = (1.5 + scale * 6).clamp(2.2, 6.2);
     final fillPaint = Paint()..style = PaintingStyle.fill;
     final strokePaint = Paint()..style = PaintingStyle.stroke;
 
-    for (final st in cache.stationsByPriority) {
+    final nodes = <Rect>[];
+    for (final st in cache.stationsByPriority.reversed) {
       final visited = visitedStations.contains(st.id);
       final isSel = st.id == selectedStationId;
       if (litOnly && !visited && !isSel) continue;
@@ -1418,7 +1297,10 @@ class _ViewportMetroPainter extends CustomPainter {
       if (sx < minX || sx > maxX || sy < minY || sy > maxY) continue;
       final pos = Offset(sx, sy);
 
+      if (!visited && !isSel && scale < .31 && !st.isTransfer) continue;
+      if (!visited && !isSel && scale < .19 && st.lineIDs.length < 3) continue;
       final r = st.isTransfer ? hubR : dotR;
+      nodes.add(Rect.fromCircle(center:pos, radius:r+1));
       if (isSel) {
         canvas.drawCircle(pos, r + 9, Paint()..color = colors.accent.withValues(alpha: 0.22));
         canvas.drawCircle(
@@ -1441,41 +1323,72 @@ class _ViewportMetroPainter extends CustomPainter {
       } else {
         fillPaint.color = colors.isDark ? const Color(0xFF1A2230) : const Color(0xFFFFFFFF);
         strokePaint
-          ..color = colors.label2.withValues(alpha: 0.62)
-          ..strokeWidth = 1.3;
+          ..color = st.isTransfer ? colors.label.withValues(alpha: .87) : colors.label2.withValues(alpha: .78)
+          ..strokeWidth = st.isTransfer ? 1.6 : 1.1;
         canvas.drawCircle(pos, r * 0.88, fillPaint);
         canvas.drawCircle(pos, r * 0.88, strokePaint);
       }
     }
 
-    // 5) 预计算三档固定 LOD 标签（零碰撞计算、零闪烁、零翻边、无笨重黑框）
-    final activeLod = zoomRatio >= 4.2 ? 3 : (zoomRatio >= 2.6 ? 2 : (zoomRatio >= 1.45 ? 1 : 0));
-    for (final lb in cache.labels) {
-      final isSel = lb.stationId == selectedStationId;
+    // Use actual glyph bounds and screen pixels at every zoom. In particular,
+    // the former zoom-ratio cutoff exposed *all* labels on narrow phones.
+    final bounds = (Offset.zero & size).deflate(3);
+    final hits = cache.labelHits..clear();
+    final occupied = <Rect>[];
+    bool fits(Rect rect) => bounds.contains(rect.topLeft) && bounds.contains(rect.bottomRight)
+        && !occupied.any(rect.inflate(3).overlaps);
+    void drawLabel(_PreparedLabel lb) {
+      final selected = lb.stationId == selectedStationId;
       final visited = visitedStations.contains(lb.stationId);
-      if (litOnly && !visited && !isSel) continue;
-      if (!isSel && lb.minLod > activeLod) continue;
-
-      final sx = lb.pos.dx * scale + ox;
-      final sy = lb.pos.dy * scale + oy;
-      if (sx < -80 || sx > size.width + 80 || sy < -30 || sy > size.height + 30) continue;
-
-      final fill = isSel ? cache.selectedFill[lb.stationId]! : lb.fillPainter;
-      final halo = isSel ? cache.selectedHalo[lb.stationId]! : lb.haloPainter;
-      final w = fill.width;
-      final h = fill.height;
-      final gap = (isSel ? hubR : dotR) + 5.5;
-
-      final topLeft = switch (lb.side) {
-        _LabelSide.right => Offset(sx + gap, sy - h / 2),
-        _LabelSide.left => Offset(sx - gap - w, sy - h / 2),
-        _LabelSide.bottom => Offset(sx - w / 2, sy + gap),
-        _LabelSide.top => Offset(sx - w / 2, sy - gap - h),
-      };
-
-      halo.paint(canvas, topLeft);
-      fill.paint(canvas, topLeft);
+      if (!selected && (litOnly && !visited || scale < lb.minScale && !(visited && scale >= .22))) return;
+      final pos = lb.pos * scale + cam.offset;
+      if (!bounds.contains(pos)) return;
+      final fill = selected ? cache.selectedFill[lb.stationId]! : lb.fillPainter;
+      final halo = selected ? cache.selectedHalo[lb.stationId]! : lb.haloPainter;
+      final gap = hubR + (selected ? 10 : 4);
+      final w = fill.width, h = fill.height;
+      Rect? chosen;
+      for (final side in lb.sides) {
+        final offset = switch (side) {
+          _LabelSide.right => Offset(gap, -h/2),
+          _LabelSide.left => Offset(-gap-w, -h/2),
+          _LabelSide.bottom => Offset(-w/2, gap),
+          _LabelSide.top => Offset(-w/2, -gap-h),
+        };
+        final rect = (pos + offset) & fill.size;
+        if (!fits(rect)) continue;
+        if (!nodes.any(rect.inflate(1).overlaps)) {
+          chosen = rect;
+          break;
+        }
+        if (selected || lb.minScale == 0 || (visited && litOnly)) chosen ??= rect;
+      }
+      if (chosen == null) return;
+      occupied.add(chosen);
+      hits[lb.stationId] = chosen.inflate(1);
+      if (selected) {
+        canvas.drawRRect(RRect.fromRectAndRadius(chosen.inflate(4),const Radius.circular(7)), Paint()..color=colors.elev1);
+      }
+      halo.paint(canvas, chosen.topLeft);
+      fill.paint(canvas, chosen.topLeft);
     }
+    if (selectedStationId != null) {
+      for (final lb in cache.labels) {
+        if (lb.stationId == selectedStationId) drawLabel(lb);
+      }
+    }
+    for (final lb in cache.labels) {
+      if (lb.stationId != selectedStationId) drawLabel(lb);
+    }
+    if (showBasemap && !litOnly && zoomRatio >= 1.3 && scale < 1.2) {
+      for (final (tp, worldPos) in cache.areaLabelPainters) {
+        final rect = Rect.fromCenter(center:worldPos*scale + cam.offset, width:tp.width, height:tp.height);
+        if (!fits(rect) || nodes.any(rect.inflate(4).overlaps)) continue;
+        occupied.add(rect);
+        tp.paint(canvas,rect.topLeft);
+      }
+    }
+    canvas.restore();
   }
 
   @override

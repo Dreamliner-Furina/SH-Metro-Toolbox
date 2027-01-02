@@ -256,6 +256,8 @@ final class AutoCaptureFileStore: @unchecked Sendable {
     kind: String = "notif",
     addToDiag: Bool = true
   ) {
+    let config = readConfig()
+    guard config.enabled, kind != "loc" || config.passiveLocation else { return }
     let clean = text
       .components(separatedBy: .whitespacesAndNewlines)
       .filter { !$0.isEmpty }
@@ -264,7 +266,7 @@ final class AutoCaptureFileStore: @unchecked Sendable {
     if clean.isEmpty && kind != "loc" { return }
 
     var payload: [String: Any] = ["ts": timestampMs, "pkg": pkg, "text": String(clean), "kind": kind]
-    if let lat = lat, let lon = lon {
+    if (kind == "loc" || config.locationAssist), let lat = lat, let lon = lon, abs(lat) <= 90, abs(lon) <= 180 {
       payload["lat"] = lat
       payload["lon"] = lon
       if let acc = acc { payload["acc"] = acc }
@@ -298,6 +300,7 @@ final class AutoCaptureFileStore: @unchecked Sendable {
     let lat = param("lat").flatMap(Double.init)
     let lon = param("lon").flatMap(Double.init)
     if !parts.isEmpty {
+      if parts.count == 1 && param("amount") != nil { parts.insert("地铁", at: 0) }
       append(pkg: "ios.shortcut.url", text: parts.joined(separator: " · "), lat: lat, lon: lon)
     }
   }
@@ -413,7 +416,10 @@ struct LogMetroTransitIntent: AppIntent {
     if let d = dest?.trimmingCharacters(in: .whitespacesAndNewlines), !d.isEmpty { parts.append("出站：\(d)") }
     if let t = text?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty { parts.append(t) }
     if let a = amount, a > 0 { parts.append(String(format: "扣款 ¥%.2f", a)) }
-    if parts.isEmpty { parts.append("地铁 行程进行中") }
+    // A transaction with amount only must reach the pending queue. A blank
+    // automation must never create a fictitious entry or consume a real one.
+    guard !parts.isEmpty, !(isBus && parts.count == 1) else { return .result() }
+    if !isBus { parts.insert("地铁", at: 0) }
     AutoCaptureFileStore.shared.append(
       pkg: "ios.appintent",
       text: parts.joined(separator: " · "),

@@ -86,6 +86,7 @@ class _IntelligencePageState extends State<IntelligencePage> with WidgetsBinding
         subtitle: 'AMIE Neural Observatory',
         showBack: true,
         revealKey: tab,
+        retainPanels: true,
         children: [
           prism.SegmentedControl<int>(
             segments: labels.indexed.toList(),
